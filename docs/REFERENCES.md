@@ -1,6 +1,6 @@
 # 참조 색인
 
-이 저장소에서 검색으로 드러나지 않는 파일 사이의 관계를 한눈에 보는 읽기용 색인이다. 원본은 `docs/relations.json`이고, 아래 표는 `relations-check render --write`가 그것으로 만든다. 표를 손으로 고치지 않는다.
+이 저장소에서 검색으로 드러나지 않는 파일 사이의 관계를 한눈에 보는 읽기용 색인이다. 원본은 `docs/relations.json`이고, 아래 표는 `relations-check render --write`가 그것으로 만든다. 표를 손으로 고치지 않는다. `relations-check` 명령이 없으면 관계 파일만 고치고 표는 그대로 둔다. 표는 다음에 명령이 있는 곳에서 다시 만든다.
 
 ## 문서 ↔ 문서
 

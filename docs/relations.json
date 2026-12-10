@@ -1,5 +1,5 @@
 {
-  "$comment": "Links in this repository that a plain search would not find. Format: plugins/relations-check/README.md, section '관계 파일'. docs/REFERENCES.md shows these as tables.",
+  "$comment": "Links in this repository that a plain search would not find. Format: https://github.com/RookImS/rookims-plugins/blob/main/plugins/relations-check/README.md, section 'The relations file'. docs/REFERENCES.md shows these as tables.",
   "version": 1,
   "pair_tags": ["ko"],
   "scan": ["*.md", "docs/**", "plugins/**"],

@@ -1,5 +1,5 @@
 {
-  "$comment": "Starting point for docs/relations.json. Format: the relations-check plugin README, section 'The relations file'. Paths are relative to the directory that holds docs/.",
+  "$comment": "Starting point for docs/relations.json. Format: https://github.com/RookImS/rookims-plugins/blob/main/plugins/relations-check/README.md, section 'The relations file'. Paths are relative to the directory that holds docs/.",
   "version": 1,
   "pair_tags": ["ko"],
   "scan": ["*.md", "docs/**"],
