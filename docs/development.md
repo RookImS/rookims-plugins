@@ -13,10 +13,35 @@ A guide for people who change, add and release the plugins in this repository. H
 
 Releases live on a separate `release` branch so that changes still in progress on `main` do not spread to installed copies.
 
-- Once a change has been tried on `main` without problems, merge it into `release` and raise `version` in the changed plugin's `.claude-plugin/plugin.json`.
+- Once a change has been tried on `main` without problems, merge it into `release` and raise `version` in the changed plugin's `.claude-plugin/plugin.json`. How far to raise it follows from the types of the commits that touch that plugin ("Commit messages"): the major version if there is an incompatible change, the minor version if there is a `feat`, and the patch version otherwise.
 - Installed copies get new content only when `version` goes up. If the content changes and `version` stays the same, an update ends with "already at the latest version".
 - Write `version` at the first merge into `release`. Without `version`, the git commit is the version, so on `main` every commit becomes a new version.
 - Write the version in `plugin.json` only. A `version` on the plugin's entry in `marketplace.json` is ignored at install time, and the check warns when the two differ.
+
+## Commit messages
+Commit titles follow the Conventional Commits form `type(scope): description`. The title alone shows what changed and where, and it is what decides how far to raise the version when merging into `release`. Messages are written in English.
+
+| Type | Use |
+|---|---|
+| `feat` | A new feature or behaviour users will notice |
+| `fix` | Corrects wrong behaviour |
+| `docs` | Only documents or comments change |
+| `refactor` | Changes structure while keeping behaviour |
+| `test` | Only tests change |
+| `chore` | Other upkeep: settings, license, metadata and the like |
+
+The scope narrows down where the change applies.
+
+- For a change inside one plugin, use the plugin's name. Example: `fix(relations-check): …`
+- When it touches only one component of that plugin, add `/` and the component after the plugin's name. Name the component by the unit people using the plugin tell apart: `hooks` for hooks, `cli` for the command-line tool, `templates` for templates, and the skill's own name for a skill. Examples: `feat(relations-check/hooks): …`, `fix(relations-check/cli): …`
+- When it spans several plugins or the whole repository (the marketplace list, repository documents, the license), leave the scope out. Examples: `docs: …`, `chore: …`
+
+Descriptions and bodies follow these points.
+
+- Write the description in the imperative, starting in lowercase, without a final period. Keep the whole title within 72 characters.
+- Put the body after one blank line following the title. Say why first, then what changed, and wrap lines within 72 characters.
+- Leave out context that someone reading only this repository cannot know, such as a conversation or the name of work in another repository.
+- For an incompatible change, add `!` right before the title's `:` (for example `feat(relations-check)!: …` or `feat!: …`) and state at the end of the body, under `BREAKING CHANGE:`, what breaks.
 
 ## Trying changes
 Register the directory you cloned the repository into as a marketplace. A local directory is read in place rather than copied, so after editing files, `/reload-plugins` in a session picks up the change right away.
