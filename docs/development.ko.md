@@ -25,7 +25,7 @@ claude plugin marketplace add <저장소 경로>
 claude plugin install relations-check@rookims-plugins
 ```
 
-- 마켓플레이스는 이름 하나에 출처 하나만 등록된다. 같은 이름을 다른 출처로 다시 등록하면 그 이름이 새 출처를 가리키고, 설치된 플러그인도 새 출처에서 갱신된다. 개발하는 컴퓨터에서 배포본을 확인하려면 `<owner>/<repo>#release`로 다시 등록하고, 개발로 돌아올 때 저장소 경로로 다시 등록한다.
+- 마켓플레이스는 이름 하나에 출처 하나만 등록된다. 같은 이름을 다른 출처로 다시 등록하면 그 이름이 새 출처를 가리키고, 설치된 플러그인도 새 출처에서 갱신된다. 개발하는 컴퓨터에서 배포본을 확인하려면 `RookImS/rookims-plugins#release`로 다시 등록하고, 개발로 돌아올 때 저장소 경로로 다시 등록한다.
 - 설치하지 않고 한 세션만 써 보려면 `claude --plugin-dir plugins/<플러그인>`으로 시작한다. 같은 이름의 플러그인이 설치되어 켜져 있으면 한쪽의 훅만 등록되므로, 이때는 `claude plugin disable <플러그인>@rookims-plugins`로 설치본을 끈다.
 
 ## 플러그인을 더할 때

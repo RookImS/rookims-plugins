@@ -18,7 +18,7 @@ The relations file is a backstop for misses. Places to fix are found by reading 
 Register the marketplace that holds this plugin and install the plugin. The line below registers the release branch `release` and installs the plugin in one step. The command-line form, install scopes and updates are in the [repository README](../../README.md).
 
 ```
-/plugin install relations-check --marketplace <owner>/<repo>#release
+/plugin install relations-check --marketplace RookImS/rookims-plugins#release
 ```
 
 If the marketplace is already registered, install with `claude plugin install relations-check@rookims-plugins`.

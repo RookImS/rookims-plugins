@@ -1,7 +1,7 @@
 {
   "name": "rookims-plugins",
   "description": "Personal Claude Code plugins.",
-  "owner": {"name": "rookims"},
+  "owner": {"name": "RookImS"},
   "plugins": [
     {
       "name": "relations-check",

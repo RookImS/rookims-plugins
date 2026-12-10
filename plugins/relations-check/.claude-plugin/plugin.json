@@ -1,6 +1,6 @@
 {
   "name": "relations-check",
   "description": "Records links between files that a plain search cannot find, in docs/relations.json, and warns Claude when one side of a link changes while the other does not.",
-  "author": {"name": "rookims"},
-  "license": "UNLICENSED"
+  "author": {"name": "RookImS"},
+  "license": "MIT"
 }

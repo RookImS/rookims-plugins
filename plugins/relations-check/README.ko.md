@@ -17,7 +17,7 @@
 이 플러그인이 든 마켓플레이스를 등록하고 설치한다. 아래 한 줄이 배포용 브랜치 `release`를 등록하면서 설치한다. 명령줄 형식, 설치 범위, 갱신은 [저장소 README](../../README.ko.md)에 있다.
 
 ```
-/plugin install relations-check --marketplace <owner>/<repo>#release
+/plugin install relations-check --marketplace RookImS/rookims-plugins#release
 ```
 
 마켓플레이스를 이미 등록했으면 `claude plugin install relations-check@rookims-plugins`로 설치한다.
