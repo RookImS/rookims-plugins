@@ -1,0 +1,78 @@
+---
+name: relations
+description: Record and maintain links between files that a search cannot find, in a project's relations file (docs/relations.json), and act on relations-check warnings. Use when a relations-check hook reports that a tied file did not change, when adding, changing or removing a relation, when renaming or moving a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신". Not for links that a search for the path or names already finds, such as imports or paths written out in text.
+---
+
+<!-- Translation of SKILL.ko.md. Edit SKILL.ko.md first, then retranslate only the changed items here. The frontmatter above lives only in this file. -->
+
+# relations
+
+Records and maintains the links between files that a search cannot find, in the relations file `docs/relations.json`, and handles relations-check warnings.
+
+## When this applies
+
+- A relations-check hook reports that a file tied to a changed file did not change
+- You add, change, or remove a relation
+- You rename or move a file the relations file names
+- You regenerate `docs/REFERENCES.md`
+- You bring a relations file into a project
+
+## On a warning
+
+1. Read each tied file it names. Where this change made something there wrong, fix it in the same piece of work.
+2. Where nothing needs fixing, say why in your reply.
+3. Warnings come only from the relations file and name pairs. Also search for the names and values you changed to find other places.
+4. Where a relation no longer holds, fix or remove it.
+
+## Recording a relation
+
+When to record:
+
+- While finding what to fix, you came across a file that had to change too but that no search surfaced. This is the surest signal: record that near-miss link in the same piece of work.
+- While following a warning, you found another tied file the relations file lacks.
+
+Decide by these two questions alone.
+
+1. Does changing one side make the other side wrong?
+2. Does a search starting from the changed side find the other side? Do not guess: actually search for the changed side's path, its file name, and the names or values inside it.
+
+Record the link when the answer to 1 is yes and to 2 is no. Record nothing else.
+
+The examples below are results of the two questions, not a list of kinds to choose from. Record a link that passes both questions even if it resembles no example, and skip one a search finds even if it resembles an example.
+
+- Recorded:
+  - Code implements behaviour a document defines, and nowhere in the code is the document's path.
+  - The same default value is written separately in a config file and in a guide.
+  - One script reads the JSON keys another script writes, and neither file names the other.
+  - The code that checks a template does not contain the template's name as text.
+- Not recorded:
+  - A module reached by an import. The import statement holds the path, so a search finds it.
+  - Code whose comment gives the document's path. A search finds it.
+  - A name pair such as `X.md` and `X.ko.md`. The plugin finds those by name.
+
+How to record:
+
+- In `why`, write what goes wrong on the other side when one side changes, not that a link exists. The hook passes it to Claude verbatim, so write it in English.
+- When only part of a file is involved, name the section or function in `from_part` or `to_part`.
+- Keys and path patterns (`{name}`, `*`, `**`, a trailing `/`) follow the section "The relations file" in the plugin README, `${CLAUDE_SKILL_DIR}/../../README.md`.
+- Afterwards run `relations-check audit` and confirm 0 problems, and where `docs/REFERENCES.md` exists, regenerate it with `relations-check render --write`.
+
+## Renaming or moving a file
+
+- In the same piece of work, fix the relations that use its path in the relations file, and check with `relations-check audit`.
+
+## Reading index
+
+- The tables in `docs/REFERENCES.md` are generated from the relations file by `relations-check render --write`. Never edit the tables by hand; people write only the text outside them.
+- The relations file and the index have no translations.
+
+## Bringing a relations file into a project
+
+- In a project this account owns or drives, when the first relation worth recording appears, copy the template `${CLAUDE_SKILL_DIR}/../../templates/relations.template.json` to `docs/relations.json` and replace its example relation with the real one. Never create it empty.
+- Where documents already carry header lists (`Depends on:`/`Referenced by:`, `참조:`/`피참조:`) or a hand-written `docs/REFERENCES.md`, put each link in them through the two questions above and move into the relations file only those a search cannot find.
+- Remove the header lists unless the project's instructions require them. For a hand-written index, replace its tables with the table markers (the plugin README, section "Reading index"), regenerate it with `relations-check render --write`, and where the text outside the tables says the index is updated by hand, change it to say it is generated from the relations file.
+- In any other project, only propose bringing it in.
+
+## Commands
+
+`relations-check` runs from the shell while the plugin is enabled: `links` (tied files), `pending` (tied files that did not change), `audit` (whether each relation points at real files), `render` (index tables). The section "Commands" in the plugin README has the details.

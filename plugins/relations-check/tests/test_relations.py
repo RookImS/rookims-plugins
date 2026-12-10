@@ -1,0 +1,239 @@
+"""relations-check 스크립트의 테스트. 표준 라이브러리 unittest로 돌린다(저장소 루트 docs/development.ko.md '검사').
+
+실행: plugins/relations-check에서 `python3 -m unittest discover -s tests`
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parent.parent
+SCRIPTS = PLUGIN / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+from relations import (ConfigError, expand, match, pair_names, parse_config,  # noqa: E402
+                       pattern_problems, pending_links, scan_links, scan_mentions)
+from render import replace_tables  # noqa: E402
+
+
+def write(root: Path, name: str, text: str = "x\n") -> Path:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def relation(source: str, target: str, kind: str = "doc-doc", why: str = "because") -> dict:
+    return {"from": source, "to": target, "kind": kind, "why": why}
+
+
+def config_data(*relations: dict, **extra: object) -> dict:
+    data = {"version": 1, "pair_tags": ["ko"], "scan": ["*.md", "docs/**"], "relations": list(relations)}
+    data.update(extra)
+    return data
+
+
+class PatternTest(unittest.TestCase):
+    def test_placeholder_binds_and_fills_the_other_side(self) -> None:
+        bindings = match("skills/{skill}/SKILL.md", "skills/a/SKILL.md")
+        self.assertEqual(bindings, {"skill": "a"})
+        self.assertEqual(expand("skills/{skill}/agent-reference/", bindings), "skills/a/agent-reference/**")
+
+    def test_unbound_placeholder_becomes_one_segment_glob(self) -> None:
+        self.assertEqual(expand("skills/{skill}/scripts/validate.py", {}), "skills/*/scripts/validate.py")
+
+    def test_single_star_stays_in_one_segment_and_double_star_crosses(self) -> None:
+        self.assertIsNotNone(match("t/*.tmpl", "t/a.tmpl"))
+        self.assertIsNone(match("t/*.tmpl", "t/x/a.tmpl"))
+        self.assertIsNotNone(match("t/**", "t/x/a.tmpl"))
+        self.assertIsNotNone(match("docs/**/a.md", "docs/a.md"))
+
+    def test_directory_pattern_covers_files_below(self) -> None:
+        self.assertIsNotNone(match("skills/agents-md/", "skills/agents-md/scripts/validate.py"))
+
+    def test_problems(self) -> None:
+        self.assertEqual(pattern_problems("docs/a.md"), [])
+        self.assertTrue(pattern_problems("/abs/a.md"))
+        self.assertTrue(pattern_problems("../a.md"))
+        self.assertTrue(pattern_problems("a/{Bad}/b"))
+        self.assertTrue(pattern_problems("a/{x/b"))
+
+
+class PairTest(unittest.TestCase):
+    def test_every_member_names_the_other_two(self) -> None:
+        self.assertEqual(pair_names("AGENTS.md", ("ko",)), ["AGENTS.ko.md", "AGENTS.guide.ko.md"])
+        self.assertEqual(pair_names("AGENTS.ko.md", ("ko",)), ["AGENTS.md", "AGENTS.guide.ko.md"])
+        self.assertEqual(pair_names("d/X.guide.ko.md", ("ko",)), ["d/X.md", "d/X.ko.md"])
+
+    def test_non_markdown_and_other_suffixes(self) -> None:
+        self.assertEqual(pair_names("a.py", ("ko",)), [])
+        self.assertEqual(pair_names("AGENTS.ko.copy.md", ("ko",)),
+                         ["AGENTS.ko.copy.ko.md", "AGENTS.ko.copy.guide.ko.md"])
+
+
+class ConfigTest(unittest.TestCase):
+    def test_collects_every_problem(self) -> None:
+        bad = config_data({"from": "a.md", "to": "/b", "kind": "other", "why": ""}, {"from": "a.md"},
+                          extra=1)
+        with self.assertRaises(ConfigError) as caught:
+            parse_config(Path("."), bad)
+        message = str(caught.exception)
+        for fragment in ("unknown key 'extra'", "kind must be", "why must", "missing 'to'", "relative"):
+            self.assertIn(fragment, message)
+
+    def test_valid(self) -> None:
+        config = parse_config(Path("."), config_data(relation("a.md", "b.py", "doc-code")))
+        self.assertEqual(len(config.relations), 1)
+
+    def test_template_passes(self) -> None:
+        # 템플릿은 다른 코드가 읽지 않으므로, 형식이 바뀌면 이 테스트만 알아챈다.
+        data = json.loads((PLUGIN / "templates" / "relations.template.json").read_text(encoding="utf-8"))
+        self.assertTrue(parse_config(Path("."), data).relations)
+
+
+class LinkTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for name in ("AGENTS.md", "AGENTS.ko.md", "AGENTS.guide.ko.md", "CLAUDE.md",
+                     "skills/a/SKILL.md", "skills/a/agent-reference/x.md", "skills/b/SKILL.md"):
+            write(self.root, name)
+        write(self.root, "docs/notes.md", "see `AGENTS.md` and skills/AGENTS.md\n")
+        self.config = parse_config(self.root, config_data(
+            relation("CLAUDE.md", "AGENTS.md", why="import"),
+            relation("skills/{skill}/SKILL.md", "skills/{skill}/agent-reference/", why="by path")))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_relation_both_ways_and_pairs(self) -> None:
+        links = scan_links(self.config, "AGENTS.md")
+        self.assertEqual([(l.via, l.files) for l in links],
+                         [("relation", ("CLAUDE.md",)), ("pair", ("AGENTS.ko.md",)),
+                          ("pair", ("AGENTS.guide.ko.md",))])
+
+    def test_placeholder_keeps_the_same_skill(self) -> None:
+        links = scan_links(self.config, "skills/a/SKILL.md")
+        self.assertEqual(links[0].files, ("skills/a/agent-reference/x.md",))
+        self.assertEqual(scan_links(self.config, "skills/b/SKILL.md"), [])
+
+    def test_mentions_need_a_path_boundary(self) -> None:
+        self.assertEqual(scan_mentions(self.config, "AGENTS.md", skip=set()), ["docs/notes.md"])
+        self.assertEqual(scan_mentions(self.config, "SKILL.md", skip=set()), [])
+
+    def test_mention_followed_by_a_korean_particle(self) -> None:
+        write(self.root, "docs/ko.md", "설치 방법은 AGENTS.md가 정한다. AGENTS.mdx는 다른 파일이다.\n")
+        self.assertIn("docs/ko.md", scan_mentions(self.config, "AGENTS.md", skip=set()))
+        write(self.root, "docs/ko.md", "AGENTS.mdx는 다른 파일이다.\n")
+        self.assertNotIn("docs/ko.md", scan_mentions(self.config, "AGENTS.md", skip=set()))
+
+    def test_ignored_files_drop_out_of_every_list(self) -> None:
+        write(self.root, "skills/a/agent-reference/__pycache__/x.cpython-314.pyc")
+        config = parse_config(self.root, config_data(
+            relation("skills/{skill}/SKILL.md", "skills/{skill}/agent-reference/", why="by path"),
+            ignore=["**/__pycache__/**"]))
+        self.assertEqual(scan_links(config, "skills/a/SKILL.md")[0].files, ("skills/a/agent-reference/x.md",))
+        self.assertEqual(scan_links(config, "skills/a/agent-reference/__pycache__/x.cpython-314.pyc"), [])
+
+    def test_pending_keeps_only_untouched_partners(self) -> None:
+        changed = {"AGENTS.ko.md", "AGENTS.md"}
+        links = {name: scan_links(self.config, name) for name in changed}
+        pending = pending_links(changed, links)
+        self.assertEqual([p.changed for p in pending], ["AGENTS.ko.md", "AGENTS.md"])
+        self.assertEqual([l.files for l in pending[0].links], [("AGENTS.guide.ko.md",)])
+
+
+class RenderTest(unittest.TestCase):
+    def test_tables_go_between_markers_and_missing_kinds_are_reported(self) -> None:
+        config = parse_config(Path("."), config_data(relation("a.md", "b.md"),
+                                                     relation("c.py", "d.py", "code-code")))
+        text = "intro\n<!-- relations:doc-doc -->\nold\n<!-- /relations:doc-doc -->\nend\n"
+        new_text, missing = replace_tables(text, config)
+        self.assertIn("| `a.md` | `b.md` | because |", new_text)
+        self.assertNotIn("old", new_text)
+        self.assertTrue(new_text.startswith("intro\n") and new_text.endswith("end\n"))
+        self.assertEqual(missing, ["code-code"])
+
+    def test_empty_markers_are_filled_and_render_is_stable(self) -> None:
+        config = parse_config(Path("."), config_data(relation("a.md", "b.md")))
+        text = "<!-- relations:doc-doc -->\n<!-- /relations:doc-doc -->\n"
+        once, missing = replace_tables(text, config)
+        self.assertIn("| `a.md` | `b.md` | because |\n<!-- /relations:doc-doc -->", once)
+        self.assertEqual(missing, [])
+        self.assertEqual(replace_tables(once, config)[0], once)
+
+
+class HookTest(unittest.TestCase):
+    """훅 진입점을 실제 프로세스로 돌린다. 표준 입력은 Claude Code가 넘기는 훅 JSON을 흉내 낸다."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.root = base / "project"
+        self.scratch = base / "scratch"
+        for name in ("AGENTS.md", "AGENTS.ko.md", "CLAUDE.md"):
+            write(self.root, name)
+        write(self.root, "docs/relations.json",
+              json.dumps(config_data(relation("CLAUDE.md", "AGENTS.md", why="import"))))
+        self.env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root),
+                        CLAUDE_CONFIG_DIR=str(base / "no-config"))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def hook(self, script: str, payload: dict) -> str:
+        payload = {"session_id": "s1", "scratchpad_dir": str(self.scratch), "cwd": str(self.root), **payload}
+        done = subprocess.run([sys.executable, str(SCRIPTS / script)], input=json.dumps(payload),
+                              capture_output=True, text=True, env=self.env, check=True)
+        self.assertEqual(done.stderr, "")
+        return done.stdout
+
+    def test_edit_notice_then_one_stop_block(self) -> None:
+        self.hook("session_start.py", {"hook_event_name": "SessionStart"})
+        time.sleep(0.05)
+        path = write(self.root, "AGENTS.ko.md", "changed\n")
+        out = self.hook("post_edit.py", {"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                                         "tool_input": {"file_path": str(path)}})
+        context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("`AGENTS.md`", context)
+        self.assertEqual(self.hook("post_edit.py", {"tool_name": "Edit", "tool_input": {"file_path": str(path)}}), "")
+        block = json.loads(self.hook("stop.py", {"hook_event_name": "Stop", "stop_hook_active": False}))
+        self.assertEqual(block["decision"], "block")
+        self.assertIn("AGENTS.ko.md", block["reason"])
+        self.assertEqual(self.hook("stop.py", {"stop_hook_active": True}), "")
+        self.assertEqual(self.hook("stop.py", {"stop_hook_active": False}), "")
+
+    def test_change_outside_claude_is_seen_by_mtime(self) -> None:
+        self.hook("session_start.py", {})
+        time.sleep(0.05)
+        write(self.root, "CLAUDE.md", "edited by a person\n")
+        block = json.loads(self.hook("stop.py", {"stop_hook_active": False}))
+        self.assertIn("`CLAUDE.md`", block["reason"])
+        self.assertIn("import", block["reason"])
+
+    def test_rewritten_bytecode_does_not_block(self) -> None:
+        # 훅이나 시험이 Python을 돌리면 __pycache__가 다시 쓰인다. ignore에 맞으므로 바뀐 파일이 아니다.
+        write(self.root, "docs/spec.md")
+        write(self.root, "scripts/tool.py")
+        write(self.root, "docs/relations.json", json.dumps(config_data(
+            relation("docs/spec.md", "scripts/", "doc-code", why="spec"), ignore=["**/__pycache__/**"])))
+        self.hook("session_start.py", {})
+        time.sleep(0.05)
+        write(self.root, "scripts/__pycache__/tool.cpython-314.pyc", "bytecode\n")
+        self.assertEqual(self.hook("stop.py", {"stop_hook_active": False}), "")
+
+    def test_nothing_without_a_relations_file(self) -> None:
+        outside = Path(self.tmp.name) / "elsewhere.md"
+        outside.write_text("x\n", encoding="utf-8")
+        self.assertEqual(self.hook("post_edit.py", {"tool_name": "Write", "tool_input": {"file_path": str(outside)}}), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

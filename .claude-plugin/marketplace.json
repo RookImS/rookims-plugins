@@ -1,0 +1,12 @@
+{
+  "name": "rookims-plugins",
+  "description": "Personal Claude Code plugins.",
+  "owner": {"name": "rookims"},
+  "plugins": [
+    {
+      "name": "relations-check",
+      "source": "./plugins/relations-check",
+      "description": "Warns Claude when one side of a recorded file relation changes while the other does not."
+    }
+  ]
+}

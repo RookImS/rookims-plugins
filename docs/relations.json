@@ -1,0 +1,48 @@
+{
+  "$comment": "Links in this repository that a plain search would not find. Format: plugins/relations-check/README.md, section '관계 파일'. docs/REFERENCES.md shows these as tables.",
+  "version": 1,
+  "pair_tags": ["ko"],
+  "scan": ["*.md", "docs/**", "plugins/**"],
+  "ignore": ["**/__pycache__/**", "**/*.pyc"],
+  "relations": [
+    {
+      "from": "docs/REFERENCES.md", "to": "docs/relations.json", "kind": "doc-doc",
+      "why": "Its tables are generated from this file by `relations-check render --write`. Editing the tables by hand is undone at the next render."
+    },
+    {
+      "from": "plugins/relations-check/README.ko.md", "to": "plugins/relations-check/scripts/",
+      "from_part": "'관계 파일', '읽기용 색인', '훅'", "kind": "doc-code",
+      "why": "The README is the specification these scripts implement and their comments cite it by section. A format or behaviour change on one side leaves the other describing something that no longer holds."
+    },
+    {
+      "from": "plugins/relations-check/README.ko.md", "to": "plugins/relations-check/bin/relations-check",
+      "from_part": "'명령'", "kind": "doc-code",
+      "why": "The README lists the subcommands, their output and exit codes; a changed command leaves the table wrong."
+    },
+    {
+      "from": "plugins/relations-check/skills/relations/SKILL.ko.md", "to": "plugins/relations-check/README.ko.md",
+      "from_part": "'관계를 적을 때'", "to_part": "'관계 파일'", "kind": "doc-doc",
+      "why": "The skill restates what to record and how to fill why and from_part/to_part from this section, and cites it only by a relative link. A rule or format change here leaves the skill teaching the old one."
+    },
+    {
+      "from": "plugins/relations-check/hooks/hooks.json", "to": "plugins/relations-check/scripts/",
+      "kind": "code-code",
+      "why": "Registers session_start.py, post_edit.py and stop.py by path. Renaming or moving one silently disables its hook, since Claude Code does not report a missing hook script."
+    },
+    {
+      "from": "README.ko.md", "to": ".claude-plugin/marketplace.json",
+      "from_part": "'들어 있는 플러그인'", "kind": "doc-code",
+      "why": "The table lists every plugin the marketplace offers and what it does. Adding, removing or renaming an entry, or changing what a plugin does, leaves the table wrong."
+    },
+    {
+      "from": ".claude-plugin/marketplace.json", "to": "plugins/relations-check/.claude-plugin/plugin.json",
+      "kind": "code-code",
+      "why": "The marketplace entry's name is the install name (`plugin@marketplace`) and its source points at this plugin's directory. Keep the entry name equal to plugin.json's name: renaming the entry after a release leaves existing installs failing to load with \"not found in marketplace\", and moving the directory leaves the source pointing at nothing."
+    },
+    {
+      "from": "plugins/relations-check/templates/relations.template.json", "to": "plugins/relations-check/scripts/relations.py",
+      "kind": "code-code",
+      "why": "The template must pass parse_config. Only the test that loads it notices when a format change leaves it invalid."
+    }
+  ]
+}

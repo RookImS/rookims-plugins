@@ -1,0 +1,92 @@
+"""Stop 훅: 이번 세션에 바뀐 파일 가운데 묶인 상대가 함께 바뀌지 않은 것이 있으면, 한 번 막고 알린다.
+
+바뀐 파일은 Claude가 Edit·Write로 고친 파일과, 세션 시작 뒤 수정 시각이 바뀐 관련 파일(셸 명령이나
+사람이 고친 것 포함)이다. 이미 한 번 막고 이어서 일하는 중이면(stop_hook_active) 통과시키고,
+이미 알린 묶음은 바뀐 파일이 다시 고쳐지기 전까지 다시 막지 않는다.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+
+from notices import stop_reason
+from relations import (Config, ConfigError, Pending, find_root, pending_links, read_config,
+                       scan_links, scan_related)
+from session import (State, emit, python_ok, read_hook_input, read_state, state_path, with_item,
+                     write_state)
+
+
+def candidate_roots(state: State, hook_input: dict) -> list[Path]:
+    """검사할 root들을 찾는다: 고친 파일들의 root, 세션 프로젝트의 root, Claude 설정 디렉터리."""
+    starts = [Path(p) for p in state.edited]
+    starts.append(Path(os.environ.get("CLAUDE_PROJECT_DIR") or hook_input.get("cwd") or os.getcwd()))
+    starts.append(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"))
+    roots: list[Path] = []
+    for start in starts:
+        root = find_root(start.resolve()) if start.exists() else None
+        if root is not None and root not in roots:
+            roots.append(root)
+    return roots
+
+
+def scan_changed(config: Config, state: State) -> set[str]:
+    """root 아래에서 이번 세션에 바뀐 파일들(상대 경로)을 찾는다."""
+    changed = set()
+    for edited in state.edited:
+        path = Path(edited)
+        if path.is_relative_to(config.root):
+            changed.add(path.relative_to(config.root).as_posix())
+    for name in scan_related(config):
+        try:
+            if (config.root / name).stat().st_mtime >= state.started_at:
+                changed.add(name)
+        except OSError:
+            continue
+    return changed
+
+
+def signature(root: Path, item: Pending) -> str:
+    """알린 묶음을 다시 알아보기 위한 서명. 바뀐 파일의 수정 시각이 바뀌면 달라진다."""
+    try:
+        mtime = (root / item.changed).stat().st_mtime
+    except OSError:
+        mtime = 0.0
+    return f"{root}::{item.changed}@{mtime}::" + "|".join(link.target for link in item.links)
+
+
+def main() -> int:
+    if not python_ok():
+        return 0
+    hook_input = read_hook_input()
+    if hook_input.get("stop_hook_active"):
+        return 0
+    state_file = state_path(hook_input)
+    state = read_state(state_file, now=time.time())
+    found: list[tuple[str, Pending]] = []
+    for root in candidate_roots(state, hook_input):
+        try:
+            config = read_config(root)
+        except ConfigError:
+            continue
+        changed = scan_changed(config, state)
+        links_by_file = {name: scan_links(config, name) for name in changed}
+        for item in pending_links(changed, links_by_file):
+            mark = signature(root, item)
+            if mark not in state.warned:
+                found.append((str(root), item))
+                state = with_item(state, "warned", mark)
+    write_state(state_file, state)
+    if found:
+        emit({"decision": "block", "reason": stop_reason(found)})
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:  # 훅의 고장이 작업을 막지 않게 한다
+        print(f"relations-check stop: {error}", file=sys.stderr)
+        sys.exit(0)

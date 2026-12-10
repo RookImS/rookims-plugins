@@ -1,0 +1,9 @@
+{
+  "executionEnvironments": [
+    {
+      "root": "plugins/relations-check",
+      "extraPaths": ["plugins/relations-check/scripts"],
+      "pythonVersion": "3.9"
+    }
+  ]
+}

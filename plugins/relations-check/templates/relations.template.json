@@ -1,0 +1,16 @@
+{
+  "$comment": "Starting point for docs/relations.json. Format: the relations-check plugin README, section 'The relations file'. Paths are relative to the directory that holds docs/.",
+  "version": 1,
+  "pair_tags": ["ko"],
+  "scan": ["*.md", "docs/**"],
+  "ignore": ["**/__pycache__/**"],
+  "relations": [
+    {
+      "from": "docs/example.md",
+      "to": "src/example.py",
+      "to_part": "`parse()`",
+      "kind": "doc-code",
+      "why": "The document states the input rules that parse() enforces; changing either alone leaves the other describing behaviour that no longer exists."
+    }
+  ]
+}
