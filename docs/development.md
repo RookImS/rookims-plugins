@@ -23,7 +23,7 @@ Releases live on a separate `release` branch so that changes still in progress o
 Do not commit directly to `main` or `release`. Make a change on a working branch cut from `main`, and bring it into `main` through a pull request.
 
 - One pull request holds one unit of work. Its commits are the steps of that work: each can be reverted on its own and passes 'Checks' on its own. A fix made in answer to review is a new commit, not an amended one.
-- Write the pull request title in English, in the commit title format ('Commit messages'), and the description mainly in Korean, though English is also accepted. In the description give the background, what changes and why, where reviewers should look, how it was verified and what is out of scope, and leave out context that someone reading only this repository cannot know.
+- Write the pull request title in English, in the commit title format ('Commit messages'), and the description mainly in Korean, though English is also accepted. In the description give the background, what changes and why, where reviewers should look and how it was verified. Mention something the branch leaves out only when a reviewer would look for it there, and leave out follow-up plans the branch does not touch and context that someone reading only this repository cannot know.
 - Merge by rebase when the branch has one commit and by squash when it has several. The squash commit's title is the pull request title followed by `(#number)`, and its body follows 'Commit messages'.
 - Merging `main` into `release` is a release, so it follows 'Branches and versions'.
 - A change on a working branch can be tried at once through the local registration in 'Trying changes'; a local directory serves the branch currently checked out.
