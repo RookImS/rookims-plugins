@@ -1,4 +1,4 @@
-<!-- Translation of development.ko.md. Edit development.ko.md first, then retranslate only the changed items here. -->
+<!-- Translation of development.ko.md. If the two differ, development.ko.md wins. Edit development.ko.md first, then retranslate only the changed items here. -->
 # Development guide
 
 **English** | [한국어](development.ko.md)
@@ -58,15 +58,15 @@ claude plugin install relations-check@rookims-plugins
 One plugin has one purpose. Whether a new feature goes into an existing plugin or into a new one is decided by the criteria below.
 - Features that are always enabled and disabled together, that use the same code or data, or whose versions go up together belong in one plugin.
 - Hooks run in every session where the plugin is enabled, so a feature with hooks goes into a small plugin of its own.
-- The skill descriptions of an enabled plugin enter the context of every session, so skills that are not used together are not gathered into one plugin.
+- The skill descriptions of an enabled plugin enter the context window of every session, so skills that are not used together are not gathered into one plugin.
 
-Put a new plugin under `plugins/<name>/`, add an entry to `plugins` in `.claude-plugin/marketplace.json`, and add a row to the "Plugins" table of the repository README (`README.ko.md` and its translation `README.md`). The entry's `name` becomes the install name (`<name>@rookims-plugins`), so keep it equal to the `name` in the plugin's `plugin.json`, and do not change it once released: changing it leaves existing installs unable to load the plugin.
+Put a new plugin under `plugins/<name>/`, add an entry to `plugins` in `.claude-plugin/marketplace.json`, and add a row to the "Plugins" table of the repository README (`README.ko.md` and its translation `README.md`). The entry's `name` becomes the install name (`<name>@rookims-plugins`), so keep it equal to the `name` in the plugin's `plugin.json`, and do not change it once released: changing it leaves existing installs unable to load the plugin. Give the plugin's README the one line that installs it (`/plugin install <plugin> --marketplace RookImS/rookims-plugins#release`). It repeats the repository README, but `claude plugin validate` looks for that line and warns when it is missing.
 
 ## Document languages
 The sources are the Korean documents (`*.ko.md`), in the language of those who write and review them; the file with the same name minus `.ko` is the English translation. The English version is the one GitHub shows by default.
 
-- A comment at the top of each English document names its source. When changing a document, change the Korean version first, then carry only the changed items into the English version in the same piece of work. Leave the wording of the other items as it is.
-- For skills, `SKILL.ko.md` is the source and `SKILL.md` its translation. The machine-read frontmatter lives only in `SKILL.md`. `SKILL.guide.ko.md` is a Korean manual and has no translation.
+- A comment at the top of each English document names its source, and where the two differ the Korean version wins. When changing a document, change the Korean version first, then carry only the changed items into the English version in the same piece of work. Leave the wording of the other items as it is.
+- For skills, `SKILL.ko.md` is the source and `SKILL.md` its translation. The machine-read frontmatter lives only in `SKILL.md`. `SKILL.guide.ko.md` is a Korean explanation document and has no translation.
 - The relations file and `docs/REFERENCES.md` have no translations.
 
 ## Layout

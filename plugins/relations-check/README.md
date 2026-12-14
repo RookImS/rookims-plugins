@@ -1,4 +1,4 @@
-<!-- Translation of README.ko.md. Edit README.ko.md first, then retranslate only the changed items here. -->
+<!-- Translation of README.ko.md. If the two differ, README.ko.md wins. Edit README.ko.md first, then retranslate only the changed items here. -->
 # relations-check
 
 **English** | [한국어](README.ko.md)
@@ -6,7 +6,7 @@
 A Claude Code plugin that records, in a relations file, the relations between files that a search cannot find, and when only one side changes, has Claude check the other side.
 
 ## What it does
-- Reads the relations recorded in the relations file (`docs/relations.json`) and the pairs fixed by the naming rule (translations and guides).
+- Reads the relations recorded in the relations file (`docs/relations.json`) and the pairs fixed by the naming rule (translations and explanation documents).
 - Right after a file is edited, tells Claude which files are tied to it. It does not block.
 - When Claude is about to end a response, if a file changed in this session has a tied file that did not change with it, it blocks once and says so. Claude reads the tied file and either fixes it or says in the reply why it stays as it is.
 - The `relations-check:relations` skill tells Claude how to record and change relations and how to handle the warnings. The hook messages point to this skill too.
@@ -15,13 +15,11 @@ A Claude Code plugin that records, in a relations file, the relations between fi
 The relations file is a backstop for misses. Places to fix are found by reading what uses or points to the part being changed, and by searching; this plugin catches what is still missing after that.
 
 ## Install
-Register the marketplace that holds this plugin and install the plugin. The line below registers the release branch `release` and installs the plugin in one step. The command-line form, install scopes and updates are in the [repository README](../../README.md).
+The line below registers the release branch `release` as the marketplace and installs this plugin in one step. Other ways to install, install scopes, updating and removing are in the [repository README](../../README.md).
 
 ```
 /plugin install relations-check --marketplace RookImS/rookims-plugins#release
 ```
-
-If the marketplace is already registered, install with `claude plugin install relations-check@rookims-plugins`.
 
 The hooks and the `relations-check` command run on the shell's `python3` (3.9 or later) and use only the standard library.
 
@@ -84,7 +82,7 @@ The index and the relations file have no per-language versions. To read the rela
 - If `python3` is older than 3.9 or a script fails, the hook ends without doing anything, so a broken hook never blocks the work.
 
 ## Commands
-While the plugin is enabled, `relations-check` can be called directly from the shell.
+Use it to run by hand the checks the hooks make, or to check the relations file after editing it and regenerate the reading index. While the plugin is enabled, `relations-check` can be called directly from the shell.
 
 | Command | What it does |
 |---|---|
@@ -96,7 +94,7 @@ While the plugin is enabled, `relations-check` can be called directly from the s
 If the relations file does not fit the format, every problem is printed and the command ends with exit status 2.
 
 ## Catching misses
-- Every notice says that the list holds only recorded relations and name pairs, that the changed names and values should be searched for, and that a missing relation should be added in the same change.
+- Every notice says that the list holds only recorded relations and name pairs, that the changed names and values should be searched for, and that when a file had to change but such a search does not reach it, its link is recorded in the same change.
 - The notice right after an edit also shows the files in the `scan` range that write that path out.
 - Misses that do not show in the text, such as a sentence that paraphrases a behaviour, are beyond this plugin. Those are caught by reviews in which several agents read the documents separately.
 
