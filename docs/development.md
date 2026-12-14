@@ -10,6 +10,7 @@ A guide for people who change, add and release the plugins in this repository. H
 |---|---|
 | `main` | Development. Changes are tried right away on the machine you develop on |
 | `release` | Release. Other machines and other people register this branch |
+| Working branch | One change. Cut from `main` and brought into `main` through a pull request |
 
 Releases live on a separate `release` branch so that changes still in progress on `main` do not spread to installed copies.
 
@@ -17,6 +18,15 @@ Releases live on a separate `release` branch so that changes still in progress o
 - Installed copies get new content only when `version` goes up. If the content changes and `version` stays the same, an update ends with "already at the latest version".
 - Write `version` at the first merge into `release`. Without `version`, the git commit is the version, so on `main` every commit becomes a new version.
 - Write the version in `plugin.json` only. A `version` on the plugin's entry in `marketplace.json` is ignored at install time, and the check warns when the two differ.
+
+## Getting a change in
+Do not commit directly to `main` or `release`. Make a change on a working branch cut from `main`, and bring it into `main` through a pull request.
+
+- One pull request holds one unit of work. Its commits are the steps of that work: each can be reverted on its own and passes 'Checks' on its own. A fix made in answer to review is a new commit, not an amended one.
+- Write the pull request title in the commit title format ('Commit messages'). In the description give the background, what changes and why, where reviewers should look, how it was verified and what is out of scope, and leave out context that someone reading only this repository cannot know.
+- Merge by rebase when the branch has one commit and by squash when it has several. The squash commit's title is the pull request title followed by `(#number)`, and its body follows 'Commit messages'.
+- Merging `main` into `release` is a release, so it follows 'Branches and versions'.
+- A change on a working branch can be tried at once through the local registration in 'Trying changes'; a local directory serves the branch currently checked out.
 
 ## Commit messages
 Commit titles follow the Conventional Commits form `type(scope): description`. The title alone shows what changed and where, and it is what decides how far to raise the version when merging into `release`. Messages are written in English.
