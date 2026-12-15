@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Iterable, cast
 
 from json_values import json_list, json_object, string_tuple
 
@@ -224,6 +224,16 @@ def find_root(path: Path) -> Path | None:
     return None
 
 
+def find_roots(starts: Iterable[Path]) -> list[Path]:
+    """starts마다 관계 파일을 가진 root를 찾아, 겹치지 않게 처음 나온 순서로 돌려준다. 없는 경로는 건너뛴다."""
+    roots: list[Path] = []
+    for start in starts:
+        root = find_root(start.resolve()) if start.exists() else None
+        if root is not None and root not in roots:
+            roots.append(root)
+    return roots
+
+
 def read_config(root: Path) -> Config:
     """root의 관계 파일을 읽어 검사한다. JSON이 아니거나 형식이 틀리면 ConfigError."""
     path = root / RELATIONS_FILE
@@ -376,25 +386,31 @@ def mention_regex(root: Path, rel_path: str) -> re.Pattern[str]:
                       re.ASCII)
 
 
-def scan_mentions(config: Config, rel_path: str, skip: set[str]) -> list[str]:
-    """scan 대상 가운데 글에서 rel_path를 이름으로 적은 파일들을 찾는다. skip에 든 파일은 뺀다.
+def scan_mentions_of(config: Config, skips: dict[str, set[str]]) -> dict[str, list[str]]:
+    """skips의 경로마다, scan 대상 가운데 글에서 그 경로를 이름으로 적은 파일들을 찾는다.
 
-    rel_path가 ignore에 맞으면 빈 목록이다.
+    skips는 찾을 경로와 그 경로에서 뺄 파일들이다. scan 대상은 경로가 여럿이어도 한 번씩만 읽는다.
+    ignore에 맞는 경로는 빈 목록이다.
     """
-    if is_ignored(config, rel_path):
-        return []
-    needle = mention_regex(config.root, rel_path)
-    found: list[str] = []
+    found: dict[str, list[str]] = {rel_path: [] for rel_path in skips}
+    needles = {rel_path: mention_regex(config.root, rel_path) for rel_path in skips
+               if not is_ignored(config, rel_path)}
+    if not needles:
+        return found
     for name in scan_watched(config):
-        if name == rel_path or name in skip:
-            continue
         try:
             text = (config.root / name).read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        if needle.search(text):
-            found.append(name)
+        for rel_path, needle in needles.items():
+            if name != rel_path and name not in skips[rel_path] and needle.search(text):
+                found[rel_path].append(name)
     return found
+
+
+def scan_mentions(config: Config, rel_path: str, skip: set[str]) -> list[str]:
+    """scan 대상 가운데 글에서 rel_path를 이름으로 적은 파일들을 찾는다. skip에 든 파일은 뺀다."""
+    return scan_mentions_of(config, {rel_path: skip})[rel_path]
 
 
 def pending_links(changed: set[str], links_by_file: dict[str, list[Link]]) -> list[Pending]:

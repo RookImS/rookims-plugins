@@ -22,12 +22,13 @@ PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPTS = PLUGIN / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from calls import (Edit, Ledger, Span, made_by_this_session, prune_ledger, read_ledger,  # noqa: E402
-                   record_call_end, record_call_start, record_edit)
+from calls import (Change, Edit, Span, prune_ledger, read_ledger, record_call_end,  # noqa: E402
+                   record_call_start, record_edit, record_shell_changes, scan_shell_changes,
+                   without_other_sessions)
 from messages import messages_dir, read_messages  # noqa: E402
 from notices import MAX_ITEMS, config_error_notice, edit_notice, read_notice_text, stop_reason  # noqa: E402
 from relations import (ConfigError, Link, Pending, Unmatched, expand, match, pair_names,  # noqa: E402
-                       parse_config, pattern_problems, pending_links, scan_links, scan_mentions,
+                       parse_config, pattern_problems, pending_links, scan_links, scan_mentions, scan_mentions_of,
                        scan_sides, unmatched_sides)
 from render import replace_tables  # noqa: E402
 from session import HookInput, State, parse_hook_input, parse_state  # noqa: E402
@@ -140,6 +141,10 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(scan_mentions(self.config, "AGENTS.md", skip=set()), ["docs/notes.md"])
         self.assertEqual(scan_mentions(self.config, "SKILL.md", skip=set()), [])
 
+    def test_mentions_of_several_paths_in_one_pass(self) -> None:
+        found = scan_mentions_of(self.config, {"AGENTS.md": set(), "SKILL.md": set(), "CLAUDE.md": {"docs/notes.md"}})
+        self.assertEqual(found, {"AGENTS.md": ["docs/notes.md"], "SKILL.md": [], "CLAUDE.md": []})
+
     def test_mention_followed_by_a_korean_particle(self) -> None:
         write(self.root, "docs/ko.md", "설치 방법은 AGENTS.md가 정한다. AGENTS.mdx는 다른 파일이다.\n")
         self.assertIn("docs/ko.md", scan_mentions(self.config, "AGENTS.md", skip=set()))
@@ -175,7 +180,8 @@ class SessionTest(unittest.TestCase):
     def test_hook_input_takes_the_values_it_uses(self) -> None:
         parsed = parse_hook_input({"session_id": "s1", "cwd": "/p", "stop_hook_active": True, "tool_use_id": "t1",
                                    "tool_input": {"file_path": "/p/a.md"}, "other": 1})
-        self.assertEqual(parsed, HookInput("s1", "/p", "", True, "t1", "/p/a.md"))
+        self.assertEqual(parsed, HookInput(session_id="s1", cwd="/p", stop_hook_active=True, tool_use_id="t1",
+                                           edited_file="/p/a.md"))
         notebook = parse_hook_input({"tool_input": {"notebook_path": "/p/n.ipynb"}})
         self.assertEqual(notebook.edited_file, "/p/n.ipynb")
 
@@ -220,16 +226,17 @@ class CallsTest(unittest.TestCase):
             record_edit(ledger, "s2", "e3", Edit("/p/d.md", None, 16.0))  # 수정 시각이 없으면 가릴 수 없다
             record_call_start(ledger, "s2", "t4", 10.0)                    # 다른 세션의 명령은 쓰지 않는다
             record_call_end(ledger, "s2", "t4", 12.0)
+            record_shell_changes(ledger, "s1", "t1", [Edit("/p/e.md", 7.0, 12.0)])
+            record_shell_changes(ledger, "s2", "t4", [Edit("/p/f.md", 8.0, 12.0)])  # 추정이라 다른 세션은 쓰지 않는다
             judged = frozenset({"s1.t0.start.json", "s1.t0.end.json", "s1.e0.edit.json"})
             found = read_ledger(ledger, "s1", judged)
             self.assertEqual(found.spans, (Span(10.0, 12.0),))
-            self.assertEqual(sorted(edit.path for edit in found.edits), ["/p/a.md", "/p/b.md", "/p/late.md"])
+            self.assertEqual(sorted(edit.path for edit in found.edits), ["/p/a.md", "/p/b.md", "/p/e.md", "/p/late.md"])
             self.assertEqual(found.others, frozenset({("/p/c.md", 15.0)}))
             self.assertIn("s1.t1.start.json", found.used)
             self.assertNotIn("s1.t2.start.json", found.used)  # 짝이 없는 기록은 다음 판단을 위해 남긴다
             self.assertTrue(judged <= found.present)
-            self.assertEqual(read_ledger(Path(tmp) / "missing", "s1", frozenset()),
-                             Ledger((), (), frozenset(), (), frozenset()))
+            self.assertEqual(read_ledger(Path(tmp) / "missing", "s1", frozenset()).present, frozenset())
 
     def test_a_record_removed_while_reading_is_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -241,13 +248,18 @@ class CallsTest(unittest.TestCase):
             self.assertEqual(found.others, frozenset())
             self.assertEqual(found.present, frozenset({"s1.t1.start.json"}))
 
-    def test_a_version_made_by_another_session_is_not_this_sessions(self) -> None:
-        ledger = Ledger((Span(10.0, 12.0),), (), frozenset({("/p/c.md", 11.0)}), (), frozenset())
-        self.assertTrue(made_by_this_session(ledger, "/p/a.md", 11.0, 11.0))
-        self.assertFalse(made_by_this_session(ledger, "/p/c.md", 11.0, 11.0))
-        self.assertFalse(made_by_this_session(ledger, "/p/a.md", 13.0, 13.0))
-        # 수정 시각을 옮긴 복사·이동: 수정 시각은 옛 값이어도 상태 변경 시각이 구간 안이면 바뀐 것이다
-        self.assertTrue(made_by_this_session(ledger, "/p/a.md", 1.0, 11.0))
+    def test_shell_changes_use_the_later_time_and_leave_out_other_sessions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, mtime in (("a.md", 100.0), ("c.md", 200.0)):
+                write(root, name)
+                os.utime(root / name, (mtime, mtime))  # 수정 시각은 옛 값이어도 상태 변경 시각은 지금이 된다
+            now = time.time()
+            found = scan_shell_changes(root, ["a.md", "c.md", "missing.md"], [Span(now - 60, now + 60)])
+            self.assertEqual(found, [Change("a.md", 100.0), Change("c.md", 200.0)])
+            self.assertEqual(scan_shell_changes(root, ["a.md"], [Span(0.0, 1.0)]), [])
+            others = frozenset({(str(root / "c.md"), 200.0)})
+            self.assertEqual(without_other_sessions(root, found, others), [Change("a.md", 100.0)])
 
     def test_pruning_removes_only_old_records(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -261,6 +273,7 @@ class CallsTest(unittest.TestCase):
     def test_a_record_of_another_shape_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             shapes = (("s1.t1.start.json", '{"at": "x"}'), ("s1.t1.other.json", "{}"), ("s1.t1.edit.json", "[]"),
+                      ("s1.t1.shell.json", '{"files": {}}'),
                       ("s2.t1.edit.json", '{"path": 1, "mtime": null, "at": 1}'), ("loose.json", "{}"))
             for name, text in shapes:
                 ledger = Path(tmp) / name
@@ -384,12 +397,13 @@ class HookTest(unittest.TestCase):
         self.assertEqual(done.stderr, "")
         return done.stdout
 
-    def command(self, tool_use_id: str, change: Callable[[], object], end_event: str = "PostToolUse") -> None:
-        """Bash 호출 하나를 흉내 낸다: 시작 훅, 그동안의 파일 변경, 끝 훅."""
+    def command(self, tool_use_id: str, change: Callable[[], object], end_event: str = "PostToolUse") -> str:
+        """Bash 호출 하나를 흉내 낸다: 시작 훅, 그동안의 파일 변경, 끝 훅. 끝 훅의 출력을 돌려준다."""
         self.hook("call_start.py", {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": tool_use_id})
         time.sleep(0.02)
         change()
-        self.hook("call_end.py", {"hook_event_name": end_event, "tool_name": "Bash", "tool_use_id": tool_use_id})
+        return self.hook("call_end.py", {"hook_event_name": end_event, "tool_name": "Bash",
+                                         "tool_use_id": tool_use_id})
 
     def stop(self, active: bool = False) -> str:
         return self.hook("stop.py", {"hook_event_name": "Stop", "stop_hook_active": active})
@@ -416,6 +430,31 @@ class HookTest(unittest.TestCase):
                 self.assertIn("`CLAUDE.md`", block["reason"])
                 self.assertIn("import", block["reason"])
                 self.assertEqual(self.stop(), "")
+
+    def test_a_shell_command_gives_the_notice_right_after_it_ends(self) -> None:
+        write(self.root, "docs/notes.md", "see CLAUDE.md\n")
+        out = self.command("b1", lambda: write(self.root, "CLAUDE.md", "by a script\n"), "PostToolUseFailure")
+        output = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "PostToolUseFailure")
+        notice = output["additionalContext"]
+        self.assertIn("- `CLAUDE.md`\n  - `AGENTS.md`: import", notice)
+        self.assertIn("Files that name this path: `docs/notes.md`", notice)
+        self.assertEqual(self.command("b2", lambda: write(self.root, "CLAUDE.md", "again\n")), "")  # 한 번만
+        self.assertEqual(self.command("b3", lambda: None), "")  # 아무것도 바꾸지 않은 명령
+
+    def test_a_shell_change_overwritten_later_still_counts(self) -> None:
+        # 명령이 끝난 직후 기록부에 경로로 남으므로, 응답을 마치기 전 다른 쪽이 다시 고쳐도 놓치지 않는다
+        self.command("b1", lambda: write(self.root, "CLAUDE.md", "by a script\n"))
+        time.sleep(0.02)
+        write(self.root, "CLAUDE.md", "then edited by a person\n")
+        self.assertIn("`CLAUDE.md`", json.loads(self.stop())["reason"])
+
+    def test_the_working_directory_counts_when_it_differs_from_the_project(self) -> None:
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        self.env["CLAUDE_PROJECT_DIR"] = str(elsewhere)  # cwd는 self.root 그대로
+        out = self.command("b1", lambda: write(self.root, "CLAUDE.md", "by a script\n"))
+        self.assertIn("`CLAUDE.md`", out)
 
     def test_a_copy_that_keeps_the_old_modification_time_counts(self) -> None:
         source = write(self.root, "docs/source.md", "copied in\n")
