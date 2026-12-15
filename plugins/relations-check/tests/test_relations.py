@@ -215,6 +215,48 @@ class MessagesTest(unittest.TestCase):
         self.assertIn("/r/docs/relations.json is invalid", config_error_notice(text, "/r/docs/relations.json", "x"))
 
 
+class CliTest(unittest.TestCase):
+    """명령줄 도구를 실제 프로세스로 돌린다. 문구 파일(messages/cli.json)의 문구가 쓰이는 길을 지나게 한다."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            write(self.root, name)
+        write(self.root, "docs/notes.md", "see AGENTS.md\n")
+        write(self.root, "docs/REFERENCES.md", "<!-- relations:doc-doc -->\n<!-- /relations:doc-doc -->\n")
+        write(self.root, "docs/relations.json", json.dumps(config_data(
+            relation("CLAUDE.md", "AGENTS.md", why="import"), relation("CLAUDE.md", "gone/*.md"))))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, str(PLUGIN / "bin" / "relations-check"), *args], cwd=self.root,
+                              capture_output=True, text=True)
+
+    def test_commands_print_their_lines(self) -> None:
+        self.assertIn("check that every relation", self.cli("--help").stdout)
+        links = self.cli("links", "AGENTS.md")
+        self.assertIn("  relation: `CLAUDE.md` — import\n      CLAUDE.md\n  names it: docs/notes.md", links.stdout)
+        audit = self.cli("audit")
+        self.assertEqual(audit.returncode, 1)
+        self.assertIn("relations[1].to `gone/*.md` matches no file", audit.stdout)
+        self.assertIn("2 relations, 1 problems", audit.stdout)
+        self.assertIn("REFERENCES.md: updated", self.cli("render", "--write").stdout)
+        self.assertIn("REFERENCES.md: already up to date", self.cli("render", "--write").stdout)
+
+    def test_errors_go_to_stderr(self) -> None:
+        write(self.root, "docs/relations.json", "{}")
+        invalid = self.cli("audit")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("invalid relations file:", invalid.stderr)
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        self.assertIn("no docs/relations.json in this directory or any parent",
+                      self.cli("audit", outside.name).stderr)
+
+
 class RenderTest(unittest.TestCase):
     def test_tables_go_between_markers_and_missing_kinds_are_reported(self) -> None:
         config = parse_config(Path("."), config_data(relation("a.md", "b.md"),

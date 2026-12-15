@@ -1,0 +1,20 @@
+{
+  "$comment": "Help and output of the relations-check command, read by bin/relations-check. The code fills in each {name}. README.ko.md '명령' describes the commands and their output.",
+  "help_links": "show the files tied to each FILE and the files that name it",
+  "help_pending": "treat FILEs as changed and show tied files left unchanged",
+  "help_audit": "check that every relation points at existing files",
+  "help_render": "print docs/REFERENCES.md with its tables regenerated",
+  "help_write": "write the result back instead of printing it",
+  "no_root": "{path}: no {relations_file} in this directory or any parent",
+  "tied_line": "  {via}: {target} — {why}",
+  "tied_file": "      {name}",
+  "names_it": "  names it: {name}",
+  "audit_unmatched": "relations[{index}].{key} `{pattern}` matches no file",
+  "audit_missing": "relations[{index}].{key} `{pattern}` does not exist",
+  "audit_summary": "{path}: {relations} relations, {problems} problems",
+  "render_no_index": "{path} does not exist; create it with the table markers first (plugin README, section 'Reading index')",
+  "render_no_markers": "{path}: no <!-- relations:{kind} --> markers, but the relations file has {kind} relations",
+  "render_updated": "{path}: updated",
+  "render_unchanged": "{path}: already up to date",
+  "invalid_config": "invalid relations file:\n{error}"
+}

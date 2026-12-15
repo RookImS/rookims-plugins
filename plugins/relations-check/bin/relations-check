@@ -1,68 +1,102 @@
 #!/usr/bin/env python3
 """relations-check: 관계 파일을 손으로 검사하고, 읽기용 색인의 표를 만든다.
 
-플러그인이 켜져 있는 동안 이 파일은 셸의 PATH에 들어간다. 하위 명령과 출력은 README.ko.md '명령'이 정한다.
+플러그인이 켜져 있는 동안 이 파일은 셸의 PATH에 들어간다. 하위 명령과 출력은 README.ko.md '명령'이 정하고,
+도움말과 출력 문구는 messages/cli.json에 있다.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 MIN_PYTHON = (3, 9)
 if sys.version_info[:2] < MIN_PYTHON:
+    # 문구 파일을 읽는 모듈을 불러오기 전에 멈춰야 하므로, 이 문구 하나만 코드에 둔다.
     sys.exit(f"relations-check needs Python {'.'.join(map(str, MIN_PYTHON))} or later")
 
+from messages import messages_dir, read_messages  # noqa: E402
 from relations import (RELATIONS_FILE, Config, ConfigError, expand, find_root,  # noqa: E402
                        has_wildcard, pending_links, read_config, scan_links,
                        scan_mentions, scan_sides, unmatched_sides)
 from render import replace_tables  # noqa: E402
 
 REFERENCES_FILE = Path("docs") / "REFERENCES.md"
+CLI_FILE = "cli.json"
 
 
-def load(path: Path) -> tuple[Config, str]:
+@dataclass(frozen=True)
+class CliText:
+    """messages/cli.json의 문구. 필드 이름이 그 파일의 키다."""
+
+    help_links: str
+    help_pending: str
+    help_audit: str
+    help_render: str
+    help_write: str
+    no_root: str
+    tied_line: str
+    tied_file: str
+    names_it: str
+    audit_unmatched: str
+    audit_missing: str
+    audit_summary: str
+    render_no_index: str
+    render_no_markers: str
+    render_updated: str
+    render_unchanged: str
+    invalid_config: str
+
+
+def read_cli_text(directory: Path) -> CliText:
+    """directory의 cli.json을 읽는다. 형식이 맞지 않으면 ValueError."""
+    names = tuple(field.name for field in fields(CliText))
+    return CliText(**read_messages(directory / CLI_FILE, names))
+
+
+def load(text: CliText, path: Path) -> tuple[Config, str]:
     """path가 속한 root의 관계 파일과, root 기준 path의 상대 경로를 읽는다. root가 없으면 끝낸다."""
     resolved = path.resolve()
     root = find_root(resolved)
     if root is None:
-        sys.exit(f"{path}: no {RELATIONS_FILE} in this directory or any parent")
+        sys.exit(text.no_root.format(path=path, relations_file=RELATIONS_FILE))
     rel_path = resolved.relative_to(root).as_posix() if resolved != root else "."
     return read_config(root), rel_path
 
 
-def audit_problems(config: Config) -> list[str]:
+def audit_problems(text: CliText, config: Config) -> list[str]:
     """관계 파일의 경로가 실제 파일을 가리키는지 본다. ignore에 맞는 파일은 치지 않고,
     패턴은 하나도 가리키지 않을 때만 문제다."""
     problems: list[str] = []
     for side in unmatched_sides(config, scan_sides(config)):
-        what = "matches no file" if has_wildcard(expand(side.pattern, {})) else "does not exist"
-        problems.append(f"relations[{side.index}].{side.key} `{side.pattern}` {what}")
+        line = text.audit_unmatched if has_wildcard(expand(side.pattern, {})) else text.audit_missing
+        problems.append(line.format(index=side.index, key=side.key, pattern=side.pattern))
     return problems
 
 
-def run_links(paths: list[Path]) -> int:
+def run_links(text: CliText, paths: list[Path]) -> int:
     for path in paths:
-        config, rel_path = load(path)
+        config, rel_path = load(text, path)
         links = scan_links(config, rel_path)
         linked = {f for link in links for f in link.files}
         print(f"{config.root}/{rel_path}")
         for link in links:
-            print(f"  {link.via}: {link.target} — {link.why}")
+            print(text.tied_line.format(via=link.via, target=link.target, why=link.why))
             for name in link.files:
-                print(f"      {name}")
+                print(text.tied_file.format(name=name))
         for name in scan_mentions(config, rel_path, skip=linked):
-            print(f"  names it: {name}")
+            print(text.names_it.format(name=name))
     return 0
 
 
-def run_pending(paths: list[Path]) -> int:
+def run_pending(text: CliText, paths: list[Path]) -> int:
     by_root: dict[Path, tuple[Config, set[str]]] = {}
     for path in paths:
-        config, rel_path = load(path)
+        config, rel_path = load(text, path)
         by_root.setdefault(config.root, (config, set()))[1].add(rel_path)
     found = 0
     for root, (config, changed) in by_root.items():
@@ -71,61 +105,63 @@ def run_pending(paths: list[Path]) -> int:
             found += 1
             print(f"{root}/{item.changed}")
             for link in item.links:
-                print(f"  {link.via}: {link.target} — {link.why}")
+                print(text.tied_line.format(via=link.via, target=link.target, why=link.why))
     return 1 if found else 0
 
 
-def run_audit(root_arg: Path) -> int:
-    config, _ = load(root_arg)
-    problems = audit_problems(config)
+def run_audit(text: CliText, root_arg: Path) -> int:
+    config, _ = load(text, root_arg)
+    problems = audit_problems(text, config)
     for problem in problems:
         print(problem)
-    print(f"{config.root}/{RELATIONS_FILE}: {len(config.relations)} relations, {len(problems)} problems")
+    print(text.audit_summary.format(path=config.root / RELATIONS_FILE, relations=len(config.relations),
+                                    problems=len(problems)))
     return 1 if problems else 0
 
 
-def run_render(root_arg: Path, write: bool) -> int:
-    config, _ = load(root_arg)
+def run_render(text: CliText, root_arg: Path, write: bool) -> int:
+    config, _ = load(text, root_arg)
     target = config.root / REFERENCES_FILE
     if not target.is_file():
-        sys.exit(f"{target} does not exist; create it with the table markers first (plugin README, section 'Reading index')")
-    text = target.read_text(encoding="utf-8")
-    new_text, missing = replace_tables(text, config)
+        sys.exit(text.render_no_index.format(path=target))
+    current = target.read_text(encoding="utf-8")
+    new_text, missing = replace_tables(current, config)
     for kind in missing:
-        print(f"{target}: no <!-- relations:{kind} --> markers, but the relations file has {kind} relations",
-              file=sys.stderr)
+        print(text.render_no_markers.format(path=target, kind=kind), file=sys.stderr)
     if write:
-        if new_text != text:
+        if new_text != current:
             target.write_text(new_text, encoding="utf-8")
-        print(f"{target}: {'updated' if new_text != text else 'already up to date'}")
+        done = text.render_updated if new_text != current else text.render_unchanged
+        print(done.format(path=target))
     else:
         sys.stdout.write(new_text)
     return 1 if missing else 0
 
 
 def main(argv: list[str]) -> int:
+    text = read_cli_text(messages_dir())
     parser = argparse.ArgumentParser(prog="relations-check", description=(__doc__ or "").partition("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    links = commands.add_parser("links", help="show the files tied to each FILE and the files that name it")
+    links = commands.add_parser("links", help=text.help_links)
     links.add_argument("files", nargs="+", type=Path)
-    pending = commands.add_parser("pending", help="treat FILEs as changed and show tied files left unchanged")
+    pending = commands.add_parser("pending", help=text.help_pending)
     pending.add_argument("files", nargs="+", type=Path)
-    audit = commands.add_parser("audit", help="check that every relation points at existing files")
+    audit = commands.add_parser("audit", help=text.help_audit)
     audit.add_argument("root", nargs="?", type=Path, default=Path("."))
-    render = commands.add_parser("render", help="print docs/REFERENCES.md with its tables regenerated")
+    render = commands.add_parser("render", help=text.help_render)
     render.add_argument("root", nargs="?", type=Path, default=Path("."))
-    render.add_argument("--write", action="store_true", help="write the result back instead of printing it")
+    render.add_argument("--write", action="store_true", help=text.help_write)
     args = parser.parse_args(argv)
     try:
         if args.command == "links":
-            return run_links(args.files)
+            return run_links(text, args.files)
         if args.command == "pending":
-            return run_pending(args.files)
+            return run_pending(text, args.files)
         if args.command == "audit":
-            return run_audit(args.root)
-        return run_render(args.root, args.write)
+            return run_audit(text, args.root)
+        return run_render(text, args.root, args.write)
     except ConfigError as error:
-        print(f"invalid relations file:\n{error}", file=sys.stderr)
+        print(text.invalid_config.format(error=error), file=sys.stderr)
         return 2
 
 
