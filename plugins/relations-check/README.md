@@ -8,7 +8,7 @@ A Claude Code plugin that records, in a relations file, the relations between fi
 ## What it does
 - Reads the relations recorded in the relations file (`docs/relations.json`) and the pairs fixed by the naming rule (translations and explanation documents).
 - Right after a file is edited, tells Claude which files are tied to it. It does not block.
-- When Claude is about to end a response, if a file changed in this session has a tied file that did not change with it, it blocks once and says so. Claude reads the tied file and either fixes it or says in the reply why it stays as it is.
+- When Claude is about to end a response, if a file changed in this session has a tied file that did not change with it, it blocks once and says so. Claude reads the tied file and either fixes it or says in the reply why it stays as it is. A relation that has come to point at no file is reported at the same moment, and Claude fixes or removes it.
 - The `relations-check:relations` skill tells Claude how to record and change relations and how to handle the warnings. The hook messages point to this skill too.
 - Where there is no relations file, it does nothing. Even when installed at user scope, it acts only in projects that keep a relations file.
 
@@ -73,12 +73,12 @@ The index and the relations file have no per-language versions. To read the rela
 |---|---|---|
 | Session start | `scripts/session_start.py` | Records the time the session started in the state file. Leaves it as is if it is already there |
 | Right after Edit, Write, MultiEdit or NotebookEdit | `scripts/post_edit.py` | Adds the edited file to the state, and tells Claude the tied files and the files that write the path out. Once per file per session |
-| When a response is about to end | `scripts/stop.py` | Blocks and reports when a changed file has tied files none of which changed |
+| When a response is about to end | `scripts/stop.py` | Blocks and reports when a changed file has tied files none of which changed, or when a relation has come to point at no file |
 
-- The state file is `relations-check-state.json` under the hook input's `scratchpad_dir`; without a `scratchpad_dir`, it goes under `relations-check/<session id>/` in the temporary directory. It holds the session start time, the edited files, the files already announced, and the signatures of the warnings already given.
+- The state file is `relations-check-state.json` under the hook input's `scratchpad_dir`; without a `scratchpad_dir`, it goes under `relations-check/<session id>/` in the temporary directory. It holds the session start time, the edited files, the files already announced, and the signatures of the warnings and relations already reported.
 - Changed files are the files Claude edited with Edit or Write, plus the files whose modification time changed after the session started (files relations point at, and the `scan` range). Files changed by shell commands or by people are caught here too.
 - The roots checked are the roots of the edited files, the root of the session project (`CLAUDE_PROJECT_DIR`), and the Claude config directory (`CLAUDE_CONFIG_DIR` or `~/.claude`).
-- When Claude is continuing after a block (`stop_hook_active`), the response goes through. A warning already given does not block again until the changed file is edited again, so that a difference left on purpose does not block every response.
+- When Claude is continuing after a block (`stop_hook_active`), the response goes through. A warning already given does not block again until the changed file is edited again, so that a difference left on purpose does not block every response. A relation that points at no file is reported once per session.
 - If `python3` is older than 3.9 or a script fails, the hook ends without doing anything, so a broken hook never blocks the work.
 
 ## Commands

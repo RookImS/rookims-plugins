@@ -13,8 +13,8 @@ import time
 from pathlib import Path
 
 from notices import stop_reason
-from relations import (Config, ConfigError, Pending, find_root, pending_links, read_config,
-                       scan_links, scan_related)
+from relations import (Config, ConfigError, Pending, Unmatched, find_root, pending_links, read_config,
+                       scan_links, scan_related, scan_sides, unmatched_sides)
 from session import (State, emit, python_ok, read_hook_input, read_state, state_path, with_item,
                      write_state)
 
@@ -32,14 +32,14 @@ def candidate_roots(state: State, hook_input: dict) -> list[Path]:
     return roots
 
 
-def scan_changed(config: Config, state: State) -> set[str]:
-    """root 아래에서 이번 세션에 바뀐 파일들(상대 경로)을 찾는다."""
+def scan_changed(config: Config, state: State, related: tuple[str, ...]) -> set[str]:
+    """root 아래에서 이번 세션에 바뀐 파일들(상대 경로)을 찾는다. related는 scan_related의 결과다."""
     changed = set()
     for edited in state.edited:
         path = Path(edited)
         if path.is_relative_to(config.root):
             changed.add(path.relative_to(config.root).as_posix())
-    for name in scan_related(config):
+    for name in related:
         try:
             if (config.root / name).stat().st_mtime >= state.started_at:
                 changed.add(name)
@@ -66,21 +66,29 @@ def main() -> int:
     state_file = state_path(hook_input)
     state = read_state(state_file, now=time.time())
     found: list[tuple[str, Pending]] = []
+    unmatched: list[tuple[str, Unmatched]] = []
     for root in candidate_roots(state, hook_input):
         try:
             config = read_config(root)
         except ConfigError:
             continue
-        changed = scan_changed(config, state)
+        sides = scan_sides(config)
+        changed = scan_changed(config, state, scan_related(config, sides))
         links_by_file = {name: scan_links(config, name) for name in changed}
         for item in pending_links(changed, links_by_file):
             mark = signature(root, item)
             if mark not in state.warned:
                 found.append((str(root), item))
                 state = with_item(state, "warned", mark)
+        for side in unmatched_sides(config, sides):
+            # 끊긴 관계는 세션마다 한 번 알린다. 같은 끝을 가진 관계가 여럿일 수 있어 번호까지 서명에 넣는다.
+            mark = f"{root}::unmatched::{side.index}.{side.key}::{side.pattern}"
+            if mark not in state.warned:
+                unmatched.append((str(root), side))
+                state = with_item(state, "warned", mark)
     write_state(state_file, state)
-    if found:
-        emit({"decision": "block", "reason": stop_reason(found)})
+    if found or unmatched:
+        emit({"decision": "block", "reason": stop_reason(found, unmatched)})
     return 0
 
 

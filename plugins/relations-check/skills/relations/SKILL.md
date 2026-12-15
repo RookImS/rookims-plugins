@@ -1,6 +1,6 @@
 ---
 name: relations
-description: Record and maintain links between files that a search cannot find, in a project's relations file (docs/relations.json), and act on relations-check warnings. Use when a relations-check hook reports that a tied file did not change, when adding, changing or removing a relation, when renaming or moving a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신". Not for links that a search for the path or names already finds, such as imports or paths written out in text.
+description: Record and maintain links between files that a search cannot find, in a project's relations file (docs/relations.json), and act on relations-check warnings. Use when a relations-check hook reports that a tied file did not change or that a relation points at no file, when adding, changing or removing a relation, when renaming, moving or deleting a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신". Not for links that a search for the path or names already finds, such as imports or paths written out in text.
 ---
 
 <!-- Translation of SKILL.ko.md. If the two differ, SKILL.ko.md wins. Edit SKILL.ko.md first, then retranslate only the changed items here. The frontmatter above lives only in this file. -->
@@ -11,9 +11,9 @@ Records and maintains the links between files that a search cannot find, in the 
 
 ## When this applies
 
-- A relations-check hook reports that a file tied to a changed file did not change
+- A relations-check hook reports that a file tied to a changed file did not change, or that a relation points at no file
 - You add, change, or remove a relation
-- You rename or move a file the relations file names
+- You rename, move or delete a file the relations file names
 - You regenerate `docs/REFERENCES.md`
 - You bring a relations file into a project
 
@@ -22,7 +22,7 @@ Records and maintains the links between files that a search cannot find, in the 
 1. Read each tied file it names. Where this change made something there wrong, fix it in the same piece of work.
 2. Where nothing needs fixing, say why in your reply.
 3. Warnings come only from the relations file and name pairs. Also search for the names and values you changed to find other places.
-4. Where a relation no longer holds, fix or remove it.
+4. Where a relation no longer meets the two questions in 'Recording a relation', fix or remove it.
 
 ## Recording a relation
 
@@ -57,9 +57,9 @@ How to record:
 - Keys and path patterns (`{name}`, `*`, `**`, a trailing `/`) follow the section "The relations file" in the plugin README, `${CLAUDE_SKILL_DIR}/../../README.md`.
 - Afterwards run `relations-check audit` and confirm 0 problems, and where `docs/REFERENCES.md` exists, regenerate it with `relations-check render --write`.
 
-## Renaming or moving a file
+## Renaming, moving or deleting a file
 
-- In the same piece of work, fix the relations that use its path in the relations file, and check with `relations-check audit`.
+- In the same piece of work, fix or remove the relations that use its path in the relations file, and check with `relations-check audit`.
 
 ## Reading index
 
