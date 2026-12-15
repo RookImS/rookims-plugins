@@ -1,6 +1,6 @@
 ---
 name: relations
-description: Record and maintain links between files that a search cannot find, in a project's relations file (docs/relations.json), and act on relations-check warnings. Use when a relations-check hook reports that a tied file did not change or that a relation points at no file, when adding, changing or removing a relation, when renaming, moving or deleting a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신". Not for links that a search for the path or names already finds, such as imports or paths written out in text.
+description: Record and maintain links between files that a search cannot find, in a project's relations file (docs/relations.json), and act on relations-check warnings. Use when a relations-check hook reports that a tied file did not change or that a relation points at no file, when the user says they edited a file themselves or a file turns out to have changed outside the session, when adding, changing or removing a relation, when renaming, moving or deleting a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신", "직접 고쳤어", "내가 수정했어". Not for links that a search for the path or names already finds, such as imports or paths written out in text.
 ---
 
 <!-- Translation of SKILL.ko.md. If the two differ, SKILL.ko.md wins. Edit SKILL.ko.md first, then retranslate only the changed items here. The frontmatter above lives only in this file. -->
@@ -12,6 +12,7 @@ Records and maintains the links between files that a search cannot find, in the 
 ## When this applies
 
 - A relations-check hook reports that a file tied to a changed file did not change, or that a relation points at no file
+- You learn of a file that a person or another session changed
 - You add, change, or remove a relation
 - You rename, move or delete a file the relations file names
 - You regenerate `docs/REFERENCES.md`
@@ -23,6 +24,14 @@ Records and maintains the links between files that a search cannot find, in the 
 2. Where nothing needs fixing, say why in your reply.
 3. Warnings come only from the relations file and name pairs. Also search for the names and values you changed to find other places.
 4. Where a relation no longer meets the two questions in 'Recording a relation', fix or remove it.
+
+## A file changed outside the session
+
+The hooks look only at files this session changed, so they say nothing about files a person or another session changed. When you learn of such a change from the conversation or a tool result, check it yourself. For example, the user says they edited a file, Claude Code reports that a file changed outside, or a file this session did not edit differs from what you read before.
+
+1. Run `relations-check pending <the file>...` to see tied files that did not change with it.
+2. Read each one and check whether that change made something there wrong.
+3. That change is not this session's work. Unless you were asked to, tell the user and ask before fixing what it made wrong.
 
 ## Recording a relation
 

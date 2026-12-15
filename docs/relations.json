@@ -27,7 +27,7 @@
     {
       "from": "plugins/relations-check/hooks/hooks.json", "to": "plugins/relations-check/scripts/",
       "kind": "code-code",
-      "why": "Registers session_start.py, post_edit.py and stop.py by path. Renaming or moving one silently disables its hook, since Claude Code does not report a missing hook script."
+      "why": "Registers post_edit.py, call_start.py, call_end.py and stop.py by path. Renaming or moving one silently disables its hook, since Claude Code does not report a missing hook script."
     },
     {
       "from": "README.ko.md", "to": ".claude-plugin/marketplace.json",

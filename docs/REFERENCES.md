@@ -27,7 +27,7 @@
 <!-- relations:code-code -->
 | From | To | Why the link exists |
 | --- | --- | --- |
-| `plugins/relations-check/hooks/hooks.json` | `plugins/relations-check/scripts/` | Registers session_start.py, post_edit.py and stop.py by path. Renaming or moving one silently disables its hook, since Claude Code does not report a missing hook script. |
+| `plugins/relations-check/hooks/hooks.json` | `plugins/relations-check/scripts/` | Registers post_edit.py, call_start.py, call_end.py and stop.py by path. Renaming or moving one silently disables its hook, since Claude Code does not report a missing hook script. |
 | `.claude-plugin/marketplace.json` | `plugins/relations-check/.claude-plugin/plugin.json` | The marketplace entry's name is the install name (`plugin@marketplace`) and its source points at this plugin's directory. Keep the entry name equal to plugin.json's name: renaming the entry after a release leaves existing installs failing to load with "not found in marketplace", and moving the directory leaves the source pointing at nothing. |
 | `plugins/relations-check/templates/relations.template.json` | `plugins/relations-check/scripts/relations.py` | The template must pass parse_config. Only the test that loads it notices when a format change leaves it invalid. |
 <!-- /relations:code-code -->

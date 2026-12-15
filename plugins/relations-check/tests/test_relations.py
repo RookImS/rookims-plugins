@@ -5,19 +5,25 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Callable
 
 PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPTS = PLUGIN / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+from calls import (Edit, Ledger, Span, made_by_this_session, prune_ledger, read_ledger,  # noqa: E402
+                   record_call_end, record_call_start, record_edit)
 from messages import messages_dir, read_messages  # noqa: E402
 from notices import MAX_ITEMS, config_error_notice, edit_notice, read_notice_text, stop_reason  # noqa: E402
 from relations import (ConfigError, Link, Pending, Unmatched, expand, match, pair_names,  # noqa: E402
@@ -167,9 +173,9 @@ class LinkTest(unittest.TestCase):
 
 class SessionTest(unittest.TestCase):
     def test_hook_input_takes_the_values_it_uses(self) -> None:
-        parsed = parse_hook_input({"session_id": "s1", "cwd": "/p", "stop_hook_active": True,
+        parsed = parse_hook_input({"session_id": "s1", "cwd": "/p", "stop_hook_active": True, "tool_use_id": "t1",
                                    "tool_input": {"file_path": "/p/a.md"}, "other": 1})
-        self.assertEqual(parsed, HookInput("s1", "/p", "", True, "/p/a.md"))
+        self.assertEqual(parsed, HookInput("s1", "/p", "", True, "t1", "/p/a.md"))
         notebook = parse_hook_input({"tool_input": {"notebook_path": "/p/n.ipynb"}})
         self.assertEqual(notebook.edited_file, "/p/n.ipynb")
 
@@ -186,9 +192,81 @@ class SessionTest(unittest.TestCase):
                 parse_hook_input(data)
 
     def test_state_file_of_another_shape_is_not_read(self) -> None:
-        self.assertEqual(parse_state({"started_at": 5, "edited": ["/a"]}), State(5.0, ("/a",)))
-        for data in ({}, {"started_at": "5"}, {"started_at": True}, {"started_at": 5, "warned": [1]}):
+        self.assertEqual(parse_state({"warned": ["m"], "judged": ["n"]}), State(("m",), ("n",)))
+        # 예전 형식의 상태 파일(started_at, edited, notified)도 쓰는 키만 읽는다.
+        self.assertEqual(parse_state({"started_at": 5, "edited": ["/b"], "notified": ["/a"], "warned": ["m"]}),
+                         State(("m",)))
+        shapes: list[object] = [[], {"warned": "m"}, {"judged": [1]}]
+        for data in shapes:
             self.assertIsNone(parse_state(data))
+
+
+class CallsTest(unittest.TestCase):
+    def test_own_records_since_the_last_pass_and_other_sessions_edits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "ledger"
+            record_call_start(ledger, "s1", "t0", 1.0)   # 이미 판단한 명령: 보지 않는다
+            record_call_end(ledger, "s1", "t0", 2.0)
+            record_call_start(ledger, "s1", "t1", 10.0)
+            record_call_end(ledger, "s1", "t1", 12.0)
+            record_call_start(ledger, "s1", "t2", 20.0)  # 끝이 없는 호출: 치지 않는다
+            record_call_end(ledger, "s1", "t3", 30.0)    # 시작이 없는 호출: 치지 않는다
+            record_call_start(ledger, "s1", "", 40.0)    # tool_use_id가 없으면 남기지 않는다
+            record_edit(ledger, "s1", "e0", Edit("/p/old.md", 1.0, 2.0))  # 이미 판단한 edit
+            record_edit(ledger, "s1", "late", Edit("/p/late.md", 1.0, 0.5))  # 시각은 이르지만 판단하지 않은 edit
+            record_edit(ledger, "s1", "e1", Edit("/p/a.md", 5.0, 11.0))
+            record_edit(ledger, "s1", "", Edit("/p/b.md", None, 13.0))
+            record_edit(ledger, "s2", "e2", Edit("/p/c.md", 15.0, 15.5))
+            record_edit(ledger, "s2", "e3", Edit("/p/d.md", None, 16.0))  # 수정 시각이 없으면 가릴 수 없다
+            record_call_start(ledger, "s2", "t4", 10.0)                    # 다른 세션의 명령은 쓰지 않는다
+            record_call_end(ledger, "s2", "t4", 12.0)
+            judged = frozenset({"s1.t0.start.json", "s1.t0.end.json", "s1.e0.edit.json"})
+            found = read_ledger(ledger, "s1", judged)
+            self.assertEqual(found.spans, (Span(10.0, 12.0),))
+            self.assertEqual(sorted(edit.path for edit in found.edits), ["/p/a.md", "/p/b.md", "/p/late.md"])
+            self.assertEqual(found.others, frozenset({("/p/c.md", 15.0)}))
+            self.assertIn("s1.t1.start.json", found.used)
+            self.assertNotIn("s1.t2.start.json", found.used)  # 짝이 없는 기록은 다음 판단을 위해 남긴다
+            self.assertTrue(judged <= found.present)
+            self.assertEqual(read_ledger(Path(tmp) / "missing", "s1", frozenset()),
+                             Ledger((), (), frozenset(), (), frozenset()))
+
+    def test_a_record_removed_while_reading_is_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp)
+            record_call_start(ledger, "s1", "t1", 1.0)
+            # 목록에는 있지만 읽을 때는 없는 파일: 다른 세션의 Stop 훅이 그사이 지운 경우와 같다
+            (ledger / "s2.gone.edit.json").symlink_to(ledger / "nowhere.json")
+            found = read_ledger(ledger, "s1", frozenset())
+            self.assertEqual(found.others, frozenset())
+            self.assertEqual(found.present, frozenset({"s1.t1.start.json"}))
+
+    def test_a_version_made_by_another_session_is_not_this_sessions(self) -> None:
+        ledger = Ledger((Span(10.0, 12.0),), (), frozenset({("/p/c.md", 11.0)}), (), frozenset())
+        self.assertTrue(made_by_this_session(ledger, "/p/a.md", 11.0, 11.0))
+        self.assertFalse(made_by_this_session(ledger, "/p/c.md", 11.0, 11.0))
+        self.assertFalse(made_by_this_session(ledger, "/p/a.md", 13.0, 13.0))
+        # 수정 시각을 옮긴 복사·이동: 수정 시각은 옛 값이어도 상태 변경 시각이 구간 안이면 바뀐 것이다
+        self.assertTrue(made_by_this_session(ledger, "/p/a.md", 1.0, 11.0))
+
+    def test_pruning_removes_only_old_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp)
+            record_call_start(ledger, "s1", "old", 1.0)
+            record_call_start(ledger, "s1", "new", 2.0)
+            os.utime(ledger / "s1.old.start.json", (1000.0, 1000.0))
+            prune_ledger(ledger, before=time.time() - 60)
+            self.assertEqual([p.name for p in ledger.glob("*.json")], ["s1.new.start.json"])
+
+    def test_a_record_of_another_shape_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            shapes = (("s1.t1.start.json", '{"at": "x"}'), ("s1.t1.other.json", "{}"), ("s1.t1.edit.json", "[]"),
+                      ("s2.t1.edit.json", '{"path": 1, "mtime": null, "at": 1}'), ("loose.json", "{}"))
+            for name, text in shapes:
+                ledger = Path(tmp) / name
+                write(ledger, name, text)
+                with self.assertRaises(ValueError):
+                    read_ledger(ledger, "s1", frozenset())
 
 
 class MessagesTest(unittest.TestCase):
@@ -289,8 +367,12 @@ class HookTest(unittest.TestCase):
             write(self.root, name)
         write(self.root, "docs/relations.json",
               json.dumps(config_data(relation("CLAUDE.md", "AGENTS.md", why="import"))))
+        # 기록부는 임시 디렉터리 아래에 생기므로, 시험용 임시 디렉터리를 주어 실제 기록부를 건드리지 않는다.
+        temp = base / "tmp"
+        temp.mkdir()
         self.env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root),
-                        CLAUDE_CONFIG_DIR=str(base / "no-config"))
+                        CLAUDE_CONFIG_DIR=str(base / "no-config"), TMPDIR=str(temp))
+        self.ledger = temp / "relations-check" / getpass.getuser() / "ledger"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -302,28 +384,121 @@ class HookTest(unittest.TestCase):
         self.assertEqual(done.stderr, "")
         return done.stdout
 
+    def command(self, tool_use_id: str, change: Callable[[], object], end_event: str = "PostToolUse") -> None:
+        """Bash 호출 하나를 흉내 낸다: 시작 훅, 그동안의 파일 변경, 끝 훅."""
+        self.hook("call_start.py", {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": tool_use_id})
+        time.sleep(0.02)
+        change()
+        self.hook("call_end.py", {"hook_event_name": end_event, "tool_name": "Bash", "tool_use_id": tool_use_id})
+
+    def stop(self, active: bool = False) -> str:
+        return self.hook("stop.py", {"hook_event_name": "Stop", "stop_hook_active": active})
+
     def test_edit_notice_then_one_stop_block(self) -> None:
-        self.hook("session_start.py", {"hook_event_name": "SessionStart"})
-        time.sleep(0.05)
         path = write(self.root, "AGENTS.ko.md", "changed\n")
-        out = self.hook("post_edit.py", {"hook_event_name": "PostToolUse", "tool_name": "Edit",
+        out = self.hook("post_edit.py", {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_use_id": "e1",
                                          "tool_input": {"file_path": str(path)}})
         context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("`AGENTS.md`", context)
-        self.assertEqual(self.hook("post_edit.py", {"tool_name": "Edit", "tool_input": {"file_path": str(path)}}), "")
-        block = json.loads(self.hook("stop.py", {"hook_event_name": "Stop", "stop_hook_active": False}))
+        self.assertEqual(self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": "e2",
+                                                    "tool_input": {"file_path": str(path)}}), "")
+        block = json.loads(self.stop())
         self.assertEqual(block["decision"], "block")
         self.assertIn("AGENTS.ko.md", block["reason"])
-        self.assertEqual(self.hook("stop.py", {"stop_hook_active": True}), "")
-        self.assertEqual(self.hook("stop.py", {"stop_hook_active": False}), "")
+        self.assertEqual(self.stop(active=True), "")
+        self.assertEqual(self.stop(), "")
 
-    def test_change_outside_claude_is_seen_by_mtime(self) -> None:
-        self.hook("session_start.py", {})
-        time.sleep(0.05)
+    def test_a_change_during_a_command_counts(self) -> None:
+        for end_event in ("PostToolUse", "PostToolUseFailure"):
+            with self.subTest(end_event=end_event):
+                self.command(f"b-{end_event}", lambda: write(self.root, "CLAUDE.md", f"{end_event}\n"), end_event)
+                block = json.loads(self.stop())
+                self.assertIn("`CLAUDE.md`", block["reason"])
+                self.assertIn("import", block["reason"])
+                self.assertEqual(self.stop(), "")
+
+    def test_a_copy_that_keeps_the_old_modification_time_counts(self) -> None:
+        source = write(self.root, "docs/source.md", "copied in\n")
+        os.utime(source, (1000.0, 1000.0))
+        self.command("b1", lambda: shutil.copy2(source, self.root / "CLAUDE.md"))
+        self.assertEqual((self.root / "CLAUDE.md").stat().st_mtime, 1000.0)
+        self.assertIn("`CLAUDE.md`", json.loads(self.stop())["reason"])
+
+    def test_a_change_outside_a_finished_command_does_not_count(self) -> None:
+        # 사람이나 다른 세션이 도구 호출 밖에서 고친 파일, 끝이 기록되지 않은 호출 동안 바뀐 파일
         write(self.root, "CLAUDE.md", "edited by a person\n")
-        block = json.loads(self.hook("stop.py", {"stop_hook_active": False}))
+        self.hook("call_start.py", {"tool_name": "Bash", "tool_use_id": "open"})
+        time.sleep(0.02)
+        write(self.root, "AGENTS.md", "changed while the call never ended\n")
+        self.assertEqual(self.stop(), "")
+
+    def test_judging_starts_after_the_last_pass(self) -> None:
+        # 앞선 응답에서 함께 바뀐 상대는 이번 응답의 변경을 덮지 못한다.
+        names = ("CLAUDE.md", "AGENTS.md", "AGENTS.ko.md")
+        self.command("b1", lambda: [write(self.root, name, "1\n") for name in names])
+        self.assertEqual(self.stop(), "")
+        self.command("b2", lambda: write(self.root, "AGENTS.md", "2\n"))
+        block = json.loads(self.stop())
+        self.assertIn("- `AGENTS.md`", block["reason"])
+        self.assertIn("`CLAUDE.md`: import", block["reason"])
+
+    def test_work_after_a_block_is_judged_with_it(self) -> None:
+        self.command("b1", lambda: write(self.root, "CLAUDE.md", "1\n"))
+        self.assertEqual(json.loads(self.stop())["decision"], "block")
+        self.command("b2", lambda: [write(self.root, name, "follows\n") for name in ("AGENTS.md", "AGENTS.ko.md")])
+        self.assertEqual(self.stop(active=True), "")
+        self.assertEqual(self.stop(), "")
+
+    def test_a_version_another_session_made_does_not_count(self) -> None:
+        # 이 세션의 명령이 실행되는 동안 다른 세션이 Edit로 고친 파일
+        def other_session_edits() -> None:
+            path = write(self.root, "CLAUDE.md", "edited by another session\n")
+            self.hook("post_edit.py", {"session_id": "s2", "scratchpad_dir": str(self.scratch.with_name("scratch2")),
+                                       "tool_name": "Edit", "tool_use_id": "o1",
+                                       "tool_input": {"file_path": str(path)}})
+        self.command("b1", other_session_edits)
+        self.assertEqual(self.stop(), "")
+
+    def test_parallel_edit_hooks_keep_every_notice_mark(self) -> None:
+        names = [f"n{i}.md" for i in range(20)]
+        paths = [write(self.root, name) for name in names]
+
+        def edit(index: int) -> str:
+            return self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": f"p{index}",
+                                              "tool_input": {"file_path": str(paths[index])}})
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            list(pool.map(edit, range(len(paths))))
+        self.assertEqual(len(list((self.scratch / "relations-check-notified").iterdir())), 20)
+
+    def test_parallel_edit_hooks_of_one_file_give_one_notice(self) -> None:
+        path = write(self.root, "AGENTS.ko.md", "changed\n")
+
+        def edit(index: int) -> str:
+            return self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": f"q{index}",
+                                              "tool_input": {"file_path": str(path)}})
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            outputs = list(pool.map(edit, range(5)))
+        self.assertEqual(sum(1 for out in outputs if out), 1)
+
+    def test_a_record_that_appears_after_a_pass_is_still_judged(self) -> None:
+        # 하위 에이전트의 훅이 기록 시각을 정한 뒤, Stop 훅이 통과시킨 다음에야 기록을 내놓은 경우.
+        # 시작 시각은 통과보다 이르다.
+        started = time.time()
+        time.sleep(0.02)
+        self.assertEqual(self.stop(), "")
+        write(self.root, "CLAUDE.md", "changed by a late command\n")
+        self.ledger.mkdir(parents=True, exist_ok=True)
+        write(self.ledger, "s1.late.start.json", json.dumps({"at": started}))
+        write(self.ledger, "s1.late.end.json", json.dumps({"at": time.time() + 1}))
+        block = json.loads(self.stop())
         self.assertIn("`CLAUDE.md`", block["reason"])
-        self.assertIn("import", block["reason"])
+
+    def test_old_records_are_pruned(self) -> None:
+        self.hook("call_start.py", {"tool_name": "Bash", "tool_use_id": "old"})
+        record = self.ledger / "s1.old.start.json"
+        os.utime(record, (1000.0, 1000.0))
+        self.assertEqual(self.stop(), "")
+        self.assertFalse(record.exists())
 
     def test_rewritten_bytecode_does_not_block(self) -> None:
         # 훅이나 시험이 Python을 돌리면 __pycache__가 다시 쓰인다. ignore에 맞으므로 바뀐 파일이 아니다.
@@ -331,18 +506,15 @@ class HookTest(unittest.TestCase):
         write(self.root, "scripts/tool.py")
         write(self.root, "docs/relations.json", json.dumps(config_data(
             relation("docs/spec.md", "scripts/", "doc-code", why="spec"), ignore=["**/__pycache__/**"])))
-        self.hook("session_start.py", {})
-        time.sleep(0.05)
-        write(self.root, "scripts/__pycache__/tool.cpython-314.pyc", "bytecode\n")
-        self.assertEqual(self.hook("stop.py", {"stop_hook_active": False}), "")
+        self.command("b1", lambda: write(self.root, "scripts/__pycache__/tool.cpython-314.pyc", "bytecode\n"))
+        self.assertEqual(self.stop(), "")
 
     def test_a_deleted_side_is_reported_once(self) -> None:
-        self.hook("session_start.py", {})
         (self.root / "AGENTS.md").unlink()
-        block = json.loads(self.hook("stop.py", {"stop_hook_active": False}))
+        block = json.loads(self.stop())
         self.assertEqual(block["decision"], "block")
         self.assertIn("relations[0].to `AGENTS.md`", block["reason"])
-        self.assertEqual(self.hook("stop.py", {"stop_hook_active": False}), "")
+        self.assertEqual(self.stop(), "")
 
     def test_nothing_without_a_relations_file(self) -> None:
         outside = Path(self.tmp.name) / "elsewhere.md"
