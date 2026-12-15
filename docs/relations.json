@@ -45,9 +45,9 @@
       "why": "The template must pass parse_config. Only the test that loads it notices when a format change leaves it invalid."
     },
     {
-      "from": "plugins/relations-check/skills/relations/SKILL.ko.md", "to": "plugins/relations-check/scripts/notices.py",
-      "from_part": "'경고를 받았을 때', '관계를 적을 때'", "to_part": "`NOT_EXHAUSTIVE`, `UNMATCHED_TAIL`", "kind": "doc-code",
-      "why": "The hook notices tell Claude when to record a link the relations file lacks (NOT_EXHAUSTIVE) and what to do with a relation that points at no file (UNMATCHED_TAIL); both must say what the skill says about recording, fixing and removing relations. Changing the rule on one side leaves the hook and the skill telling Claude different things."
+      "from": "plugins/relations-check/skills/relations/SKILL.ko.md", "to": "plugins/relations-check/messages/notices.json",
+      "from_part": "'경고를 받았을 때', '관계를 적을 때'", "to_part": "`not_exhaustive`, `unmatched_tail`", "kind": "doc-code",
+      "why": "The hook notices tell Claude when to record a link the relations file lacks (not_exhaustive) and what to do with a relation that points at no file (unmatched_tail); both must say what the skill says about recording, fixing and removing relations. Changing the rule on one side leaves the hook and the skill telling Claude different things."
     }
   ]
 }

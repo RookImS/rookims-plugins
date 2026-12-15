@@ -18,9 +18,11 @@ PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPTS = PLUGIN / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from relations import (ConfigError, Unmatched, expand, match, pair_names, parse_config,  # noqa: E402
-                       pattern_problems, pending_links, scan_links, scan_mentions, scan_sides,
-                       unmatched_sides)
+from messages import messages_dir, read_messages  # noqa: E402
+from notices import MAX_ITEMS, config_error_notice, edit_notice, read_notice_text, stop_reason  # noqa: E402
+from relations import (ConfigError, Link, Pending, Unmatched, expand, match, pair_names,  # noqa: E402
+                       parse_config, pattern_problems, pending_links, scan_links, scan_mentions,
+                       scan_sides, unmatched_sides)
 from render import replace_tables  # noqa: E402
 from session import HookInput, State, parse_hook_input, parse_state  # noqa: E402
 
@@ -187,6 +189,72 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(parse_state({"started_at": 5, "edited": ["/a"]}), State(5.0, ("/a",)))
         for data in ({}, {"started_at": "5"}, {"started_at": True}, {"started_at": 5, "warned": [1]}):
             self.assertIsNone(parse_state(data))
+
+
+class MessagesTest(unittest.TestCase):
+    def test_every_problem_in_a_messages_file_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(Path(tmp), "m.json", json.dumps({"$comment": "c", "a": "x", "b": 1, "extra": "y"}))
+            with self.assertRaises(ValueError) as caught:
+                read_messages(path, ("a", "b", "c"))
+            for fragment in ("unknown key 'extra'", "'b' must be a string", "missing 'c'"):
+                self.assertIn(fragment, str(caught.exception))
+            ok = write(Path(tmp), "ok.json", json.dumps({"$comment": "c", "a": "x"}))
+            self.assertEqual(read_messages(ok, ("a",)), {"a": "x"})
+
+    def test_every_notice_fills_its_placeholders(self) -> None:
+        # 문구의 {이름}이 코드가 넘기는 값과 어긋나면 str.format이 KeyError를 낸다. 상한을 넘는 목록까지 모두 지나게 한다.
+        text = read_notice_text(messages_dir())
+        many = MAX_ITEMS + 1
+        links = [Link(f"`f{i}.md`", (f"f{i}.md",), "why", "relation") for i in range(many)]
+        edit = edit_notice(text, "a.md", links, [f"m{i}.md" for i in range(many)])
+        self.assertIsNotNone(edit)
+        reason = stop_reason(text, [("/r", Pending("c.md", tuple(links)))] * many,
+                             [("/r/docs/relations.json", Unmatched(0, "to", "gone.md"))] * many)
+        self.assertIn("relations[0].to `gone.md` in `/r/docs/relations.json`", reason)
+        self.assertIn("/r/docs/relations.json is invalid", config_error_notice(text, "/r/docs/relations.json", "x"))
+
+
+class CliTest(unittest.TestCase):
+    """명령줄 도구를 실제 프로세스로 돌린다. 문구 파일(messages/cli.json)의 문구가 쓰이는 길을 지나게 한다."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            write(self.root, name)
+        write(self.root, "docs/notes.md", "see AGENTS.md\n")
+        write(self.root, "docs/REFERENCES.md", "<!-- relations:doc-doc -->\n<!-- /relations:doc-doc -->\n")
+        write(self.root, "docs/relations.json", json.dumps(config_data(
+            relation("CLAUDE.md", "AGENTS.md", why="import"), relation("CLAUDE.md", "gone/*.md"))))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, str(PLUGIN / "bin" / "relations-check"), *args], cwd=self.root,
+                              capture_output=True, text=True)
+
+    def test_commands_print_their_lines(self) -> None:
+        self.assertIn("check that every relation", self.cli("--help").stdout)
+        links = self.cli("links", "AGENTS.md")
+        self.assertIn("  relation: `CLAUDE.md` — import\n      CLAUDE.md\n  names it: docs/notes.md", links.stdout)
+        audit = self.cli("audit")
+        self.assertEqual(audit.returncode, 1)
+        self.assertIn("relations[1].to `gone/*.md` matches no file", audit.stdout)
+        self.assertIn("2 relations, 1 problems", audit.stdout)
+        self.assertIn("REFERENCES.md: updated", self.cli("render", "--write").stdout)
+        self.assertIn("REFERENCES.md: already up to date", self.cli("render", "--write").stdout)
+
+    def test_errors_go_to_stderr(self) -> None:
+        write(self.root, "docs/relations.json", "{}")
+        invalid = self.cli("audit")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("invalid relations file:", invalid.stderr)
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        self.assertIn("no docs/relations.json in this directory or any parent",
+                      self.cli("audit", outside.name).stderr)
 
 
 class RenderTest(unittest.TestCase):
