@@ -17,10 +17,10 @@ from pathlib import Path
 
 from calls import (RETENTION_SECONDS, Ledger, ledger_dir, prune_ledger, read_ledger, scan_shell_changes,
                    without_other_sessions)
+from links import Pending, Unmatched, pending_links, scan_links, scan_related, scan_sides, unmatched_sides
 from messages import messages_dir
 from notices import read_notice_text, stop_reason
-from relations import (RELATIONS_FILE, Config, ConfigError, Pending, Unmatched, find_roots, pending_links,
-                       read_config, scan_links, scan_related, scan_sides, unmatched_sides)
+from relations import RELATIONS_FILE, Config, ConfigError, find_roots, read_config
 from session import (HookInput, emit, python_ok, read_hook_input, read_state, root_starts, state_path,
                      with_warning, write_state)
 

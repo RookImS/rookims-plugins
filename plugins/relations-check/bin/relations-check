@@ -19,10 +19,10 @@ if sys.version_info[:2] < MIN_PYTHON:
     # 문구 파일을 읽는 모듈을 불러오기 전에 멈춰야 하므로, 이 문구 하나만 코드에 둔다.
     sys.exit(f"relations-check needs Python {'.'.join(map(str, MIN_PYTHON))} or later")
 
+from links import pending_links, scan_links, scan_mentions, scan_sides, unmatched_sides  # noqa: E402
 from messages import messages_dir, read_messages  # noqa: E402
-from relations import (RELATIONS_FILE, Config, ConfigError, expand, find_root,  # noqa: E402
-                       has_wildcard, pending_links, read_config, scan_links,
-                       scan_mentions, scan_sides, unmatched_sides)
+from patterns import expand, has_wildcard  # noqa: E402
+from relations import RELATIONS_FILE, Config, ConfigError, find_root, read_config  # noqa: E402
 from render import replace_tables  # noqa: E402
 
 REFERENCES_FILE = Path("docs") / "REFERENCES.md"

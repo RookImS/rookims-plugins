@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 
-from relations import KINDS, Config, display
+from links import display
+from relations import KINDS, Config
 
 # 표 머리. 이 모듈에서만 쓰고, 색인 문서의 언어와 상관없이 고정이다.
 TABLE_HEAD = "| From | To | Why the link exists |\n| --- | --- | --- |"
