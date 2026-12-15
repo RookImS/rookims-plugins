@@ -1,7 +1,7 @@
 """훅이 Claude에게 넘기는 안내문을 만든다. 받은 값만 다루고 파일을 읽지 않는다.
 
 안내문은 에이전트가 읽으므로 영어로 쓴다. 목록이 전부가 아니라는 문장을 늘 넣어, 관계 파일에 없는
-연결은 검색으로 찾게 한다(README.ko.md '놓침을 줄이는 장치').
+연결은 검색으로 찾고 검색으로 닿지 않는 연결만 관계 파일에 적게 한다(README.ko.md '놓침을 줄이는 장치').
 """
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ from relations import Link, Pending
 
 MAX_ITEMS = 15  # 한 안내에 싣는 항목 수의 상한. 넘으면 개수만 적는다.
 NOT_EXHAUSTIVE = ("This list holds only recorded relations and name pairs. Search for the names and "
-                  "values you changed as well; when you find a link the relations file lacks, add it "
-                  "in the same change.")
+                  "values you changed as well. When you find a file that had to change but that such "
+                  "a search does not reach, record that link in the same change.")
 SKILL_HINT = "The relations-check:relations skill covers how to handle this and how to record a relation."
 
 

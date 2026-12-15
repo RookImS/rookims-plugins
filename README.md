@@ -1,4 +1,4 @@
-<!-- Translation of README.ko.md. Edit README.ko.md first, then retranslate only the changed items here. -->
+<!-- Translation of README.ko.md. If the two differ, README.ko.md wins. Edit README.ko.md first, then retranslate only the changed items here. -->
 # rookims-plugins
 
 **English** | [한국어](README.ko.md)

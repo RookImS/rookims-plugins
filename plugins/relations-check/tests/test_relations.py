@@ -43,6 +43,7 @@ def config_data(*relations: dict, **extra: object) -> dict:
 class PatternTest(unittest.TestCase):
     def test_placeholder_binds_and_fills_the_other_side(self) -> None:
         bindings = match("skills/{skill}/SKILL.md", "skills/a/SKILL.md")
+        assert bindings is not None
         self.assertEqual(bindings, {"skill": "a"})
         self.assertEqual(expand("skills/{skill}/agent-reference/", bindings), "skills/a/agent-reference/**")
 

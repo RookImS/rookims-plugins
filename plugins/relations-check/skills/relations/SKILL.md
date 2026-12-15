@@ -3,7 +3,7 @@ name: relations
 description: Record and maintain links between files that a search cannot find, in a project's relations file (docs/relations.json), and act on relations-check warnings. Use when a relations-check hook reports that a tied file did not change, when adding, changing or removing a relation, when renaming or moving a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신". Not for links that a search for the path or names already finds, such as imports or paths written out in text.
 ---
 
-<!-- Translation of SKILL.ko.md. Edit SKILL.ko.md first, then retranslate only the changed items here. The frontmatter above lives only in this file. -->
+<!-- Translation of SKILL.ko.md. If the two differ, SKILL.ko.md wins. Edit SKILL.ko.md first, then retranslate only the changed items here. The frontmatter above lives only in this file. -->
 
 # relations
 
@@ -68,7 +68,7 @@ How to record:
 
 ## Bringing a relations file into a project
 
-- In a project this account owns or drives, when the first relation worth recording appears, copy the template `${CLAUDE_SKILL_DIR}/../../templates/relations.template.json` to `docs/relations.json` and replace its example relation with the real one. Never create it empty.
+- In a project the user owns or leads, when the first relation worth recording appears, copy the template `${CLAUDE_SKILL_DIR}/../../templates/relations.template.json` to `docs/relations.json` and replace its example relation with the real one. Never create it empty.
 - Where documents already carry header lists (`Depends on:`/`Referenced by:`, `참조:`/`피참조:`) or a hand-written `docs/REFERENCES.md`, put each link in them through the two questions above and move into the relations file only those a search cannot find.
 - Remove the header lists unless the project's instructions require them. For a hand-written index, replace its tables with the table markers (the plugin README, section "Reading index"), regenerate it with `relations-check render --write`, and where the text outside the tables says the index is updated by hand, change it to say it is generated from the relations file.
 - In any other project, only propose bringing it in.
