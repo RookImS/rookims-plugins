@@ -88,12 +88,16 @@ The sources are the Korean documents (`*.ko.md`), in the language of those who w
 | `docs/REFERENCES.md` | An index showing those relations as tables. Generated from `relations.json` |
 
 ## Checks
-Before merging into `release`, validate the marketplace and the changed plugins, and run the changed plugins' tests.
+Before merging into `release`, validate the marketplace and the changed plugins, type-check the Python code, and run the changed plugins' tests.
 
 ```
 claude plugin validate .
 claude plugin validate plugins/<plugin>
+pyright
 ```
+
+- Type-check from the repository root with `pyright`; its settings in `pyrightconfig.json` use the strictest level, `strict`. A hook that fails does nothing and ends without blocking work, so a type error rarely shows while the plugin is in use; this check catches it before anything runs. `pyright` is an npm package: install it with `npm install -g pyright`.
+- pyright does not find Python files without an extension on its own (such as the command-line tool under `bin/`). When you add one, list its path under `include` in `pyrightconfig.json`.
 
 | Plugin | Tests |
 |---|---|

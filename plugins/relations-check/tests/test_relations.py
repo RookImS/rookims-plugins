@@ -22,6 +22,7 @@ from relations import (ConfigError, Unmatched, expand, match, pair_names, parse_
                        pattern_problems, pending_links, scan_links, scan_mentions, scan_sides,
                        unmatched_sides)
 from render import replace_tables  # noqa: E402
+from session import HookInput, State, parse_hook_input, parse_state  # noqa: E402
 
 
 def write(root: Path, name: str, text: str = "x\n") -> Path:
@@ -31,12 +32,13 @@ def write(root: Path, name: str, text: str = "x\n") -> Path:
     return path
 
 
-def relation(source: str, target: str, kind: str = "doc-doc", why: str = "because") -> dict:
+def relation(source: str, target: str, kind: str = "doc-doc", why: str = "because") -> dict[str, object]:
     return {"from": source, "to": target, "kind": kind, "why": why}
 
 
-def config_data(*relations: dict, **extra: object) -> dict:
-    data = {"version": 1, "pair_tags": ["ko"], "scan": ["*.md", "docs/**"], "relations": list(relations)}
+def config_data(*relations: dict[str, object], **extra: object) -> dict[str, object]:
+    data: dict[str, object] = {"version": 1, "pair_tags": ["ko"], "scan": ["*.md", "docs/**"],
+                               "relations": list(relations)}
     data.update(extra)
     return data
 
@@ -161,6 +163,32 @@ class LinkTest(unittest.TestCase):
         self.assertEqual([l.files for l in pending[0].links], [("AGENTS.guide.ko.md",)])
 
 
+class SessionTest(unittest.TestCase):
+    def test_hook_input_takes_the_values_it_uses(self) -> None:
+        parsed = parse_hook_input({"session_id": "s1", "cwd": "/p", "stop_hook_active": True,
+                                   "tool_input": {"file_path": "/p/a.md"}, "other": 1})
+        self.assertEqual(parsed, HookInput("s1", "/p", "", True, "/p/a.md"))
+        notebook = parse_hook_input({"tool_input": {"notebook_path": "/p/n.ipynb"}})
+        self.assertEqual(notebook.edited_file, "/p/n.ipynb")
+
+    def test_absent_and_null_values_are_defaults(self) -> None:
+        self.assertEqual(parse_hook_input({}), HookInput())
+        self.assertEqual(parse_hook_input({"scratchpad_dir": None, "stop_hook_active": None,
+                                           "tool_input": None}), HookInput())
+
+    def test_hook_input_of_another_shape_is_refused(self) -> None:
+        shapes: list[object] = [[], {"cwd": 1}, {"stop_hook_active": "yes"}, {"tool_input": []},
+                                {"tool_input": {"file_path": 3}}]
+        for data in shapes:
+            with self.assertRaises(ValueError):
+                parse_hook_input(data)
+
+    def test_state_file_of_another_shape_is_not_read(self) -> None:
+        self.assertEqual(parse_state({"started_at": 5, "edited": ["/a"]}), State(5.0, ("/a",)))
+        for data in ({}, {"started_at": "5"}, {"started_at": True}, {"started_at": 5, "warned": [1]}):
+            self.assertIsNone(parse_state(data))
+
+
 class RenderTest(unittest.TestCase):
     def test_tables_go_between_markers_and_missing_kinds_are_reported(self) -> None:
         config = parse_config(Path("."), config_data(relation("a.md", "b.md"),
@@ -199,7 +227,7 @@ class HookTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def hook(self, script: str, payload: dict) -> str:
+    def hook(self, script: str, payload: dict[str, object]) -> str:
         payload = {"session_id": "s1", "scratchpad_dir": str(self.scratch), "cwd": str(self.root), **payload}
         done = subprocess.run([sys.executable, str(SCRIPTS / script)], input=json.dumps(payload),
                               capture_output=True, text=True, env=self.env, check=True)

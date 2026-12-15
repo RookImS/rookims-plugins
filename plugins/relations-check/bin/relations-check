@@ -37,7 +37,7 @@ def load(path: Path) -> tuple[Config, str]:
 def audit_problems(config: Config) -> list[str]:
     """관계 파일의 경로가 실제 파일을 가리키는지 본다. ignore에 맞는 파일은 치지 않고,
     패턴은 하나도 가리키지 않을 때만 문제다."""
-    problems = []
+    problems: list[str] = []
     for side in unmatched_sides(config, scan_sides(config)):
         what = "matches no file" if has_wildcard(expand(side.pattern, {})) else "does not exist"
         problems.append(f"relations[{side.index}].{side.key} `{side.pattern}` {what}")
@@ -104,7 +104,7 @@ def run_render(root_arg: Path, write: bool) -> int:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="relations-check", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog="relations-check", description=(__doc__ or "").partition("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
     links = commands.add_parser("links", help="show the files tied to each FILE and the files that name it")
     links.add_argument("files", nargs="+", type=Path)

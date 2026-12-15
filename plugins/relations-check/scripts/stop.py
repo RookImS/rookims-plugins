@@ -15,14 +15,14 @@ from pathlib import Path
 from notices import stop_reason
 from relations import (Config, ConfigError, Pending, Unmatched, find_root, pending_links, read_config,
                        scan_links, scan_related, scan_sides, unmatched_sides)
-from session import (State, emit, python_ok, read_hook_input, read_state, state_path, with_item,
-                     write_state)
+from session import (HookInput, State, emit, python_ok, read_hook_input, read_state, state_path,
+                     with_item, write_state)
 
 
-def candidate_roots(state: State, hook_input: dict) -> list[Path]:
+def candidate_roots(state: State, hook_input: HookInput) -> list[Path]:
     """검사할 root들을 찾는다: 고친 파일들의 root, 세션 프로젝트의 root, Claude 설정 디렉터리."""
     starts = [Path(p) for p in state.edited]
-    starts.append(Path(os.environ.get("CLAUDE_PROJECT_DIR") or hook_input.get("cwd") or os.getcwd()))
+    starts.append(Path(os.environ.get("CLAUDE_PROJECT_DIR") or hook_input.cwd or os.getcwd()))
     starts.append(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"))
     roots: list[Path] = []
     for start in starts:
@@ -34,7 +34,7 @@ def candidate_roots(state: State, hook_input: dict) -> list[Path]:
 
 def scan_changed(config: Config, state: State, related: tuple[str, ...]) -> set[str]:
     """root 아래에서 이번 세션에 바뀐 파일들(상대 경로)을 찾는다. related는 scan_related의 결과다."""
-    changed = set()
+    changed: set[str] = set()
     for edited in state.edited:
         path = Path(edited)
         if path.is_relative_to(config.root):
@@ -61,7 +61,7 @@ def main() -> int:
     if not python_ok():
         return 0
     hook_input = read_hook_input()
-    if hook_input.get("stop_hook_active"):
+    if hook_input.stop_hook_active:
         return 0
     state_file = state_path(hook_input)
     state = read_state(state_file, now=time.time())
