@@ -1,4 +1,6 @@
 {
+  "typeCheckingMode": "strict",
+  "include": ["plugins", "plugins/relations-check/bin/relations-check"],
   "executionEnvironments": [
     {
       "root": "plugins/relations-check",

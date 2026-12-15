@@ -87,12 +87,16 @@ claude plugin install relations-check@rookims-plugins
 | `docs/REFERENCES.md` | 위 관계를 표로 보여 주는 색인. `relations.json`에서 만든다 |
 
 ## 검사
-`release`에 병합하기 전에 마켓플레이스와 바뀐 플러그인의 형식을 검사하고, 바뀐 플러그인의 시험을 돌린다.
+`release`에 병합하기 전에 마켓플레이스와 바뀐 플러그인의 형식을 검사하고, Python 코드의 타입을 검사하고, 바뀐 플러그인의 시험을 돌린다.
 
 ```
 claude plugin validate .
 claude plugin validate plugins/<플러그인>
+pyright
 ```
+
+- 타입 검사는 저장소 루트에서 `pyright`로 하고, 설정 `pyrightconfig.json`은 가장 엄격한 `strict` 단계다. 훅은 실패하면 아무것도 하지 않고 끝나 작업을 막지 않으므로, 타입 오류가 있어도 쓰는 중에는 잘 드러나지 않는다. 그래서 실행하기 전에 잡는다. `pyright`는 npm 패키지라 `npm install -g pyright`로 설치한다.
+- 확장자가 없는 Python 파일(`bin/` 아래 명령줄 도구 등)은 pyright가 스스로 찾지 못한다. 그런 파일을 더하면 `pyrightconfig.json`의 `include`에 경로를 적는다.
 
 | 플러그인 | 시험 |
 |---|---|
