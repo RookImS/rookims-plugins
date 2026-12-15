@@ -12,9 +12,10 @@ import sys
 import time
 from pathlib import Path
 
-from notices import stop_reason
-from relations import (Config, ConfigError, Pending, Unmatched, find_root, pending_links, read_config,
-                       scan_links, scan_related, scan_sides, unmatched_sides)
+from messages import messages_dir
+from notices import read_notice_text, stop_reason
+from relations import (RELATIONS_FILE, Config, ConfigError, Pending, Unmatched, find_root, pending_links,
+                       read_config, scan_links, scan_related, scan_sides, unmatched_sides)
 from session import (HookInput, State, emit, python_ok, read_hook_input, read_state, state_path,
                      with_item, write_state)
 
@@ -84,11 +85,13 @@ def main() -> int:
             # 끊긴 관계는 세션마다 한 번 알린다. 같은 끝을 가진 관계가 여럿일 수 있어 번호까지 서명에 넣는다.
             mark = f"{root}::unmatched::{side.index}.{side.key}::{side.pattern}"
             if mark not in state.warned:
-                unmatched.append((str(root), side))
+                unmatched.append((str(root / RELATIONS_FILE), side))
                 state = with_item(state, "warned", mark)
+    # 문구를 읽은 뒤에 상태를 쓴다. 문구 파일을 읽지 못하면 알린 것으로 남기지 않아 다음에 다시 알린다.
+    reason = stop_reason(read_notice_text(messages_dir()), found, unmatched) if found or unmatched else ""
     write_state(state_file, state)
-    if found or unmatched:
-        emit({"decision": "block", "reason": stop_reason(found, unmatched)})
+    if reason:
+        emit({"decision": "block", "reason": reason})
     return 0
 
 

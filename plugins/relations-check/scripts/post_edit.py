@@ -9,8 +9,9 @@ from __future__ import annotations
 import sys
 import time
 
-from notices import edit_notice
-from relations import ConfigError, find_root, read_config, scan_links, scan_mentions
+from messages import messages_dir
+from notices import config_error_notice, edit_notice, read_notice_text
+from relations import RELATIONS_FILE, ConfigError, find_root, read_config, scan_links, scan_mentions
 from session import (edited_path, emit, python_ok, read_hook_input, read_state, state_path,
                      with_item, write_state)
 
@@ -28,14 +29,15 @@ def main() -> int:
     root = find_root(path)
     if root is not None and str(path) not in state.notified:
         rel_path = path.relative_to(root).as_posix()
+        text = read_notice_text(messages_dir())
         try:
             config = read_config(root)
         except ConfigError as error:
-            message = f"relations-check: {root}/docs/relations.json is invalid, so no links were checked:\n{error}"
+            message = config_error_notice(text, str(root / RELATIONS_FILE), str(error))
         else:
             links = scan_links(config, rel_path)
             linked = {f for link in links for f in link.files}
-            message = edit_notice(rel_path, links, scan_mentions(config, rel_path, skip=linked))
+            message = edit_notice(text, rel_path, links, scan_mentions(config, rel_path, skip=linked))
         state = with_item(state, "notified", str(path))
     write_state(state_file, state)
     if message:

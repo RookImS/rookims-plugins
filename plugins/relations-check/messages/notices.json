@@ -1,0 +1,21 @@
+{
+  "$comment": "Text the hooks pass to Claude, read by scripts/notices.py. In English because an agent reads it. The code fills in each {name}. not_exhaustive is the sentence README.ko.md '놓침을 줄이는 장치' describes.",
+  "edit_head": "relations-check: `{rel_path}` is tied to other files.",
+  "edit_links_head": "Tied by the relations file or the name-pair rule:",
+  "edit_mentions": "Files that name this path: {names}.",
+  "edit_tail": "Check whether this change makes any of them wrong.",
+  "pending_head": "relations-check: these files changed in this session while files tied to them did not.",
+  "changed_line": "- `{changed}` (under `{root}`)",
+  "more_changed": "- … and {count} more changed files",
+  "pending_tail": "Read each tied file. Update it when this session's change makes it wrong; otherwise say in your reply why it stays as it is.",
+  "unmatched_head": "relations-check: these relations point at no file, so they no longer check anything.",
+  "unmatched_line": "- relations[{index}].{key} `{pattern}` in `{path}`",
+  "more_unmatched": "- … and {count} more",
+  "unmatched_tail": "A file they named was probably deleted, moved or renamed. Point each relation at the file's new path, or remove it if the link no longer holds.",
+  "link_line": "  - {target}: {why}",
+  "more_links": "  - … and {count} more",
+  "more_names": " and {count} more",
+  "not_exhaustive": "This list holds only recorded relations and name pairs. Search for the names and values you changed as well. When you find a file that had to change but that such a search does not reach, record that link in the same change.",
+  "skill_hint": "The relations-check:relations skill covers how to handle this and how to record a relation.",
+  "config_error": "relations-check: {path} is invalid, so no links were checked:\n{error}"
+}

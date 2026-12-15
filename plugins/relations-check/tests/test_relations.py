@@ -18,9 +18,11 @@ PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPTS = PLUGIN / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from relations import (ConfigError, Unmatched, expand, match, pair_names, parse_config,  # noqa: E402
-                       pattern_problems, pending_links, scan_links, scan_mentions, scan_sides,
-                       unmatched_sides)
+from messages import messages_dir, read_messages  # noqa: E402
+from notices import MAX_ITEMS, config_error_notice, edit_notice, read_notice_text, stop_reason  # noqa: E402
+from relations import (ConfigError, Link, Pending, Unmatched, expand, match, pair_names,  # noqa: E402
+                       parse_config, pattern_problems, pending_links, scan_links, scan_mentions,
+                       scan_sides, unmatched_sides)
 from render import replace_tables  # noqa: E402
 from session import HookInput, State, parse_hook_input, parse_state  # noqa: E402
 
@@ -187,6 +189,30 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(parse_state({"started_at": 5, "edited": ["/a"]}), State(5.0, ("/a",)))
         for data in ({}, {"started_at": "5"}, {"started_at": True}, {"started_at": 5, "warned": [1]}):
             self.assertIsNone(parse_state(data))
+
+
+class MessagesTest(unittest.TestCase):
+    def test_every_problem_in_a_messages_file_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(Path(tmp), "m.json", json.dumps({"$comment": "c", "a": "x", "b": 1, "extra": "y"}))
+            with self.assertRaises(ValueError) as caught:
+                read_messages(path, ("a", "b", "c"))
+            for fragment in ("unknown key 'extra'", "'b' must be a string", "missing 'c'"):
+                self.assertIn(fragment, str(caught.exception))
+            ok = write(Path(tmp), "ok.json", json.dumps({"$comment": "c", "a": "x"}))
+            self.assertEqual(read_messages(ok, ("a",)), {"a": "x"})
+
+    def test_every_notice_fills_its_placeholders(self) -> None:
+        # 문구의 {이름}이 코드가 넘기는 값과 어긋나면 str.format이 KeyError를 낸다. 상한을 넘는 목록까지 모두 지나게 한다.
+        text = read_notice_text(messages_dir())
+        many = MAX_ITEMS + 1
+        links = [Link(f"`f{i}.md`", (f"f{i}.md",), "why", "relation") for i in range(many)]
+        edit = edit_notice(text, "a.md", links, [f"m{i}.md" for i in range(many)])
+        self.assertIsNotNone(edit)
+        reason = stop_reason(text, [("/r", Pending("c.md", tuple(links)))] * many,
+                             [("/r/docs/relations.json", Unmatched(0, "to", "gone.md"))] * many)
+        self.assertIn("relations[0].to `gone.md` in `/r/docs/relations.json`", reason)
+        self.assertIn("/r/docs/relations.json is invalid", config_error_notice(text, "/r/docs/relations.json", "x"))
 
 
 class RenderTest(unittest.TestCase):
