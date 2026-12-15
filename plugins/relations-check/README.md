@@ -8,7 +8,7 @@ A Claude Code plugin that records, in a relations file, the relations between fi
 ## What it does
 - Reads the relations recorded in the relations file (`docs/relations.json`) and the pairs fixed by the naming rule (translations and explanation documents).
 - Right after a file is edited, tells Claude which files are tied to it. It does not block.
-- When Claude is about to end a response, if a file changed in this session has a tied file that did not change with it, it blocks once and says so. Claude reads the tied file and either fixes it or says in the reply why it stays as it is.
+- When Claude is about to end a response, if a file changed in this session has a tied file that did not change with it, it blocks once and says so. Claude reads the tied file and either fixes it or says in the reply why it stays as it is. A relation that has come to point at no file is reported at the same moment, and Claude fixes or removes it.
 - The `relations-check:relations` skill tells Claude how to record and change relations and how to handle the warnings. The hook messages point to this skill too.
 - Where there is no relations file, it does nothing. Even when installed at user scope, it acts only in projects that keep a relations file.
 
