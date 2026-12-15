@@ -46,8 +46,8 @@
     },
     {
       "from": "plugins/relations-check/skills/relations/SKILL.ko.md", "to": "plugins/relations-check/scripts/notices.py",
-      "from_part": "'관계를 적을 때'", "to_part": "`NOT_EXHAUSTIVE`", "kind": "doc-code",
-      "why": "Every hook notice ends with NOT_EXHAUSTIVE, which tells Claude when to record a link the relations file lacks; it must state the same test as the skill's two questions. Changing the criterion on one side leaves the hook and the skill telling Claude different things."
+      "from_part": "'경고를 받았을 때', '관계를 적을 때'", "to_part": "`NOT_EXHAUSTIVE`, `UNMATCHED_TAIL`", "kind": "doc-code",
+      "why": "The hook notices tell Claude when to record a link the relations file lacks (NOT_EXHAUSTIVE) and what to do with a relation that points at no file (UNMATCHED_TAIL); both must say what the skill says about recording, fixing and removing relations. Changing the rule on one side leaves the hook and the skill telling Claude different things."
     }
   ]
 }
