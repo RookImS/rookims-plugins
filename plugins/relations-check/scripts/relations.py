@@ -10,6 +10,9 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
+
+from json_values import json_list, json_object, string_tuple
 
 # README.ko.md '관계 파일'이 정한 위치. docs/를 가진 디렉터리가 관계의 경로 기준(root)이다.
 RELATIONS_FILE = Path("docs") / "relations.json"
@@ -81,7 +84,7 @@ def pattern_problems(pattern: object) -> list[str]:
     """경로 패턴이 README.ko.md '경로 패턴'에 맞지 않는 까닭들을 돌려준다. 맞으면 빈 목록이다."""
     if not isinstance(pattern, str) or not pattern:
         return ["must be a non-empty string"]
-    problems = []
+    problems: list[str] = []
     if pattern.startswith("/") or pattern.startswith("~"):
         problems.append(f"{pattern!r} must be relative to the directory holding docs/relations.json")
     if ".." in pattern.split("/"):
@@ -149,8 +152,9 @@ def has_wildcard(pattern: str) -> bool:
 
 # ---------------------------------------------------------------- 관계 파일
 
-def _relation(item: object) -> tuple[Relation | None, list[str]]:
-    if not isinstance(item, dict):
+def _relation(value: object) -> tuple[Relation | None, list[str]]:
+    item = json_object(value)
+    if item is None:
         return None, ["must be an object"]
     problems = [f"unknown key {key!r}" for key in sorted(set(item) - RELATION_KEYS)]
     for key in ("from", "to", "kind", "why"):
@@ -169,37 +173,40 @@ def _relation(item: object) -> tuple[Relation | None, list[str]]:
             problems.append(f"{key} must be a string")
     if problems:
         return None, problems
-    return Relation(item["from"], item["to"], item["kind"], item["why"].strip(),
-                    item.get("from_part", ""), item.get("to_part", "")), []
+    # 모르는 키는 막았고, 남은 키의 값은 모두 위에서 문자열임을 확인했다. 형식 검사기는 그 확인을 따라가지 못해 cast로 적는다.
+    text = cast("dict[str, str]", item)
+    return Relation(text["from"], text["to"], text["kind"], text["why"].strip(),
+                    text.get("from_part", ""), text.get("to_part", "")), []
 
 
-def _strings(data: dict, key: str) -> tuple[tuple[str, ...], list[str]]:
-    value = data.get(key, [])
-    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+def _strings(data: dict[str, object], key: str) -> tuple[tuple[str, ...], list[str]]:
+    strings = string_tuple(data.get(key, []))
+    if strings is None or not all(strings):
         return (), [f"{key} must be a list of non-empty strings"]
-    return tuple(value), []
+    return strings, []
 
 
 def parse_config(root: Path, data: object) -> Config:
     """관계 파일의 내용을 검사해 Config로 만든다. 맞지 않는 곳이 있으면 모두 모아 ConfigError로 알린다."""
-    if not isinstance(data, dict):
+    fields = json_object(data)
+    if fields is None:
         raise ConfigError("the top level must be an object")
-    problems = [f"unknown key {key!r}" for key in sorted(set(data) - TOP_KEYS)]
-    if data.get("version") != 1:
+    problems = [f"unknown key {key!r}" for key in sorted(set(fields) - TOP_KEYS)]
+    if fields.get("version") != 1:
         problems.append("version must be 1")
-    items = data.get("relations")
-    if not isinstance(items, list):
+    items = json_list(fields.get("relations"))
+    if items is None:
         problems.append("relations must be a list")
         items = []
-    relations = []
+    relations: list[Relation] = []
     for index, item in enumerate(items):
         relation, found = _relation(item)
         problems.extend(f"relations[{index}]: {p}" for p in found)
         if relation is not None:
             relations.append(relation)
-    lists = {}
+    lists: dict[str, tuple[str, ...]] = {}
     for key in ("pair_tags", "scan", "ignore"):
-        lists[key], found = _strings(data, key)
+        lists[key], found = _strings(fields, key)
         problems.extend(found)
     for pattern in lists["scan"] + lists["ignore"]:
         problems.extend(f"scan/ignore: {p}" for p in pattern_problems(pattern))
@@ -256,7 +263,7 @@ def related_patterns(config: Config, rel_path: str) -> list[tuple[str, str, str]
 
     다른 쪽 패턴의 {이름}은 rel_path에서 잡힌 값으로 채운다. 관계는 양쪽 방향으로 본다.
     """
-    found = []
+    found: list[tuple[str, str, str]] = []
     for relation in config.relations:
         sides = ((relation.source, relation.target, relation.target_part),
                  (relation.target, relation.source, relation.source_part))
@@ -338,7 +345,7 @@ def unmatched_sides(config: Config, sides: dict[str, tuple[str, ...]]) -> list[U
 
     가리키던 파일이 지워지거나 옮겨져 관계가 더는 아무것도 검사하지 못하는 곳이다(README.ko.md '훅', '명령').
     """
-    found = []
+    found: list[Unmatched] = []
     for index, relation in enumerate(config.relations):
         for key, side in (("from", relation.source), ("to", relation.target)):
             if not sides.get(side):
@@ -377,7 +384,7 @@ def scan_mentions(config: Config, rel_path: str, skip: set[str]) -> list[str]:
     if is_ignored(config, rel_path):
         return []
     needle = mention_regex(config.root, rel_path)
-    found = []
+    found: list[str] = []
     for name in scan_watched(config):
         if name == rel_path or name in skip:
             continue
@@ -392,7 +399,7 @@ def scan_mentions(config: Config, rel_path: str, skip: set[str]) -> list[str]:
 
 def pending_links(changed: set[str], links_by_file: dict[str, list[Link]]) -> list[Pending]:
     """바뀐 파일마다, 가리키는 파일이 하나도 바뀌지 않은 상대만 남긴다."""
-    result = []
+    result: list[Pending] = []
     for name in sorted(links_by_file):
         if name not in changed:
             continue

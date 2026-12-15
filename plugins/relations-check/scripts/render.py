@@ -28,7 +28,7 @@ def marker_regex(kind: str) -> re.Pattern[str]:
 
 def replace_tables(text: str, config: Config) -> tuple[str, list[str]]:
     """text의 표 자리마다 새 표를 넣은 글과, 관계는 있는데 표 자리가 없는 종류들을 돌려준다."""
-    missing = []
+    missing: list[str] = []
     for kind in KINDS:
         regex = marker_regex(kind)
         if regex.search(text):

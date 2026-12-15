@@ -12,6 +12,9 @@ import sys
 import tempfile
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import Literal
+
+from json_values import json_object, string_tuple
 
 MIN_PYTHON = (3, 9)  # 표준 라이브러리만 쓰고 3.9 문법 안에서 쓴다. 이보다 낮으면 훅은 아무것도 하지 않는다.
 STATE_NAME = "relations-check-state.json"
@@ -25,35 +28,87 @@ class State:
     warned: tuple[str, ...] = ()    # 응답을 마칠 때 이미 알린 묶음의 서명
 
 
+StateList = Literal["edited", "notified", "warned"]
+
+
+@dataclass(frozen=True)
+class HookInput:
+    """훅 입력 JSON 가운데 이 플러그인이 쓰는 값. 입력에 없거나 null인 값은 빈 문자열이나 False다."""
+
+    session_id: str = ""
+    cwd: str = ""
+    scratchpad_dir: str = ""
+    stop_hook_active: bool = False
+    edited_file: str = ""  # tool_input의 file_path(Edit·Write·MultiEdit)나 notebook_path(NotebookEdit)
+
+
 def python_ok() -> bool:
     return sys.version_info[:2] >= MIN_PYTHON
 
 
-def read_hook_input() -> dict:
-    """표준 입력의 훅 JSON을 읽는다. 비었거나 JSON이 아니면 빈 dict."""
-    try:
-        data = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+def _text(fields: dict[str, object], key: str) -> str:
+    """fields[key]의 문자열. 없거나 null이면 빈 문자열, 다른 형식이면 ValueError."""
+    value = fields.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError(f"hook input {key} must be a string")
+    return value
 
 
-def state_path(hook_input: dict) -> Path:
-    directory = hook_input.get("scratchpad_dir")
+def parse_hook_input(data: object) -> HookInput:
+    """훅 입력 JSON에서 쓰는 값을 꺼낸다. 없거나 null인 값은 기본값으로 둔다.
+
+    입력이 객체가 아니거나 쓰는 값의 형식이 다르면 ValueError.
+    """
+    fields = json_object(data)
+    if fields is None:
+        raise ValueError("hook input must be a JSON object")
+    raw_tool_input = fields.get("tool_input")
+    tool_input = {} if raw_tool_input is None else json_object(raw_tool_input)
+    if tool_input is None:
+        raise ValueError("hook input tool_input must be an object")
+    active = fields.get("stop_hook_active")
+    if not isinstance(active, (bool, type(None))):
+        raise ValueError("hook input stop_hook_active must be true or false")
+    return HookInput(_text(fields, "session_id"), _text(fields, "cwd"), _text(fields, "scratchpad_dir"),
+                     bool(active), _text(tool_input, "file_path") or _text(tool_input, "notebook_path"))
+
+
+def read_hook_input() -> HookInput:
+    """표준 입력의 훅 JSON을 읽는다. JSON이 아니거나 형식이 다르면 ValueError."""
+    return parse_hook_input(json.load(sys.stdin))
+
+
+def state_path(hook_input: HookInput) -> Path:
+    directory = hook_input.scratchpad_dir
     if not directory:
-        session = str(hook_input.get("session_id") or "unknown").replace("/", "-")
+        session = (hook_input.session_id or "unknown").replace("/", "-")
         directory = os.path.join(tempfile.gettempdir(), "relations-check", session)
     return Path(directory) / STATE_NAME
+
+
+def parse_state(data: object) -> State | None:
+    """상태 파일의 내용을 State로 만든다. 형식이 다르면 None."""
+    fields = json_object(data)
+    if fields is None:
+        return None
+    started_at = fields.get("started_at")
+    edited, notified, warned = (string_tuple(fields.get(key, [])) for key in ("edited", "notified", "warned"))
+    if not isinstance(started_at, (int, float)) or isinstance(started_at, bool):
+        return None
+    if edited is None or notified is None or warned is None:
+        return None
+    return State(float(started_at), edited, notified, warned)
 
 
 def read_state(path: Path, now: float) -> State:
     """상태 파일을 읽는다. 없거나 깨졌으면 지금 시작한 상태를 돌려준다."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return State(float(data["started_at"]), tuple(data.get("edited", ())),
-                     tuple(data.get("notified", ())), tuple(data.get("warned", ())))
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError):
         return State(started_at=now)
+    return parse_state(data) or State(started_at=now)
 
 
 def write_state(path: Path, state: State) -> None:
@@ -62,18 +117,16 @@ def write_state(path: Path, state: State) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def with_item(state: State, field: str, item: str) -> State:
+def with_item(state: State, field: StateList, item: str) -> State:
     """state의 field 목록에 item을 더한 새 상태. 이미 있으면 그대로 돌려준다."""
-    current = getattr(state, field)
+    current: tuple[str, ...] = getattr(state, field)
     return state if item in current else replace(state, **{field: current + (item,)})
 
 
-def edited_path(hook_input: dict) -> Path | None:
-    """도구 입력에서 고친 파일의 경로를 꺼낸다. Edit·Write는 file_path, NotebookEdit는 notebook_path."""
-    tool_input = hook_input.get("tool_input") or {}
-    value = tool_input.get("file_path") or tool_input.get("notebook_path")
-    return Path(value).resolve() if isinstance(value, str) and value else None
+def edited_path(hook_input: HookInput) -> Path | None:
+    """고친 파일의 절대 경로. 도구 입력에 파일 경로가 없으면 None."""
+    return Path(hook_input.edited_file).resolve() if hook_input.edited_file else None
 
 
-def emit(payload: dict) -> None:
+def emit(payload: dict[str, object]) -> None:
     print(json.dumps(payload, ensure_ascii=False))
