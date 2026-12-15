@@ -1,19 +1,28 @@
-"""PostToolUse 훅(Edit, Write, MultiEdit, NotebookEdit): 고친 파일을 상태에 쌓고, 묶인 파일을 안내한다.
+"""PostToolUse 훅(Edit, Write, MultiEdit, NotebookEdit): 고친 파일을 기록부에 남기고, 묶인 파일을 안내한다.
 
-막지 않고 안내만 한다. 같은 파일에 대한 안내는 세션에서 한 번만 낸다. 관계 파일을 찾지 못하면
-고친 파일만 쌓고 끝낸다.
+막지 않고 안내만 한다. 같은 파일에 대한 안내는 세션에서 한 번만 낸다(session.claim_notice). 관계 파일을
+찾지 못하면 기록부에만 남기고 끝낸다. 상태 파일은 쓰지 않는다.
 """
 
 from __future__ import annotations
 
 import sys
 import time
+from pathlib import Path
 
+from calls import Edit, ledger_dir, record_edit
 from messages import messages_dir
 from notices import config_error_notice, edit_notice, read_notice_text
 from relations import RELATIONS_FILE, ConfigError, find_root, read_config, scan_links, scan_mentions
-from session import (edited_path, emit, python_ok, read_hook_input, read_state, state_path,
-                     with_item, write_state)
+from session import claim_notice, edited_path, emit, python_ok, read_hook_input
+
+
+def modified_time(path: Path) -> float | None:
+    """고친 직후 파일의 수정 시각. 파일이 없으면 None."""
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
 
 
 def main() -> int:
@@ -23,11 +32,11 @@ def main() -> int:
     path = edited_path(hook_input)
     if path is None:
         return 0
-    state_file = state_path(hook_input)
-    state = with_item(read_state(state_file, now=time.time()), "edited", str(path))
+    edit = Edit(str(path), modified_time(path), time.time())
+    record_edit(ledger_dir(), hook_input.session_id, hook_input.tool_use_id, edit)
     message = None
     root = find_root(path)
-    if root is not None and str(path) not in state.notified:
+    if root is not None and claim_notice(hook_input, path):
         rel_path = path.relative_to(root).as_posix()
         text = read_notice_text(messages_dir())
         try:
@@ -38,8 +47,6 @@ def main() -> int:
             links = scan_links(config, rel_path)
             linked = {f for link in links for f in link.files}
             message = edit_notice(text, rel_path, links, scan_mentions(config, rel_path, skip=linked))
-        state = with_item(state, "notified", str(path))
-    write_state(state_file, state)
     if message:
         emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": message}})
     return 0

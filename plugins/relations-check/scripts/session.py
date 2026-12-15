@@ -1,34 +1,38 @@
 """훅 사이에 공유하는 세션 상태와 훅 입출력.
 
-상태 파일은 세션마다 하나이고 훅 입력의 `scratchpad_dir` 아래에 둔다. 없으면 임시 디렉터리 아래
-세션 id 이름으로 둔다. 상태가 무엇을 담는지는 README.ko.md '훅'이 정한다.
+세션의 자료는 훅 입력의 `scratchpad_dir` 아래에 둔다. 없으면 임시 디렉터리 아래 세션 id 이름으로 둔다.
+동시에 실행되는 훅이 서로의 변경을 덮어쓰지 않게, 파일마다 쓰는 쪽을 하나로 정한다.
+
+- 상태 파일: Stop 훅만 쓴다. 한 세션의 Stop 훅은 동시에 둘이 실행되지 않는다. 쓸 때는 한 번에 바꿔 넣는다.
+- 안내 표시: 고친 직후 안내를 낸 파일마다 표시 파일 하나를 '없을 때만 만들기'로 만든다. 동시에 실행돼도
+  먼저 만든 훅 하나만 안내한다.
+
+도구 호출은 모든 세션이 함께 쓰는 기록부(calls.py)에 남긴다. 상태가 무엇을 담는지는 README.ko.md '훅'이 정한다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
 import tempfile
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Literal
 
 from json_values import json_object, string_tuple
 
 MIN_PYTHON = (3, 9)  # 표준 라이브러리만 쓰고 3.9 문법 안에서 쓴다. 이보다 낮으면 훅은 아무것도 하지 않는다.
 STATE_NAME = "relations-check-state.json"
+NOTIFIED_DIR = "relations-check-notified"
 
 
 @dataclass(frozen=True)
 class State:
-    started_at: float
-    edited: tuple[str, ...] = ()    # Claude가 Edit·Write로 고친 파일(절대 경로)
-    notified: tuple[str, ...] = ()  # 고친 직후 안내를 이미 낸 파일(절대 경로)
-    warned: tuple[str, ...] = ()    # 응답을 마칠 때 이미 알린 묶음의 서명
+    """Stop 훅이 세션 동안 쌓는 상태. 바뀐 파일은 상태가 아니라 기록부(calls.py)에서 정한다."""
 
-
-StateList = Literal["edited", "notified", "warned"]
+    warned: tuple[str, ...] = ()  # 응답을 마칠 때 이미 알린 묶음의 서명
+    judged: tuple[str, ...] = ()  # 이미 판단을 마친 이 세션의 기록 이름. 아직 없는 기록은 나타난 때와 상관없이 판단한다.
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,7 @@ class HookInput:
     cwd: str = ""
     scratchpad_dir: str = ""
     stop_hook_active: bool = False
+    tool_use_id: str = ""  # 도구 호출 하나의 시작·끝·실패 훅이 같은 값을 받는다
     edited_file: str = ""  # tool_input의 file_path(Edit·Write·MultiEdit)나 notebook_path(NotebookEdit)
 
 
@@ -72,7 +77,8 @@ def parse_hook_input(data: object) -> HookInput:
     if not isinstance(active, (bool, type(None))):
         raise ValueError("hook input stop_hook_active must be true or false")
     return HookInput(_text(fields, "session_id"), _text(fields, "cwd"), _text(fields, "scratchpad_dir"),
-                     bool(active), _text(tool_input, "file_path") or _text(tool_input, "notebook_path"))
+                     bool(active), _text(fields, "tool_use_id"),
+                     _text(tool_input, "file_path") or _text(tool_input, "notebook_path"))
 
 
 def read_hook_input() -> HookInput:
@@ -80,12 +86,17 @@ def read_hook_input() -> HookInput:
     return parse_hook_input(json.load(sys.stdin))
 
 
-def state_path(hook_input: HookInput) -> Path:
+def session_dir(hook_input: HookInput) -> Path:
+    """세션의 상태 파일과 안내 표시를 두는 디렉터리."""
     directory = hook_input.scratchpad_dir
     if not directory:
         session = (hook_input.session_id or "unknown").replace("/", "-")
         directory = os.path.join(tempfile.gettempdir(), "relations-check", session)
-    return Path(directory) / STATE_NAME
+    return Path(directory)
+
+
+def state_path(hook_input: HookInput) -> Path:
+    return session_dir(hook_input) / STATE_NAME
 
 
 def parse_state(data: object) -> State | None:
@@ -93,34 +104,49 @@ def parse_state(data: object) -> State | None:
     fields = json_object(data)
     if fields is None:
         return None
-    started_at = fields.get("started_at")
-    edited, notified, warned = (string_tuple(fields.get(key, [])) for key in ("edited", "notified", "warned"))
-    if not isinstance(started_at, (int, float)) or isinstance(started_at, bool):
+    warned, judged = (string_tuple(fields.get(key, [])) for key in ("warned", "judged"))
+    if warned is None or judged is None:
         return None
-    if edited is None or notified is None or warned is None:
-        return None
-    return State(float(started_at), edited, notified, warned)
+    return State(warned, judged)
 
 
-def read_state(path: Path, now: float) -> State:
-    """상태 파일을 읽는다. 없거나 깨졌으면 지금 시작한 상태를 돌려준다."""
+def read_state(path: Path) -> State:
+    """상태 파일을 읽는다. 없거나 깨졌으면 빈 상태를 돌려준다."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return State(started_at=now)
-    return parse_state(data) or State(started_at=now)
+        return State()
+    return parse_state(data) or State()
 
 
 def write_state(path: Path, state: State) -> None:
+    """상태 파일을 쓴다. 임시 파일에 쓴 뒤 이름을 바꿔, 읽는 쪽이 반쯤 쓴 파일을 보지 않게 한다."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = asdict(state)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    temp = path.with_name(f".{path.name}.tmp")
+    temp.write_text(json.dumps(asdict(state), ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temp, path)
 
 
-def with_item(state: State, field: StateList, item: str) -> State:
-    """state의 field 목록에 item을 더한 새 상태. 이미 있으면 그대로 돌려준다."""
-    current: tuple[str, ...] = getattr(state, field)
-    return state if item in current else replace(state, **{field: current + (item,)})
+def with_warning(state: State, mark: str) -> State:
+    """이미 알린 묶음에 mark를 더한 새 상태. 이미 있으면 그대로 돌려준다."""
+    return state if mark in state.warned else replace(state, warned=state.warned + (mark,))
+
+
+def claim_notice(hook_input: HookInput, path: Path) -> bool:
+    """path의 안내 표시를 만든다. 이 호출이 처음 만들었으면 True, 이미 있었으면 False.
+
+    '없을 때만 만들기'는 운영 체제가 한 번에 처리하므로, 같은 파일의 훅이 동시에 실행돼도 하나만 True를 받는다.
+    """
+    directory = session_dir(hook_input) / NOTIFIED_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    marker = directory / hashlib.sha256(str(path).encode("utf-8")).hexdigest()
+    try:
+        descriptor = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(str(path))
+    return True
 
 
 def edited_path(hook_input: HookInput) -> Path | None:

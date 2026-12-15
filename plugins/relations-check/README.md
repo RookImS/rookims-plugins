@@ -7,8 +7,8 @@ A Claude Code plugin that records, in a relations file, the relations between fi
 
 ## What it does
 - Reads the relations recorded in the relations file (`docs/relations.json`) and the pairs fixed by the naming rule (translations and explanation documents).
-- Right after a file is edited, tells Claude which files are tied to it. It does not block.
-- When Claude is about to end a response, if a file changed in this session has a tied file that did not change with it, it blocks once and says so. Claude reads the tied file and either fixes it or says in the reply why it stays as it is. A relation that has come to point at no file is reported at the same moment, and Claude fixes or removes it.
+- Right after a file is edited with Edit or Write, tells Claude which files are tied to it. It does not block.
+- When Claude is about to end a response, if a file Claude changed in that response has a tied file that did not change with it, it blocks once and says so. Claude reads the tied file and either fixes it or says in the reply why it stays as it is. A relation that has come to point at no file is reported at the same moment, and Claude fixes or removes it.
 - The `relations-check:relations` skill tells Claude how to record and change relations and how to handle the warnings. The hook messages point to this skill too.
 - Where there is no relations file, it does nothing. Even when installed at user scope, it acts only in projects that keep a relations file.
 
@@ -71,12 +71,14 @@ The index and the relations file have no per-language versions. To read the rela
 ## Hooks
 | When | Script | What it does |
 |---|---|---|
-| Session start | `scripts/session_start.py` | Records the time the session started in the state file. Leaves it as is if it is already there |
-| Right after Edit, Write, MultiEdit or NotebookEdit | `scripts/post_edit.py` | Adds the edited file to the state, and tells Claude the tied files and the files that write the path out. Once per file per session |
-| When a response is about to end | `scripts/stop.py` | Blocks and reports when a changed file has tied files none of which changed, or when a relation has come to point at no file |
+| When a Bash or PowerShell command starts and when it ends (even in failure) | `scripts/call_start.py`, `scripts/call_end.py` | Leaves the times the command started and ended in the ledger |
+| Right after Edit, Write, MultiEdit or NotebookEdit | `scripts/post_edit.py` | Leaves the edited file and its modification time in the ledger, and tells Claude the tied files and the files that write the path out. Once per file per session |
+| When a response is about to end | `scripts/stop.py` | Blocks and reports when a file changed in that response has tied files none of which changed, or when a relation has come to point at no file. Removes records past their retention period |
 
-- The state file is `relations-check-state.json` under the hook input's `scratchpad_dir`; without a `scratchpad_dir`, it goes under `relations-check/<session id>/` in the temporary directory. It holds the session start time, the edited files, the files already announced, and the signatures of the warnings and relations already reported.
-- Changed files are the files Claude edited with Edit or Write, plus the files whose modification time changed after the session started (files relations point at, and the `scan` range). Files changed by shell commands or by people are caught here too.
+- The state file is `relations-check-state.json` under the hook input's `scratchpad_dir`; without a `scratchpad_dir`, it goes under `relations-check/<session id>/` in the temporary directory. It holds the signatures of the warnings and relations already reported and the names of the records already judged. Only the Stop hook writes it, swapping it in whole. For each file already announced right after an edit, one marker is created under `relations-check-notified/` in the same place, created only if it does not exist yet, so that of hooks running at once only one gives the notice.
+- The ledger is a directory every session on this computer shares, at `relations-check/<user>/ledger/` in the temporary directory. The hooks leave a new file for each tool call, so that hooks running at once do not overwrite each other's records. They record when shell commands start and end, and the files edited with Edit or Write with their modification time right after the edit. The Stop hook removes records older than 24 hours.
+- Only files this session changed count as changed: files edited with Edit or Write, and files that changed while one of this session's shell commands ran (files relations point at, and the `scan` range). A file's change time is the later of its modification time and its status change time (ctime), so copies and moves that carry the modification time over (`cp -p`, `rsync -a`, `mv`) are caught too. When a file's current modification time equals the one another session recorded right after an Edit or Write, that version is taken as the other session's and left out. Files a subagent changes count here, since the hooks run for every tool call inside it. Files that people or other sessions change outside this session's tool calls do not count. When Claude learns of such a change, it checks it with `relations-check pending` (the `relations-check:relations` skill).
+- Judging happens each time a response ends, over this session's records not judged yet. When the hook lets the response through, it marks the records it read as judged; when it blocks, it leaves them, so they are judged again together with the follow-up work. So a tied file changed in an earlier response does not count as changing together with this one, and a record that appears late, after a judgement, is not missed.
 - The roots checked are the roots of the edited files, the root of the session project (`CLAUDE_PROJECT_DIR`), and the Claude config directory (`CLAUDE_CONFIG_DIR` or `~/.claude`).
 - When Claude is continuing after a block (`stop_hook_active`), the response goes through. A warning already given does not block again until the changed file is edited again, so that a difference left on purpose does not block every response. A relation that points at no file is reported once per session.
 - If `python3` is older than 3.9 or a script fails, the hook ends without doing anything, so a broken hook never blocks the work.
@@ -101,3 +103,7 @@ If the relations file does not fit the format, every problem is printed and the 
 ## Limits
 - For a file directly under root, the path is just the file name, so the "files that name this path" notice also picks up text that means another file of the same name. This notice does not block, so filter it when checking.
 - State is kept per session. A new session may give again a warning that an earlier session already gave.
+- Files a background shell command changes after it started are not caught as changed, since the hooks take such a command as ended as soon as it is launched (confirmed in Claude Code 2.1.311). They are caught if another shell command was running when the file changed.
+- Files that another session changes with a shell command, or that a person changes, while one of this session's shell commands runs count as changed by this session, since who changed them cannot be told.
+- If another process (for example, a formatter) rewrites a file right after another session's Edit or Write, before that session's hook reads the modification time, the later version is also taken as the other session's.
+- Files changed by an MCP tool that writes files are not caught as changed. On Windows, ctime is the creation time, so files moved with `mv` are not caught either.
