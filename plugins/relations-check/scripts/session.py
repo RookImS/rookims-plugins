@@ -7,7 +7,7 @@
 - 안내 표시: 고친 직후 안내를 낸 파일마다 표시 파일 하나를 '없을 때만 만들기'로 만든다. 동시에 실행돼도
   먼저 만든 훅 하나만 안내한다.
 
-도구 호출은 모든 세션이 함께 쓰는 기록부(calls.py)에 남긴다. 상태가 무엇을 담는지는 State가 정한다.
+도구 호출은 모든 세션이 함께 쓰는 호출 내역(calls.py)에 남긴다. 상태가 무엇을 담는지는 State가 정한다.
 """
 
 from __future__ import annotations
@@ -29,10 +29,10 @@ NOTIFIED_DIR = "relations-check-notified"
 
 @dataclass(frozen=True)
 class State:
-    """Stop 훅이 세션 동안 쌓는 상태. 바뀐 파일은 상태가 아니라 기록부(calls.py)에서 정한다."""
+    """Stop 훅이 세션 동안 쌓는 상태. 바뀐 파일은 상태가 아니라 호출 내역(calls.py)에서 정한다."""
 
     warned: tuple[str, ...] = ()  # 응답을 마칠 때 이미 알린 묶음의 서명
-    judged: tuple[str, ...] = ()  # 이미 판단을 마친 이 세션의 기록 이름. 아직 없는 기록은 나타난 때와 상관없이 판단한다.
+    judged: tuple[str, ...] = ()  # 이미 판단을 마친 이 세션의 내역 파일 이름. 여기 없는 파일은 나타난 때와 상관없이 판단한다.
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ def python_ok() -> bool:
 
 
 def _text(fields: dict[str, object], key: str) -> str:
-    """fields[key]의 문자열. 없거나 null이면 빈 문자열, 다른 형식이면 ValueError."""
+    """fields[key]의 문자열. 없거나 null이면 빈 문자열, 다른 타입이면 ValueError."""
     value = fields.get(key)
     if value is None:
         return ""
@@ -65,7 +65,7 @@ def _text(fields: dict[str, object], key: str) -> str:
 def parse_hook_input(data: object) -> HookInput:
     """훅 입력 JSON에서 쓰는 값을 꺼낸다. 없거나 null인 값은 기본값으로 둔다.
 
-    입력이 객체가 아니거나 쓰는 값의 형식이 다르면 ValueError.
+    입력이 객체가 아니거나 쓰는 값의 타입이 다르면 ValueError.
     """
     fields = json_object(data)
     if fields is None:

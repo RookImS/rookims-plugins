@@ -1,6 +1,6 @@
-"""세션 기록부: 이 컴퓨터의 모든 세션이 도구 호출을 남기고, 바뀐 파일을 어느 세션이 고쳤는지 가리는 데 쓴다.
+"""호출 내역: 이 컴퓨터의 모든 세션이 도구 호출을 남기고, 바뀐 파일을 어느 세션이 고쳤는지 가려내는 데 쓴다.
 
-기록부는 임시 디렉터리 아래 사용자마다 하나이고, 모든 세션이 함께 쓴다. 훅마다 파일 하나를 새로 쓰고, 쓴
+호출 내역은 임시 디렉터리 아래 사용자마다 하나이고, 모든 세션이 함께 쓴다. 훅마다 파일 하나를 새로 쓰고, 쓴
 파일은 고치지 않는다. 병렬로 실행되는 훅이 서로 남긴 것을 덮어쓰지 않게 하려는 것이다. 파일 이름은
 `<세션 id>.<tool_use_id>.<종류>.json`이고 종류는 넷이다.
 
@@ -8,11 +8,11 @@
   PostToolUseFailure). 한 호출의 훅은 같은 tool_use_id를 받으므로 그 값으로 짝을 짓는다.
 - edit: Edit·Write로 고친 파일의 경로와, 고친 직후 그 파일의 수정 시각.
 - shell: 셸 명령이 끝난 직후, 그 명령이 실행되는 동안 바뀐 것으로 찾은 파일들. 시각으로 추정한 것이라
-  다른 세션이 동시에 고친 파일이 섞일 수 있으므로, 다른 세션은 이 기록을 쓰지 않는다.
+  다른 세션이 동시에 고친 파일이 섞일 수 있으므로, 다른 세션은 이 내역을 쓰지 않는다.
 
-Stop 훅은 자기 세션의 기록 가운데 아직 판단하지 않은 것으로 바뀐 파일을 정하고, 다른 세션의 edit 기록과
-경로와 수정 시각이 같은 파일은 그 세션이 만든 것으로 보고 뺀다. 판단한 기록은 시각이 아니라 이름으로 가리므로,
-판단한 뒤에 나타난 기록도 다음 판단에 든다. 오래된 기록은 Stop 훅이 지운다(README.ko.md '훅').
+Stop 훅은 자기 세션의 내역 가운데 아직 판단하지 않은 것으로 바뀐 파일을 정하고, 다른 세션의 edit 내역과
+경로와 수정 시각이 같은 파일은 그 세션이 만든 것으로 보고 뺀다. 판단한 내역은 시각이 아니라 이름으로 가리므로,
+판단한 뒤에 나타난 내역도 다음 판단에서 함께 본다. 오래된 내역은 Stop 훅이 지운다(README.ko.md '훅').
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from typing import Iterable, Sequence
 from json_values import json_list, json_object
 
 LEDGER_PARTS = ("relations-check", "ledger")
-RETENTION_SECONDS = 24 * 60 * 60  # 기록을 남기는 기간. 판단 범위가 이보다 길면 앞부분 기록 없이 판단한다.
+RETENTION_SECONDS = 24 * 60 * 60  # 내역을 남기는 기간. 판단 범위가 이보다 길면 앞부분 내역 없이 판단한다.
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9_-]")
 
 
@@ -56,8 +56,8 @@ class Ledger:
     spans: tuple[Span, ...]               # 이 세션의 판단하지 않은 끝난 셸 명령. 끝이 없는 호출은 치지 않는다.
     edits: tuple[Edit, ...]               # 이 세션이 Edit·Write로 고친 파일 가운데 판단하지 않은 것
     others: frozenset[tuple[str, float]]  # 다른 세션이 Edit·Write로 만든 (경로, 수정 시각)
-    used: tuple[str, ...]                 # spans와 edits를 만든 기록의 이름. 판단을 마치면 판단한 것으로 적는다.
-    present: frozenset[str]               # 기록부에 아직 있는 이 세션의 기록 이름
+    used: tuple[str, ...]                 # spans와 edits를 만든 내역 파일의 이름. 판단을 마치면 판단한 것으로 적는다.
+    present: frozenset[str]               # 호출 내역에 아직 있는 이 세션의 내역 파일 이름
 
 
 @dataclass(frozen=True)
@@ -73,12 +73,12 @@ def _safe(name: str) -> str:
 
 
 def ledger_dir() -> Path:
-    """모든 세션이 함께 쓰는 기록부 디렉터리. 임시 디렉터리 아래 사용자마다 하나다."""
+    """모든 세션이 함께 쓰는 호출 내역 디렉터리. 임시 디렉터리 아래 사용자마다 하나다."""
     return Path(tempfile.gettempdir()) / LEDGER_PARTS[0] / _safe(getpass.getuser()) / LEDGER_PARTS[1]
 
 
 def _write_record(directory: Path, session_id: str, call: str, kind: str, data: dict[str, object]) -> None:
-    """기록 파일 하나를 쓴다. 임시 파일에 쓴 뒤 이름을 바꿔, 읽는 쪽이 반쯤 쓴 파일을 보지 않게 한다."""
+    """내역 파일 하나를 쓴다. 임시 파일에 쓴 뒤 이름을 바꿔, 읽는 쪽이 반쯤 쓴 파일을 보지 않게 한다."""
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     name = f"{_safe(session_id)}.{_safe(call)}.{kind}"
     temp = directory / f".{name}.json.tmp"
@@ -112,7 +112,7 @@ def record_shell_changes(directory: Path, session_id: str, tool_use_id: str, edi
 
 
 def read_call_start(directory: Path, session_id: str, tool_use_id: str) -> float | None:
-    """이 세션의 셸 명령 tool_use_id가 시작한 시각. 시작 기록이 없으면 None."""
+    """이 세션의 셸 명령 tool_use_id가 시작한 시각. 시작 내역이 없으면 None."""
     if not tool_use_id:
         return None
     path = directory / f"{_safe(session_id)}.{_safe(tool_use_id)}.start.json"
@@ -130,7 +130,7 @@ def _number(fields: dict[str, object], key: str, path: Path) -> float:
 
 
 def _read_fields(path: Path) -> dict[str, object]:
-    """기록 파일 하나를 읽는다. 읽는 사이 지워졌으면 FileNotFoundError를 그대로 낸다."""
+    """내역 파일 하나를 읽는다. 읽는 사이 지워졌으면 FileNotFoundError를 그대로 낸다."""
     fields = json_object(json.loads(path.read_text(encoding="utf-8")))
     if fields is None:
         raise ValueError(f"{path}: must be a JSON object")
@@ -164,7 +164,7 @@ def _read_shell(path: Path) -> list[Edit]:
 
 
 def _record_parts(path: Path) -> tuple[str, str, str]:
-    """기록 파일 이름에서 (세션, 호출, 종류)를 꺼낸다. 이름이 형식에 맞지 않으면 ValueError."""
+    """내역 파일 이름에서 (세션, 호출, 종류)를 꺼낸다. 이름이 형식에 맞지 않으면 ValueError."""
     parts = path.name[:-len(".json")].split(".")
     if len(parts) != 3:
         raise ValueError(f"{path}: not a ledger record name")
@@ -172,10 +172,10 @@ def _record_parts(path: Path) -> tuple[str, str, str]:
 
 
 def read_ledger(directory: Path, session_id: str, judged: frozenset[str]) -> Ledger:
-    """기록부에서 이 세션이 남긴 기록 가운데 judged에 없는 것과, 다른 세션의 edit 기록을 읽는다.
+    """호출 내역에서 이 세션이 남긴 내역 파일 가운데 judged에 없는 것과, 다른 세션의 edit 내역을 읽는다.
 
-    디렉터리가 없으면 빈 기록이다. 목록을 얻은 뒤 읽기 전에 다른 세션의 Stop 훅이 지운 기록은 건너뛴다.
-    기록은 이 플러그인만 쓰고 이름을 바꿔 한 번에 내놓으므로, 형식이 다른 기록은 ValueError로 알린다.
+    디렉터리가 없으면 빈 내역이다. 목록을 얻은 뒤 읽기 전에 다른 세션의 Stop 훅이 지운 파일은 건너뛴다.
+    내역 파일은 이 플러그인만 쓰고 이름을 바꿔 한 번에 내놓으므로, 형식이 다른 파일은 ValueError로 알린다.
     """
     me = _safe(session_id)
     starts: dict[str, tuple[str, float]] = {}
@@ -216,7 +216,7 @@ def read_ledger(directory: Path, session_id: str, judged: frozenset[str]) -> Led
 
 
 def prune_ledger(directory: Path, before: float) -> None:
-    """기록 파일 가운데 before보다 먼저 쓰인 것을 지운다. 어느 세션의 기록이든 지운다."""
+    """내역 파일 가운데 before보다 먼저 쓰인 것을 지운다. 어느 세션의 것이든 지운다."""
     if not directory.is_dir():
         return
     for path in directory.iterdir():
@@ -249,5 +249,5 @@ def scan_shell_changes(root: Path, names: Iterable[str], spans: Sequence[Span]) 
 
 def without_other_sessions(root: Path, changes: Iterable[Change],
                            others: frozenset[tuple[str, float]]) -> list[Change]:
-    """다른 세션이 Edit·Write로 만든 버전, 곧 경로와 지금 수정 시각이 그 세션의 기록과 같은 파일을 뺀다."""
+    """다른 세션이 Edit·Write로 만든 버전, 곧 경로와 지금 수정 시각이 그 세션의 내역과 같은 파일을 뺀다."""
     return [change for change in changes if (str(root / change.name), change.mtime) not in others]

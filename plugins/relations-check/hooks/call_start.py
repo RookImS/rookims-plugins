@@ -1,4 +1,4 @@
-"""PreToolUse 훅(Bash, PowerShell): 셸 명령이 시작한 시각을 기록부에 남긴다.
+"""PreToolUse 훅(Bash, PowerShell): 셸 명령이 시작한 시각을 호출 내역에 남긴다.
 
 Stop 훅은 시작과 끝이 모두 남은 명령이 실행되는 동안 수정 시각이 바뀐 파일을 이 세션이 고친 파일로 본다(calls.py).
 """
