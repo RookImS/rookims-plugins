@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import sys
 import time
+from pathlib import Path
 
-from calls import ledger_dir, record_call_start
-from session import python_ok, read_hook_input
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+
+from calls import ledger_dir, record_call_start  # noqa: E402
+from session import python_ok, read_hook_input  # noqa: E402
 
 
 def main() -> int:

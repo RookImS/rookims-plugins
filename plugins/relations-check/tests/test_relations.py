@@ -20,6 +20,7 @@ from typing import Callable
 
 PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPTS = PLUGIN / "scripts"
+HOOKS = PLUGIN / "hooks"
 sys.path.insert(0, str(SCRIPTS))
 
 from calls import (Change, Edit, Span, prune_ledger, read_ledger, record_call_end,  # noqa: E402
@@ -393,7 +394,7 @@ class HookTest(unittest.TestCase):
 
     def hook(self, script: str, payload: dict[str, object]) -> str:
         payload = {"session_id": "s1", "scratchpad_dir": str(self.scratch), "cwd": str(self.root), **payload}
-        done = subprocess.run([sys.executable, str(SCRIPTS / script)], input=json.dumps(payload),
+        done = subprocess.run([sys.executable, str(HOOKS / script)], input=json.dumps(payload),
                               capture_output=True, text=True, env=self.env, check=True)
         self.assertEqual(done.stderr, "")
         return done.stdout
