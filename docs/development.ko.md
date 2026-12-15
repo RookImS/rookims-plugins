@@ -86,6 +86,8 @@ claude plugin install relations-check@rookims-plugins
 | `docs/relations.json` | 이 저장소 파일 사이의 관계. `relations-check`가 읽는다 |
 | `docs/REFERENCES.md` | 위 관계를 표로 보여 주는 색인. `relations.json`에서 만든다 |
 
+플러그인 안의 구조는 플러그인마다 정한다. 다만 훅 진입점(`hooks.json`이 실행하는 스크립트)은 `hooks.json`과 함께 그 플러그인의 `hooks/`에 둔다. 훅 설정과 훅으로 실행되는 파일이 한곳에 모여, 어느 파일이 훅으로 실행되는지 디렉터리만 보고 알 수 있다.
+
 ## 검사
 `release`에 병합하기 전에 마켓플레이스와 바뀐 플러그인의 형식을 검사하고, Python 코드의 타입을 검사하고, 바뀐 플러그인의 시험을 돌린다.
 

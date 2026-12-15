@@ -87,6 +87,8 @@ The sources are the Korean documents (`*.ko.md`), in the language of those who w
 | `docs/relations.json` | The relations between files in this repository. Read by `relations-check` |
 | `docs/REFERENCES.md` | An index showing those relations as tables. Generated from `relations.json` |
 
+Each plugin decides its own internal layout, except that hook entry points (the scripts `hooks.json` runs) go in the plugin's `hooks/`, beside `hooks.json`. The hook configuration and the files that run as hooks then sit in one place, so the directory alone shows which files run as hooks.
+
 ## Checks
 Before merging into `release`, validate the marketplace and the changed plugins, type-check the Python code, and run the changed plugins' tests.
 
