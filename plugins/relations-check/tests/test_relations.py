@@ -18,8 +18,9 @@ PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPTS = PLUGIN / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from relations import (ConfigError, expand, match, pair_names, parse_config,  # noqa: E402
-                       pattern_problems, pending_links, scan_links, scan_mentions)
+from relations import (ConfigError, Unmatched, expand, match, pair_names, parse_config,  # noqa: E402
+                       pattern_problems, pending_links, scan_links, scan_mentions, scan_sides,
+                       unmatched_sides)
 from render import replace_tables  # noqa: E402
 
 
@@ -143,6 +144,15 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(scan_links(config, "skills/a/SKILL.md")[0].files, ("skills/a/agent-reference/x.md",))
         self.assertEqual(scan_links(config, "skills/a/agent-reference/__pycache__/x.cpython-314.pyc"), [])
 
+    def test_unmatched_sides_are_the_ones_pointing_at_no_file(self) -> None:
+        config = parse_config(self.root, config_data(
+            relation("CLAUDE.md", "AGENTS.md"),
+            relation("CLAUDE.md", "gone.md"),
+            relation("skills/{skill}/SKILL.md", "skills/{skill}/missing/")))
+        found = unmatched_sides(config, scan_sides(config))
+        self.assertEqual(found, [Unmatched(1, "to", "gone.md"),
+                                 Unmatched(2, "to", "skills/{skill}/missing/")])
+
     def test_pending_keeps_only_untouched_partners(self) -> None:
         changed = {"AGENTS.ko.md", "AGENTS.md"}
         links = {name: scan_links(self.config, name) for name in changed}
@@ -228,6 +238,14 @@ class HookTest(unittest.TestCase):
         self.hook("session_start.py", {})
         time.sleep(0.05)
         write(self.root, "scripts/__pycache__/tool.cpython-314.pyc", "bytecode\n")
+        self.assertEqual(self.hook("stop.py", {"stop_hook_active": False}), "")
+
+    def test_a_deleted_side_is_reported_once(self) -> None:
+        self.hook("session_start.py", {})
+        (self.root / "AGENTS.md").unlink()
+        block = json.loads(self.hook("stop.py", {"stop_hook_active": False}))
+        self.assertEqual(block["decision"], "block")
+        self.assertIn("relations[0].to `AGENTS.md`", block["reason"])
         self.assertEqual(self.hook("stop.py", {"stop_hook_active": False}), "")
 
     def test_nothing_without_a_relations_file(self) -> None:

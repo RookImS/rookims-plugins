@@ -59,6 +59,15 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Unmatched:
+    """관계의 한쪽 끝이 실제 파일을 하나도 가리키지 않는 곳. key는 "from"이나 "to"다."""
+
+    index: int
+    key: str
+    pattern: str
+
+
+@dataclass(frozen=True)
 class Pending:
     """바뀐 파일 하나와, 함께 바뀌지 않은 상대들."""
 
@@ -314,12 +323,34 @@ def scan_watched(config: Config) -> tuple[str, ...]:
     return tuple(sorted(files))
 
 
-def scan_related(config: Config) -> tuple[str, ...]:
-    """관계의 양쪽 끝이 가리키는 모든 파일과 scan 대상을 합쳐 찾는다. 바뀐 파일을 모을 때 쓴다."""
-    files = set(scan_watched(config))
+def scan_sides(config: Config) -> dict[str, tuple[str, ...]]:
+    """관계의 양쪽 끝 패턴마다 가리키는 실제 파일들을 찾는다. {이름}은 '*'로 두고, ignore에 맞는 파일은 뺀다."""
+    sides: dict[str, tuple[str, ...]] = {}
     for relation in config.relations:
         for side in (relation.source, relation.target):
-            files.update(scan_matching_files(config, expand(side, {})))
+            if side not in sides:
+                sides[side] = scan_matching_files(config, expand(side, {}))
+    return sides
+
+
+def unmatched_sides(config: Config, sides: dict[str, tuple[str, ...]]) -> list[Unmatched]:
+    """sides(scan_sides의 결과)에서 아무 파일도 가리키지 않는 관계의 끝을 고른다.
+
+    가리키던 파일이 지워지거나 옮겨져 관계가 더는 아무것도 검사하지 못하는 곳이다(README.ko.md '훅', '명령').
+    """
+    found = []
+    for index, relation in enumerate(config.relations):
+        for key, side in (("from", relation.source), ("to", relation.target)):
+            if not sides.get(side):
+                found.append(Unmatched(index, key, side))
+    return found
+
+
+def scan_related(config: Config, sides: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+    """관계의 양쪽 끝이 가리키는 파일(sides)과 scan 대상을 합친다. 바뀐 파일을 모을 때 쓴다."""
+    files = set(scan_watched(config))
+    for found in sides.values():
+        files.update(found)
     return tuple(sorted(files))
 
 

@@ -6,13 +6,16 @@
 
 from __future__ import annotations
 
-from relations import Link, Pending
+from relations import Link, Pending, Unmatched
 
 MAX_ITEMS = 15  # 한 안내에 싣는 항목 수의 상한. 넘으면 개수만 적는다.
 NOT_EXHAUSTIVE = ("This list holds only recorded relations and name pairs. Search for the names and "
                   "values you changed as well. When you find a file that had to change but that such "
                   "a search does not reach, record that link in the same change.")
 SKILL_HINT = "The relations-check:relations skill covers how to handle this and how to record a relation."
+UNMATCHED_HEAD = "relations-check: these relations point at no file, so they no longer check anything."
+UNMATCHED_TAIL = ("A file they named was probably deleted, moved or renamed. Point each relation at the "
+                  "file's new path, or remove it if the link no longer holds.")
 
 
 def _link_lines(links: tuple[Link, ...] | list[Link]) -> list[str]:
@@ -38,14 +41,24 @@ def edit_notice(rel_path: str, links: list[Link], mentions: list[str]) -> str | 
     return "\n".join(lines)
 
 
-def stop_reason(pending: list[tuple[str, Pending]]) -> str:
-    """응답을 마치려 할 때 막는 이유. pending은 (root, Pending)의 목록이다."""
-    lines = ["relations-check: these files changed in this session while files tied to them did not."]
-    for root, item in pending[:MAX_ITEMS]:
-        lines.append(f"- `{item.changed}` (under `{root}`)")
-        lines += _link_lines(item.links)
-    if len(pending) > MAX_ITEMS:
-        lines.append(f"- … and {len(pending) - MAX_ITEMS} more changed files")
-    lines.append("Read each tied file. Update it when this session's change makes it wrong; otherwise "
-                 "say in your reply why it stays as it is. " + NOT_EXHAUSTIVE + " " + SKILL_HINT)
+def stop_reason(pending: list[tuple[str, Pending]], unmatched: list[tuple[str, Unmatched]]) -> str:
+    """응답을 마치려 할 때 막는 이유. pending은 (root, Pending), unmatched는 (root, Unmatched)의 목록이다."""
+    lines: list[str] = []
+    if pending:
+        lines.append("relations-check: these files changed in this session while files tied to them did not.")
+        for root, item in pending[:MAX_ITEMS]:
+            lines.append(f"- `{item.changed}` (under `{root}`)")
+            lines += _link_lines(item.links)
+        if len(pending) > MAX_ITEMS:
+            lines.append(f"- … and {len(pending) - MAX_ITEMS} more changed files")
+        lines.append("Read each tied file. Update it when this session's change makes it wrong; otherwise "
+                     "say in your reply why it stays as it is. " + NOT_EXHAUSTIVE)
+    if unmatched:
+        lines.append(UNMATCHED_HEAD)
+        for root, side in unmatched[:MAX_ITEMS]:
+            lines.append(f"- relations[{side.index}].{side.key} `{side.pattern}` in `{root}/docs/relations.json`")
+        if len(unmatched) > MAX_ITEMS:
+            lines.append(f"- … and {len(unmatched) - MAX_ITEMS} more")
+        lines.append(UNMATCHED_TAIL)
+    lines.append(SKILL_HINT)
     return "\n".join(lines)
