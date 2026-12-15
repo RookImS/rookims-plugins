@@ -17,5 +17,8 @@
   "more_names": " and {count} more",
   "not_exhaustive": "This list holds only recorded relations and name pairs. Search for the names and values you changed as well. When you find a file that had to change but that such a search does not reach, record that link in the same change.",
   "skill_hint": "The relations-check:relations skill covers how to handle this and how to record a relation.",
-  "config_error": "relations-check: {path} is invalid, so no links were checked:\n{error}"
+  "config_error": "relations-check: {path} is invalid, so no links were checked:\n{error}",
+  "shell_head": "relations-check: the shell command changed files that are tied to other files.",
+  "shell_file": "- `{rel_path}`",
+  "shell_mentions": "  - Files that name this path: {names}."
 }

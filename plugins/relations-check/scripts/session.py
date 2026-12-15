@@ -7,7 +7,7 @@
 - 안내 표시: 고친 직후 안내를 낸 파일마다 표시 파일 하나를 '없을 때만 만들기'로 만든다. 동시에 실행돼도
   먼저 만든 훅 하나만 안내한다.
 
-도구 호출은 모든 세션이 함께 쓰는 기록부(calls.py)에 남긴다. 상태가 무엇을 담는지는 README.ko.md '훅'이 정한다.
+도구 호출은 모든 세션이 함께 쓰는 기록부(calls.py)에 남긴다. 상태가 무엇을 담는지는 State가 정한다.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ class State:
 class HookInput:
     """훅 입력 JSON 가운데 이 플러그인이 쓰는 값. 입력에 없거나 null인 값은 빈 문자열이나 False다."""
 
+    event: str = ""  # hook_event_name
     session_id: str = ""
     cwd: str = ""
     scratchpad_dir: str = ""
@@ -76,7 +77,8 @@ def parse_hook_input(data: object) -> HookInput:
     active = fields.get("stop_hook_active")
     if not isinstance(active, (bool, type(None))):
         raise ValueError("hook input stop_hook_active must be true or false")
-    return HookInput(_text(fields, "session_id"), _text(fields, "cwd"), _text(fields, "scratchpad_dir"),
+    return HookInput(_text(fields, "hook_event_name"), _text(fields, "session_id"), _text(fields, "cwd"),
+                     _text(fields, "scratchpad_dir"),
                      bool(active), _text(fields, "tool_use_id"),
                      _text(tool_input, "file_path") or _text(tool_input, "notebook_path"))
 
@@ -84,6 +86,17 @@ def parse_hook_input(data: object) -> HookInput:
 def read_hook_input() -> HookInput:
     """표준 입력의 훅 JSON을 읽는다. JSON이 아니거나 형식이 다르면 ValueError."""
     return parse_hook_input(json.load(sys.stdin))
+
+
+def root_starts(hook_input: HookInput) -> list[Path]:
+    """세션과 걸린 기본 위치: 세션 프로젝트 디렉터리, 지금 작업 디렉터리, Claude 설정 디렉터리.
+
+    Claude가 cd로 다른 저장소에서 일하면 작업 디렉터리가 프로젝트 디렉터리와 다르므로 둘 다 본다.
+    """
+    starts = [Path(value) for value in (os.environ.get("CLAUDE_PROJECT_DIR", ""), hook_input.cwd) if value]
+    starts = starts or [Path(os.getcwd())]
+    starts.append(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"))
+    return starts
 
 
 def session_dir(hook_input: HookInput) -> Path:

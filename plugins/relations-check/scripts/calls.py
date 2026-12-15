@@ -2,11 +2,13 @@
 
 기록부는 임시 디렉터리 아래 사용자마다 하나이고, 모든 세션이 함께 쓴다. 훅마다 파일 하나를 새로 쓰고, 쓴
 파일은 고치지 않는다. 병렬로 실행되는 훅이 서로 남긴 것을 덮어쓰지 않게 하려는 것이다. 파일 이름은
-`<세션 id>.<tool_use_id>.<종류>.json`이고 종류는 셋이다.
+`<세션 id>.<tool_use_id>.<종류>.json`이고 종류는 넷이다.
 
 - start, end: 셸 명령(Bash, PowerShell)이 시작한 시각(PreToolUse)과 끝난 시각(PostToolUse,
   PostToolUseFailure). 한 호출의 훅은 같은 tool_use_id를 받으므로 그 값으로 짝을 짓는다.
 - edit: Edit·Write로 고친 파일의 경로와, 고친 직후 그 파일의 수정 시각.
+- shell: 셸 명령이 끝난 직후, 그 명령이 실행되는 동안 바뀐 것으로 찾은 파일들. 시각으로 추정한 것이라
+  다른 세션이 동시에 고친 파일이 섞일 수 있으므로, 다른 세션은 이 기록을 쓰지 않는다.
 
 Stop 훅은 자기 세션의 기록 가운데 아직 판단하지 않은 것으로 바뀐 파일을 정하고, 다른 세션의 edit 기록과
 경로와 수정 시각이 같은 파일은 그 세션이 만든 것으로 보고 뺀다. 판단한 기록은 시각이 아니라 이름으로 가리므로,
@@ -23,8 +25,9 @@ import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterable, Sequence
 
-from json_values import json_object
+from json_values import json_list, json_object
 
 LEDGER_PARTS = ("relations-check", "ledger")
 RETENTION_SECONDS = 24 * 60 * 60  # 기록을 남기는 기간. 판단 범위가 이보다 길면 앞부분 기록 없이 판단한다.
@@ -55,6 +58,14 @@ class Ledger:
     others: frozenset[tuple[str, float]]  # 다른 세션이 Edit·Write로 만든 (경로, 수정 시각)
     used: tuple[str, ...]                 # spans와 edits를 만든 기록의 이름. 판단을 마치면 판단한 것으로 적는다.
     present: frozenset[str]               # 기록부에 아직 있는 이 세션의 기록 이름
+
+
+@dataclass(frozen=True)
+class Change:
+    """셸 명령이 실행되는 동안 바뀐 파일 하나. name은 root 기준 상대 경로, mtime은 지금 수정 시각이다."""
+
+    name: str
+    mtime: float
 
 
 def _safe(name: str) -> str:
@@ -93,6 +104,24 @@ def record_edit(directory: Path, session_id: str, tool_use_id: str, edit: Edit) 
                   {"path": edit.path, "mtime": edit.mtime, "at": edit.at})
 
 
+def record_shell_changes(directory: Path, session_id: str, tool_use_id: str, edits: Sequence[Edit]) -> None:
+    """셸 명령이 실행되는 동안 바뀐 것으로 찾은 파일들을 남긴다. 찾은 파일이나 tool_use_id가 없으면 남기지 않는다."""
+    if tool_use_id and edits:
+        _write_record(directory, session_id, tool_use_id, "shell",
+                      {"files": [{"path": edit.path, "mtime": edit.mtime, "at": edit.at} for edit in edits]})
+
+
+def read_call_start(directory: Path, session_id: str, tool_use_id: str) -> float | None:
+    """이 세션의 셸 명령 tool_use_id가 시작한 시각. 시작 기록이 없으면 None."""
+    if not tool_use_id:
+        return None
+    path = directory / f"{_safe(session_id)}.{_safe(tool_use_id)}.start.json"
+    try:
+        return _number(_read_fields(path), "at", path)
+    except FileNotFoundError:
+        return None
+
+
 def _number(fields: dict[str, object], key: str, path: Path) -> float:
     value = fields.get(key)
     if not isinstance(value, (int, float)) or isinstance(value, bool):
@@ -108,14 +137,30 @@ def _read_fields(path: Path) -> dict[str, object]:
     return fields
 
 
-def _read_edit(path: Path) -> Edit:
-    fields = _read_fields(path)
+def _edit(fields: dict[str, object], path: Path) -> Edit:
     file_path, mtime = fields.get("path"), fields.get("mtime")
     if not isinstance(file_path, str):
         raise ValueError(f"{path}: path must be a string")
     if mtime is not None and (not isinstance(mtime, (int, float)) or isinstance(mtime, bool)):
         raise ValueError(f"{path}: mtime must be a number or null")
     return Edit(file_path, None if mtime is None else float(mtime), _number(fields, "at", path))
+
+
+def _read_edit(path: Path) -> Edit:
+    return _edit(_read_fields(path), path)
+
+
+def _read_shell(path: Path) -> list[Edit]:
+    files = json_list(_read_fields(path).get("files"))
+    if files is None:
+        raise ValueError(f"{path}: files must be a list")
+    edits: list[Edit] = []
+    for item in files:
+        fields = json_object(item)
+        if fields is None:
+            raise ValueError(f"{path}: each file must be an object")
+        edits.append(_edit(fields, path))
+    return edits
 
 
 def _record_parts(path: Path) -> tuple[str, str, str]:
@@ -142,7 +187,7 @@ def read_ledger(directory: Path, session_id: str, judged: frozenset[str]) -> Led
     paths = sorted(directory.glob("*.json")) if directory.is_dir() else []
     for path in paths:
         session, call, kind = _record_parts(path)
-        if kind not in ("start", "end", "edit"):
+        if kind not in ("start", "end", "edit", "shell"):
             raise ValueError(f"{path}: unknown record kind {kind!r}")
         if session == me:
             present.add(path.name)
@@ -154,8 +199,8 @@ def read_ledger(directory: Path, session_id: str, judged: frozenset[str]) -> Led
                     edit = _read_edit(path)
                     if edit.mtime is not None:
                         others.add((edit.path, edit.mtime))
-            elif kind == "edit":
-                edits.append(_read_edit(path))
+            elif kind in ("edit", "shell"):
+                edits.extend([_read_edit(path)] if kind == "edit" else _read_shell(path))
                 used.append(path.name)
             else:
                 (starts if kind == "start" else ends)[call] = (path.name, _number(_read_fields(path), "at", path))
@@ -182,14 +227,27 @@ def prune_ledger(directory: Path, before: float) -> None:
             continue  # 다른 세션의 Stop 훅이 먼저 지웠다
 
 
-def made_by_this_session(ledger: Ledger, path: str, mtime: float, ctime: float) -> bool:
-    """수정 시각이 mtime, 상태 변경 시각이 ctime인 파일 path를 이 세션이 셸 명령으로 바꿨다고 볼지 정한다.
+def scan_shell_changes(root: Path, names: Iterable[str], spans: Sequence[Span]) -> list[Change]:
+    """names(root 기준 상대 경로) 가운데 셸 명령 구간 spans 안에 바뀐 파일을 찾는다.
 
-    이 세션의 셸 명령이 실행되는 동안 바뀌었고, 다른 세션이 Edit·Write로 그 버전을 만든 기록이 없어야 한다.
-    바뀐 때는 두 시각 가운데 늦은 쪽으로 본다. 수정 시각을 그대로 옮기는 복사·이동(cp -p, rsync -a, mv)도
-    상태 변경 시각은 그때로 바뀌기 때문이다.
+    바뀐 때는 수정 시각과 상태 변경 시각(ctime) 가운데 늦은 쪽으로 본다. 수정 시각을 그대로 옮기는
+    복사·이동(cp -p, rsync -a, mv)도 상태 변경 시각은 그때로 바뀌기 때문이다.
     """
-    if (path, mtime) in ledger.others:
-        return False
-    changed_at = max(mtime, ctime)
-    return any(span.start <= changed_at <= span.end for span in ledger.spans)
+    found: list[Change] = []
+    if not spans:
+        return found
+    for name in names:
+        try:
+            status = (root / name).stat()
+        except OSError:
+            continue
+        changed_at = max(status.st_mtime, status.st_ctime)
+        if any(span.start <= changed_at <= span.end for span in spans):
+            found.append(Change(name, status.st_mtime))
+    return found
+
+
+def without_other_sessions(root: Path, changes: Iterable[Change],
+                           others: frozenset[tuple[str, float]]) -> list[Change]:
+    """다른 세션이 Edit·Write로 만든 버전, 곧 경로와 지금 수정 시각이 그 세션의 기록과 같은 파일을 뺀다."""
+    return [change for change in changes if (str(root / change.name), change.mtime) not in others]

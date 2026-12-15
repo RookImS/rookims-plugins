@@ -10,32 +10,24 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import time
 from dataclasses import replace
 from pathlib import Path
 
-from calls import RETENTION_SECONDS, Ledger, ledger_dir, made_by_this_session, prune_ledger, read_ledger
+from calls import (RETENTION_SECONDS, Ledger, ledger_dir, prune_ledger, read_ledger, scan_shell_changes,
+                   without_other_sessions)
 from messages import messages_dir
 from notices import read_notice_text, stop_reason
-from relations import (RELATIONS_FILE, Config, ConfigError, Pending, Unmatched, find_root, pending_links,
+from relations import (RELATIONS_FILE, Config, ConfigError, Pending, Unmatched, find_roots, pending_links,
                        read_config, scan_links, scan_related, scan_sides, unmatched_sides)
-from session import (HookInput, emit, python_ok, read_hook_input, read_state, state_path, with_warning,
-                     write_state)
+from session import (HookInput, emit, python_ok, read_hook_input, read_state, root_starts, state_path,
+                     with_warning, write_state)
 
 
 def candidate_roots(ledger: Ledger, hook_input: HookInput) -> list[Path]:
-    """검사할 root들을 찾는다: 고친 파일들의 root, 세션 프로젝트의 root, Claude 설정 디렉터리."""
-    starts = [Path(edit.path) for edit in ledger.edits]
-    starts.append(Path(os.environ.get("CLAUDE_PROJECT_DIR") or hook_input.cwd or os.getcwd()))
-    starts.append(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"))
-    roots: list[Path] = []
-    for start in starts:
-        root = find_root(start.resolve()) if start.exists() else None
-        if root is not None and root not in roots:
-            roots.append(root)
-    return roots
+    """검사할 root들을 찾는다: 고친 파일들의 root와, 세션 프로젝트·작업 디렉터리·Claude 설정 디렉터리의 root."""
+    return find_roots([Path(edit.path) for edit in ledger.edits] + root_starts(hook_input))
 
 
 def scan_changed(config: Config, ledger: Ledger, related: tuple[str, ...]) -> set[str]:
@@ -45,14 +37,8 @@ def scan_changed(config: Config, ledger: Ledger, related: tuple[str, ...]) -> se
         path = Path(edit.path)
         if path.is_relative_to(config.root):
             changed.add(path.relative_to(config.root).as_posix())
-    for name in related:
-        path = config.root / name
-        try:
-            status = path.stat()
-        except OSError:
-            continue
-        if made_by_this_session(ledger, str(path), status.st_mtime, status.st_ctime):
-            changed.add(name)
+    shell = scan_shell_changes(config.root, related, ledger.spans)
+    changed.update(change.name for change in without_other_sessions(config.root, shell, ledger.others))
     return changed
 
 

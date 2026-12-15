@@ -40,6 +40,9 @@ class NoticeText:
     not_exhaustive: str
     skill_hint: str
     config_error: str
+    shell_head: str
+    shell_file: str
+    shell_mentions: str
 
 
 def read_notice_text(directory: Path) -> NoticeText:
@@ -55,6 +58,13 @@ def _link_lines(text: NoticeText, links: Sequence[Link]) -> list[str]:
     return lines
 
 
+def _names(text: NoticeText, mentions: Sequence[str]) -> str:
+    names = ", ".join(f"`{m}`" for m in mentions[:MAX_ITEMS])
+    if len(mentions) > MAX_ITEMS:
+        names += text.more_names.format(count=len(mentions) - MAX_ITEMS)
+    return names
+
+
 def edit_notice(text: NoticeText, rel_path: str, links: list[Link], mentions: list[str]) -> str | None:
     """파일을 고친 직후의 안내. 묶인 상대도 이름을 적은 파일도 없으면 None."""
     if not links and not mentions:
@@ -64,10 +74,27 @@ def edit_notice(text: NoticeText, rel_path: str, links: list[Link], mentions: li
         lines.append(text.edit_links_head)
         lines += _link_lines(text, links)
     if mentions:
-        names = ", ".join(f"`{m}`" for m in mentions[:MAX_ITEMS])
-        if len(mentions) > MAX_ITEMS:
-            names += text.more_names.format(count=len(mentions) - MAX_ITEMS)
-        lines.append(text.edit_mentions.format(names=names))
+        lines.append(text.edit_mentions.format(names=_names(text, mentions)))
+    lines.append(" ".join((text.edit_tail, text.not_exhaustive, text.skill_hint)))
+    return "\n".join(lines)
+
+
+def shell_notice(text: NoticeText, files: Sequence[tuple[str, list[Link], list[str]]]) -> str | None:
+    """셸 명령이 끝난 직후의 안내. files는 (바뀐 파일, 묶인 상대, 그 경로를 적은 파일)이다.
+
+    묶인 상대도 경로를 적은 파일도 없는 파일은 싣지 않고, 실을 것이 없으면 None.
+    """
+    shown = [(rel_path, links, mentions) for rel_path, links, mentions in files if links or mentions]
+    if not shown:
+        return None
+    lines = [text.shell_head]
+    for rel_path, links, mentions in shown[:MAX_ITEMS]:
+        lines.append(text.shell_file.format(rel_path=rel_path))
+        lines += _link_lines(text, links)
+        if mentions:
+            lines.append(text.shell_mentions.format(names=_names(text, mentions)))
+    if len(shown) > MAX_ITEMS:
+        lines.append(text.more_changed.format(count=len(shown) - MAX_ITEMS))
     lines.append(" ".join((text.edit_tail, text.not_exhaustive, text.skill_hint)))
     return "\n".join(lines)
 
