@@ -31,7 +31,7 @@ It lives at `docs/relations.json`, and the directory that holds `docs/` is the b
 | `version` | `1` |
 | `relations` | The list of relations. See the table below |
 | `pair_tags` | Language tags used for name pairs. Example: `["ko"]` |
-| `scan` | Where to look for changed files and for files that write out a path (path patterns). Example: `["*.md", "docs/**"]` |
+| `scan` | Where to look for changed files and for files that write out their paths (path patterns). Example: `["*.md", "docs/**"]` |
 | `ignore` | Path patterns removed from every file list the plugin looks at (files a relation points at, name pairs, `scan`). Example: `["**/__pycache__/**"]` |
 | `$comment` | A description. Not checked |
 
@@ -45,7 +45,7 @@ One relation:
 | `why` | What goes wrong on the other side when one side changes. Passed to Claude verbatim, so written in English |
 | `from_part`, `to_part` | Optional. Which part of the file (for example, a section name) |
 
-- The direction is for the record; the check looks at both sides. Whichever side changes, the other side gets checked.
+- The direction is only a marker for readers; the check looks at both sides. Whichever side changes, the other side gets checked.
 - Record only relations a search cannot find. Imports and references that write the path out in text are not recorded (search and the "files that name this path" notice cover them).
 - Unknown keys, missing keys and wrong values are all collected and reported as one error.
 
@@ -72,8 +72,8 @@ The index and the relations file have no per-language versions. To read the rela
 | When | Script | What it does | What it gives you |
 |---|---|---|---|
 | When a Bash or PowerShell command starts | `hooks/call_start.py` | Records the start time | Knowing when the command ran, files changed in that time are recognized as this session's |
-| When a Bash or PowerShell command ends (even in failure) | `hooks/call_end.py` | Records the end time and the files changed meanwhile. For a file changed for the first time in this session, tells Claude the tied files and the files that write its path out | Even when documents are written with shell commands, the places to update together are known right away, while the work is going on. If someone else rewrites such a file before the response ends, this session's change is still not missed |
-| Right after Edit, Write, MultiEdit or NotebookEdit | `hooks/post_edit.py` | Records the edited file. For a file edited for the first time in this session, tells Claude the tied files and the files that write its path out | The places to update together are known right away, while the work is going on. Other sessions learn from this record that the version is not their change |
+| When a Bash or PowerShell command ends (even in failure) | `hooks/call_end.py` | Records the end time and the files changed meanwhile. For a file changed for the first time in this session, tells Claude the tied files and the files that write its path out | Even when documents are written with shell commands, the places to update together are known right away, while the work is going on. If another session or a person rewrites such a file before the response ends, this session's change is still not missed |
+| Right after Edit, Write, MultiEdit or NotebookEdit | `hooks/post_edit.py` | Records the edited file's path and modification time. For a file edited for the first time in this session, tells Claude the tied files and the files that write its path out | The places to update together are known right away, while the work is going on. From this, other sessions can tell that the file's current state is not their own change |
 | When a response is about to end | `hooks/stop.py` | Blocks and reports when a file changed in that response has tied files none of which changed, or when a relation has come to point at no file | Stops a response from ending without the tied files being checked. Brings out relations that check nothing any more because the files they named are gone, so they get fixed or removed |
 
 - **Changed files:** The hooks look only at files this session changed: files edited with Edit or Write, and files that changed while one of this session's shell commands ran. Files changed by copying or moving (`cp -p`, `mv` and the like) and files a subagent changes count too. Files changed by shell commands are looked for only among the files relations point at and in the `scan` range. Files changed by people or other sessions do not count. When Claude learns of such a change, it checks it with `relations-check pending` (the `relations-check:relations` skill).
@@ -90,7 +90,7 @@ Use it to run by hand the checks the hooks make, or to check the relations file 
 |---|---|
 | `relations-check links FILE...` | Shows, for each file, the tied files and the files that write its path out |
 | `relations-check pending FILE...` | Treats the FILEs as changed and shows the tied files that did not change with them. Exit status 1 if there are any |
-| `relations-check audit [ROOT]` | Checks that every relation points at real files. 1 if there is a problem |
+| `relations-check audit [ROOT]` | Checks that every relation points at real files. Exit status 1 if there is a problem |
 | `relations-check render [ROOT] [--write]` | Regenerates the tables of the reading index. Without `--write`, it only prints the result |
 
 If the relations file does not fit the format, every problem is printed and the command ends with exit status 2.
@@ -98,12 +98,12 @@ If the relations file does not fit the format, every problem is printed and the 
 ## Catching misses
 - Every notice says that the list holds only recorded relations and name pairs, that the changed names and values should be searched for, and that when a file had to change but such a search does not reach it, its link is recorded in the same change.
 - The notice right after an edit also shows the files in the `scan` range that write that path out.
-- Misses that do not show in the text, such as a sentence that paraphrases a behaviour, are beyond this plugin. Those are caught by reviews in which several agents read the documents separately.
+- Misses that do not show up as a file name or value, such as a sentence that paraphrases a behaviour, are beyond this plugin. Those are caught by having several agents read the documents separately and review them.
 
 ## Limits
 - For a file directly under root, the path is just the file name, so the "files that name this path" notice also picks up text that means another file of the same name. This notice does not block, so filter it when checking.
 - State is kept per session. A new session may give again a warning that an earlier session already gave.
 - Files a background shell command changes after it started are not caught as changed, since the hooks take such a command as ended as soon as it is launched (confirmed in Claude Code 2.1.311). They are caught if another shell command was running when the file changed.
 - Files that another session changes with a shell command, or that a person changes, while one of this session's shell commands runs count as changed by this session, since who changed them cannot be told.
-- If another process, such as a formatter, rewrites a file right after another session's Edit or Write, that version is also taken as the other session's change.
+- If another process, such as a formatter, rewrites a file right after another session's Edit or Write, the rewritten content is also taken as the other session's change.
 - Files changed by an MCP tool that writes files are not caught as changed. On Windows, moving a file leaves its times unchanged, so files moved with `mv` are not caught either.
