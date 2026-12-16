@@ -63,6 +63,7 @@ claude plugin install relations-check@rookims-plugins
 
 - A marketplace name holds one source. Registering the same name with another source makes the name point at the new source, and installed plugins update from it too. To check the released version on the development machine, register `RookImS/rookims-plugins#release` again; to go back to development, register the repository path again.
 - To try a plugin for one session without installing it, start with `claude --plugin-dir plugins/<plugin>`. If a plugin of the same name is installed and enabled, only one of the two registers its hooks, so turn off the installed one with `claude plugin disable <plugin>@rookims-plugins`.
+- If you switch to a branch where hook scripts have moved, the session's hooks keep calling the old paths until you run `/reload-plugins`, and shell commands are blocked.
 
 ## Adding a plugin
 One plugin has one purpose. Whether a new feature goes into an existing plugin or into a new one is decided by the criteria below.
