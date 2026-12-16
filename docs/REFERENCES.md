@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | `plugins/relations-check/README.ko.md` '명령' | `plugins/relations-check/bin/relations-check` | The README lists the subcommands, their output and exit codes; a changed command leaves the table wrong. |
 | `README.ko.md` '들어 있는 플러그인' | `.claude-plugin/marketplace.json` | The table lists every plugin the marketplace offers and what it does. Adding, removing or renaming an entry, or changing what a plugin does, leaves the table wrong. |
-| `plugins/relations-check/skills/relations/SKILL.ko.md` '경고를 받았을 때', '관계를 적을 때' | `plugins/relations-check/messages/notices.json` `not_exhaustive`, `unmatched_tail` | The hook notices tell Claude when to record a link the relations file lacks (not_exhaustive) and what to do with a relation that points at no file (unmatched_tail); both must say what the skill says about recording, fixing and removing relations. Changing the rule on one side leaves the hook and the skill telling Claude different things. |
+| `plugins/relations-check/skills/relations/SKILL.ko.md` '경고를 받았을 때', '관계를 적을 때' | `plugins/relations-check/messages/notices.json` `pending_tail`, `not_exhaustive`, `unmatched_tail` | The hook notices tell Claude what to do on a warning and when to mention it in the reply (pending_tail), when to record a link the relations file lacks (not_exhaustive), and what to do with a relation that points at no file (unmatched_tail); each must say what the skill says. Changing the rule on one side leaves the hook and the skill telling Claude different things. |
 <!-- /relations:doc-code -->
 
 ## 코드 ↔ 코드
