@@ -16,7 +16,6 @@
 <!-- relations:doc-code -->
 | From | To | Why the link exists |
 | --- | --- | --- |
-| `plugins/relations-check/README.ko.md` '관계 파일', '읽기용 색인', '훅' | `plugins/relations-check/scripts/` | The README is the specification these scripts implement and their comments cite it by section. A format or behaviour change on one side leaves the other describing something that no longer holds. |
 | `plugins/relations-check/README.ko.md` '명령' | `plugins/relations-check/bin/relations-check` | The README lists the subcommands, their output and exit codes; a changed command leaves the table wrong. |
 | `README.ko.md` '들어 있는 플러그인' | `.claude-plugin/marketplace.json` | The table lists every plugin the marketplace offers and what it does. Adding, removing or renaming an entry, or changing what a plugin does, leaves the table wrong. |
 | `plugins/relations-check/skills/relations/SKILL.ko.md` '경고를 받았을 때', '관계를 적을 때' | `plugins/relations-check/messages/notices.json` `not_exhaustive`, `unmatched_tail` | The hook notices tell Claude when to record a link the relations file lacks (not_exhaustive) and what to do with a relation that points at no file (unmatched_tail); both must say what the skill says about recording, fixing and removing relations. Changing the rule on one side leaves the hook and the skill telling Claude different things. |

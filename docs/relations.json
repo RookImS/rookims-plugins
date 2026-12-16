@@ -10,11 +10,6 @@
       "why": "Its tables are generated from this file by `relations-check render --write`. Editing the tables by hand is undone at the next render."
     },
     {
-      "from": "plugins/relations-check/README.ko.md", "to": "plugins/relations-check/scripts/",
-      "from_part": "'관계 파일', '읽기용 색인', '훅'", "kind": "doc-code",
-      "why": "The README is the specification these scripts implement and their comments cite it by section. A format or behaviour change on one side leaves the other describing something that no longer holds."
-    },
-    {
       "from": "plugins/relations-check/README.ko.md", "to": "plugins/relations-check/bin/relations-check",
       "from_part": "'명령'", "kind": "doc-code",
       "why": "The README lists the subcommands, their output and exit codes; a changed command leaves the table wrong."
