@@ -20,16 +20,18 @@ from typing import Callable
 
 PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPTS = PLUGIN / "scripts"
+HOOKS = PLUGIN / "hooks"
 sys.path.insert(0, str(SCRIPTS))
 
 from calls import (Change, Edit, Span, prune_ledger, read_ledger, record_call_end,  # noqa: E402
                    record_call_start, record_edit, record_shell_changes, scan_shell_changes,
                    without_other_sessions)
+from links import (Link, Pending, Unmatched, pair_names, pending_links, scan_links, scan_mentions,  # noqa: E402
+                   scan_mentions_of, scan_sides, unmatched_sides)
 from messages import messages_dir, read_messages  # noqa: E402
 from notices import MAX_ITEMS, config_error_notice, edit_notice, read_notice_text, stop_reason  # noqa: E402
-from relations import (ConfigError, Link, Pending, Unmatched, expand, match, pair_names,  # noqa: E402
-                       parse_config, pattern_problems, pending_links, scan_links, scan_mentions, scan_mentions_of,
-                       scan_sides, unmatched_sides)
+from patterns import expand, match, pattern_problems  # noqa: E402
+from relations import ConfigError, parse_config  # noqa: E402
 from render import replace_tables  # noqa: E402
 from session import HookInput, State, parse_hook_input, parse_state  # noqa: E402
 
@@ -392,7 +394,7 @@ class HookTest(unittest.TestCase):
 
     def hook(self, script: str, payload: dict[str, object]) -> str:
         payload = {"session_id": "s1", "scratchpad_dir": str(self.scratch), "cwd": str(self.root), **payload}
-        done = subprocess.run([sys.executable, str(SCRIPTS / script)], input=json.dumps(payload),
+        done = subprocess.run([sys.executable, str(HOOKS / script)], input=json.dumps(payload),
                               capture_output=True, text=True, env=self.env, check=True)
         self.assertEqual(done.stderr, "")
         return done.stdout

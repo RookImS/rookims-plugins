@@ -11,8 +11,8 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Sequence
 
+from links import Link, Pending, Unmatched
 from messages import read_messages
-from relations import Link, Pending, Unmatched
 
 NOTICE_FILE = "notices.json"
 MAX_ITEMS = 15  # 한 안내에 싣는 항목 수의 상한. 넘으면 개수만 적는다.

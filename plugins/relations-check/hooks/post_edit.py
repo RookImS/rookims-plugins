@@ -10,11 +10,14 @@ import sys
 import time
 from pathlib import Path
 
-from calls import Edit, ledger_dir, record_edit
-from messages import messages_dir
-from notices import config_error_notice, edit_notice, read_notice_text
-from relations import RELATIONS_FILE, ConfigError, find_root, read_config, scan_links, scan_mentions
-from session import claim_notice, edited_path, emit, python_ok, read_hook_input
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+
+from calls import Edit, ledger_dir, record_edit  # noqa: E402
+from links import scan_links, scan_mentions  # noqa: E402
+from messages import messages_dir  # noqa: E402
+from notices import config_error_notice, edit_notice, read_notice_text  # noqa: E402
+from relations import RELATIONS_FILE, ConfigError, find_root, read_config  # noqa: E402
+from session import claim_notice, edited_path, emit, python_ok, read_hook_input  # noqa: E402
 
 
 def modified_time(path: Path) -> float | None:

@@ -15,13 +15,15 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from calls import (RETENTION_SECONDS, Ledger, ledger_dir, prune_ledger, read_ledger, scan_shell_changes,
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+
+from calls import (RETENTION_SECONDS, Ledger, ledger_dir, prune_ledger, read_ledger, scan_shell_changes,  # noqa: E402
                    without_other_sessions)
-from messages import messages_dir
-from notices import read_notice_text, stop_reason
-from relations import (RELATIONS_FILE, Config, ConfigError, Pending, Unmatched, find_roots, pending_links,
-                       read_config, scan_links, scan_related, scan_sides, unmatched_sides)
-from session import (HookInput, emit, python_ok, read_hook_input, read_state, root_starts, state_path,
+from links import Pending, Unmatched, pending_links, scan_links, scan_related, scan_sides, unmatched_sides  # noqa: E402
+from messages import messages_dir  # noqa: E402
+from notices import read_notice_text, stop_reason  # noqa: E402
+from relations import RELATIONS_FILE, Config, ConfigError, find_roots, read_config  # noqa: E402
+from session import (HookInput, emit, python_ok, read_hook_input, read_state, root_starts, state_path,  # noqa: E402
                      with_warning, write_state)
 
 

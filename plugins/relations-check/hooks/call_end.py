@@ -12,13 +12,15 @@ import sys
 import time
 from pathlib import Path
 
-from calls import (Edit, Span, ledger_dir, read_call_start, read_ledger, record_call_end, record_shell_changes,
-                   scan_shell_changes, without_other_sessions)
-from messages import messages_dir
-from notices import read_notice_text, shell_notice
-from relations import (ConfigError, Link, find_roots, read_config, scan_links, scan_mentions_of, scan_related,
-                       scan_sides)
-from session import HookInput, claim_notice, emit, python_ok, read_hook_input, root_starts
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+
+from calls import (Edit, Span, ledger_dir, read_call_start, read_ledger, record_call_end,  # noqa: E402
+                   record_shell_changes, scan_shell_changes, without_other_sessions)
+from links import Link, scan_links, scan_mentions_of, scan_related, scan_sides  # noqa: E402
+from messages import messages_dir  # noqa: E402
+from notices import read_notice_text, shell_notice  # noqa: E402
+from relations import ConfigError, find_roots, read_config  # noqa: E402
+from session import HookInput, claim_notice, emit, python_ok, read_hook_input, root_starts  # noqa: E402
 
 
 def shell_changes(hook_input: HookInput, directory: Path, span: Span) -> list[tuple[Path, str, float]]:

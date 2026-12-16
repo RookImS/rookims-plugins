@@ -63,6 +63,7 @@ claude plugin install relations-check@rookims-plugins
 
 - A marketplace name holds one source. Registering the same name with another source makes the name point at the new source, and installed plugins update from it too. To check the released version on the development machine, register `RookImS/rookims-plugins#release` again; to go back to development, register the repository path again.
 - To try a plugin for one session without installing it, start with `claude --plugin-dir plugins/<plugin>`. If a plugin of the same name is installed and enabled, only one of the two registers its hooks, so turn off the installed one with `claude plugin disable <plugin>@rookims-plugins`.
+- If you switch to a branch where hook scripts have moved, the session's hooks keep calling the old paths until you run `/reload-plugins`, and shell commands are blocked.
 
 ## Adding a plugin
 One plugin has one purpose. Whether a new feature goes into an existing plugin or into a new one is decided by the criteria below.
@@ -86,6 +87,8 @@ The sources are the Korean documents (`*.ko.md`), in the language of those who w
 | `plugins/<plugin>/` | One plugin. How to use it is in its README |
 | `docs/relations.json` | The relations between files in this repository. Read by `relations-check` |
 | `docs/REFERENCES.md` | An index showing those relations as tables. Generated from `relations.json` |
+
+Each plugin decides its own internal layout, except that hook entry points (the scripts `hooks.json` runs) go in the plugin's `hooks/`, beside `hooks.json`. The hook configuration and the files that run as hooks then sit in one place, so the directory alone shows which files run as hooks.
 
 ## Checks
 Before merging into `release`, validate the marketplace and the changed plugins, type-check the Python code, and run the changed plugins' tests.
