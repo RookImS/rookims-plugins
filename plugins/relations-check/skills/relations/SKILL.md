@@ -21,7 +21,7 @@ Records and maintains the links between files that a search cannot find, in the 
 ## On a warning
 
 1. Read each tied file it names. Where this change made something there wrong, fix it in the same piece of work.
-2. Where nothing needs fixing, say why in your reply.
+2. Where nothing needs fixing, leave it out of your reply. Mention the check only when it led you to change a file or the relations file, or left something for the user to decide.
 3. Warnings come only from the relations file and name pairs. Also search for the names and values you changed to find other places.
 4. Where a relation no longer meets the two questions in 'Recording a relation', fix or remove it.
 

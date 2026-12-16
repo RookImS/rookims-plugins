@@ -7,7 +7,7 @@
   "pending_head": "relations-check: these files changed in this session while files tied to them did not.",
   "changed_line": "- `{changed}` (under `{root}`)",
   "more_changed": "- … and {count} more changed files",
-  "pending_tail": "Read each tied file. Update it when this session's change makes it wrong; otherwise say in your reply why it stays as it is.",
+  "pending_tail": "Read each tied file and update it when this session's change makes it wrong. Mention the check in your reply only when it led you to change a file or the relations file, or left something for the user to decide.",
   "unmatched_head": "relations-check: these relations point at no file, so they no longer check anything.",
   "unmatched_line": "- relations[{index}].{key} `{pattern}` in `{path}`",
   "more_unmatched": "- … and {count} more",
