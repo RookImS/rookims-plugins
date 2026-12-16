@@ -104,7 +104,7 @@ def scan_files(root: Path, pattern: str) -> tuple[str, ...]:
 
 
 def is_ignored(config: Config, rel_path: str) -> bool:
-    """rel_path가 ignore 패턴 가운데 하나에 맞는지 본다. 맞는 파일은 플러그인이 보는 어떤 목록에도 들지 않는다."""
+    """rel_path가 ignore 패턴 가운데 하나에 맞는지 본다. 맞는 파일은 플러그인이 보는 어떤 목록에도 넣지 않는다."""
     return any(match(pattern, rel_path) is not None for pattern in config.ignore)
 
 

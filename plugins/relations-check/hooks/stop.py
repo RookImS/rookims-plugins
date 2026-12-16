@@ -2,10 +2,10 @@
 
 바뀐 파일로는 이 세션이 고친 파일만 본다: Edit·Write로 고친 파일과, 이 세션의 셸 명령이 실행되는 동안
 수정 시각이 바뀐 관련 파일이다. 다른 세션이 Edit·Write로 만든 버전과 이 세션의 도구 호출 밖에서 바뀐 파일은
-빼고, 기록부(calls.py)로 가린다. 판단은 이 세션의 기록 가운데 아직 판단하지 않은 것으로 한다. 통과시키면
-읽은 기록을 판단한 것으로 적고, 막으면 적지 않아 이어서 일한 부분과 함께 다음에 본다. 이미 한 번 막고 이어서
+빼고, 호출 내역(calls.py)으로 가려낸다. 판단은 이 세션의 내역 가운데 아직 판단하지 않은 것으로 한다. 통과시키면
+읽은 내역을 판단한 것으로 적고, 막으면 적지 않아 이어서 일한 부분과 함께 다음에 본다. 이미 한 번 막고 이어서
 일하는 중이면(stop_hook_active) 통과시키고, 이미 알린 묶음은 바뀐 파일이 다시 고쳐지기 전까지 다시 막지 않는다.
-판단을 마치면 기록부에서 보존 기간이 지난 기록을 지운다.
+판단을 마치면 호출 내역에서 보존 기간이 지난 파일을 지운다.
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ def main() -> int:
                 state = with_warning(state, mark)
     # 문구를 읽은 뒤에 상태를 쓴다. 문구 파일을 읽지 못하면 알린 것으로 남기지 않아 다음에 다시 알린다.
     reason = stop_reason(read_notice_text(messages_dir()), found, unmatched) if found or unmatched else ""
-    # 기록부에서 사라진 이름은 판단한 목록에서도 뺀다. 통과시킬 때만 이번에 읽은 기록을 판단한 것으로 적는다.
+    # 호출 내역에서 사라진 이름은 판단한 목록에서도 뺀다. 통과시킬 때만 이번에 읽은 내역을 판단한 것으로 적는다.
     judged = tuple(name for name in state.judged if name in ledger.present)
     state = replace(state, judged=judged + (() if reason else ledger.used))
     write_state(state_file, state)

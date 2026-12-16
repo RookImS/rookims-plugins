@@ -2,7 +2,7 @@
 
 종료 상태가 0이 아닌 명령은 PostToolUse 없이 PostToolUseFailure만 오므로 두 이벤트 모두에 건다(calls.py).
 명령이 실행되는 동안 바뀐 파일은 관계가 가리키는 파일과 scan 범위에서 찾고, 다른 세션이 Edit·Write로 만든 버전은
-뺀다. 찾은 파일은 기록부에 경로로 남겨, 응답을 마칠 때 다른 쪽이 그 파일을 다시 고쳤어도 이 세션의 변경으로
+뺀다. 찾은 파일은 호출 내역에 경로로 남겨, 응답을 마칠 때 다른 세션이나 사람이 그 파일을 다시 고쳤어도 이 세션의 변경으로
 판단하게 한다. 이 세션에서 처음 바뀐 파일이면 고친 직후 안내(post_edit.py)와 같은 안내를 낸다. 막지는 않는다.
 """
 
@@ -26,7 +26,7 @@ from session import HookInput, claim_notice, emit, python_ok, read_hook_input, r
 def shell_changes(hook_input: HookInput, directory: Path, span: Span) -> list[tuple[Path, str, float]]:
     """명령 구간 span 동안 바뀐 파일들을 (root, root 기준 상대 경로, 수정 시각)으로 찾는다.
 
-    다른 세션의 Edit·Write 기록은 바뀐 파일이 있을 때만 읽는다. 명령 대부분은 파일을 바꾸지 않기 때문이다.
+    다른 세션의 Edit·Write 내역은 바뀐 파일이 있을 때만 읽는다. 명령 대부분은 파일을 바꾸지 않기 때문이다.
     """
     found: list[tuple[Path, str, float]] = []
     others: frozenset[tuple[str, float]] | None = None

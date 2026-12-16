@@ -65,7 +65,7 @@ def _relation(value: object) -> tuple[Relation | None, list[str]]:
             problems.append(f"{key} must be a string")
     if problems:
         return None, problems
-    # 모르는 키는 막았고, 남은 키의 값은 모두 위에서 문자열임을 확인했다. 형식 검사기는 그 확인을 따라가지 못해 cast로 적는다.
+    # 모르는 키는 막았고, 남은 키의 값은 모두 위에서 문자열임을 확인했다. 타입 검사기는 그 확인을 따라가지 못하므로, 확인한 타입을 cast로 알려 준다.
     text = cast("dict[str, str]", item)
     return Relation(text["from"], text["to"], text["kind"], text["why"].strip(),
                     text.get("from_part", ""), text.get("to_part", "")), []

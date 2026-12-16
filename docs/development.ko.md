@@ -36,7 +36,7 @@
 | `fix` | 잘못된 동작을 바로잡음 |
 | `docs` | 문서나 주석만 바뀜 |
 | `refactor` | 동작은 그대로 두고 구조만 바꿈 |
-| `test` | 시험만 바뀜 |
+| `test` | 테스트만 바뀜 |
 | `chore` | 그 밖의 정리. 설정, 라이선스, 메타데이터 등 |
 
 범위는 변경이 걸린 곳을 좁혀 적는다.
@@ -67,7 +67,7 @@ claude plugin install relations-check@rookims-plugins
 ## 플러그인을 더할 때
 플러그인 하나는 목적 하나를 갖는다. 새 기능을 기존 플러그인에 넣을지 새 플러그인으로 둘지는 아래 기준으로 정한다.
 - 늘 함께 켜고 끄는 기능, 같은 코드나 자료를 쓰는 기능, 버전을 함께 올리는 기능은 한 플러그인에 둔다.
-- 훅은 플러그인을 켠 모든 세션에서 돌므로, 훅이 있는 기능은 작은 플러그인으로 따로 둔다.
+- 훅은 플러그인을 켠 모든 세션에서 실행되므로, 훅이 있는 기능은 작은 플러그인으로 따로 둔다.
 - 켠 플러그인의 스킬 설명은 매 세션 컨텍스트에 들어가므로, 함께 쓰지 않는 스킬을 한 플러그인에 모으지 않는다.
 
 새 플러그인은 `plugins/<이름>/`에 두고, `.claude-plugin/marketplace.json`의 `plugins`에 항목을 더하고, 저장소 루트 README(`README.ko.md`와 그 번역 `README.md`)의 '들어 있는 플러그인' 표에도 한 줄 더한다. 항목의 `name`이 설치 이름(`<name>@rookims-plugins`)이 되므로, 플러그인 `plugin.json`의 `name`과 같게 두고 한 번 배포한 뒤에는 바꾸지 않는다. 바꾸면 이미 설치한 곳에서 플러그인을 불러오지 못한다. 플러그인의 README에는 그 플러그인을 설치하는 한 줄(`/plugin install <플러그인> --marketplace RookImS/rookims-plugins#release`)을 둔다. 저장소 README와 겹치지만 `claude plugin validate`가 그 줄을 찾고, 없으면 경고한다.
@@ -90,7 +90,7 @@ claude plugin install relations-check@rookims-plugins
 플러그인 안의 구조는 플러그인마다 정한다. 다만 훅 진입점(`hooks.json`이 실행하는 스크립트)은 `hooks.json`과 함께 그 플러그인의 `hooks/`에 둔다. 훅 설정과 훅으로 실행되는 파일이 한곳에 모여, 어느 파일이 훅으로 실행되는지 디렉터리만 보고 알 수 있다.
 
 ## 검사
-`release`에 병합하기 전에 마켓플레이스와 바뀐 플러그인의 형식을 검사하고, Python 코드의 타입을 검사하고, 바뀐 플러그인의 시험을 돌린다.
+`release`에 병합하기 전에 마켓플레이스와 바뀐 플러그인의 형식, Python 코드의 타입을 검사하고, 바뀐 플러그인의 테스트를 실행한다.
 
 ```
 claude plugin validate .
@@ -98,9 +98,9 @@ claude plugin validate plugins/<플러그인>
 pyright
 ```
 
-- 타입 검사는 저장소 루트에서 `pyright`로 하고, 설정 `pyrightconfig.json`은 가장 엄격한 `strict` 단계다. 훅은 실패하면 아무것도 하지 않고 끝나 작업을 막지 않으므로, 타입 오류가 있어도 쓰는 중에는 잘 드러나지 않는다. 그래서 실행하기 전에 잡는다. `pyright`는 npm 패키지라 `npm install -g pyright`로 설치한다.
+- 타입 검사는 저장소 루트에서 `pyright`로 하고, 설정 파일 `pyrightconfig.json`은 가장 엄격한 `strict` 단계로 검사하게 한다. 훅은 실패해도 아무것도 하지 않고 끝날 뿐 작업을 막지 않아서, 플러그인을 쓰는 동안에는 타입 오류가 있어도 잘 드러나지 않는다. 그래서 실행하기 전에 타입 검사로 잡는다. `pyright`는 npm 패키지라 `npm install -g pyright`로 설치한다.
 - 확장자가 없는 Python 파일(`bin/` 아래 명령줄 도구 등)은 pyright가 스스로 찾지 못한다. 그런 파일을 더하면 `pyrightconfig.json`의 `include`에 경로를 적는다.
 
-| 플러그인 | 시험 |
+| 플러그인 | 테스트 |
 |---|---|
 | `relations-check` | `plugins/relations-check`에서 `python3 -m unittest discover -s tests`를 실행한다. 지원하는 가장 낮은 버전인 Python 3.9로도 실행해 하한을 확인한다 |

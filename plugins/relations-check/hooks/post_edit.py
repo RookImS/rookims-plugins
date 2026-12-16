@@ -1,7 +1,7 @@
-"""PostToolUse 훅(Edit, Write, MultiEdit, NotebookEdit): 고친 파일을 기록부에 남기고, 묶인 파일을 안내한다.
+"""PostToolUse 훅(Edit, Write, MultiEdit, NotebookEdit): 고친 파일을 호출 내역에 남기고, 묶인 파일을 안내한다.
 
 막지 않고 안내만 한다. 같은 파일에 대한 안내는 세션에서 한 번만 낸다(session.claim_notice). 관계 파일을
-찾지 못하면 기록부에만 남기고 끝낸다. 상태 파일은 쓰지 않는다.
+찾지 못하면 호출 내역에만 남기고 끝낸다. 상태 파일은 쓰지 않는다.
 """
 
 from __future__ import annotations

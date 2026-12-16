@@ -1,4 +1,4 @@
-"""relations-check 스크립트의 테스트. 표준 라이브러리 unittest로 돌린다(저장소 루트 docs/development.ko.md '검사').
+"""relations-check 스크립트의 테스트. 표준 라이브러리 unittest로 실행한다(저장소 루트 docs/development.ko.md '검사').
 
 실행: plugins/relations-check에서 `python3 -m unittest discover -s tests`
 """
@@ -236,7 +236,7 @@ class CallsTest(unittest.TestCase):
             self.assertEqual(sorted(edit.path for edit in found.edits), ["/p/a.md", "/p/b.md", "/p/e.md", "/p/late.md"])
             self.assertEqual(found.others, frozenset({("/p/c.md", 15.0)}))
             self.assertIn("s1.t1.start.json", found.used)
-            self.assertNotIn("s1.t2.start.json", found.used)  # 짝이 없는 기록은 다음 판단을 위해 남긴다
+            self.assertNotIn("s1.t2.start.json", found.used)  # 짝이 없는 내역은 다음 판단을 위해 남긴다
             self.assertTrue(judged <= found.present)
             self.assertEqual(read_ledger(Path(tmp) / "missing", "s1", frozenset()).present, frozenset())
 
@@ -296,7 +296,7 @@ class MessagesTest(unittest.TestCase):
             self.assertEqual(read_messages(ok, ("a",)), {"a": "x"})
 
     def test_every_notice_fills_its_placeholders(self) -> None:
-        # 문구의 {이름}이 코드가 넘기는 값과 어긋나면 str.format이 KeyError를 낸다. 상한을 넘는 목록까지 모두 지나게 한다.
+        # 문구의 {이름}이 코드가 넘기는 값과 어긋나면 str.format이 KeyError를 낸다. 상한을 넘는 목록까지 넣어 모든 문구를 한 번씩 써 본다.
         text = read_notice_text(messages_dir())
         many = MAX_ITEMS + 1
         links = [Link(f"`f{i}.md`", (f"f{i}.md",), "why", "relation") for i in range(many)]
@@ -309,7 +309,7 @@ class MessagesTest(unittest.TestCase):
 
 
 class CliTest(unittest.TestCase):
-    """명령줄 도구를 실제 프로세스로 돌린다. 문구 파일(messages/cli.json)의 문구가 쓰이는 길을 지나게 한다."""
+    """명령줄 도구를 실제 프로세스로 실행해, 문구 파일(messages/cli.json)의 문구를 쓰는 코드를 거치게 한다."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -371,7 +371,7 @@ class RenderTest(unittest.TestCase):
 
 
 class HookTest(unittest.TestCase):
-    """훅 진입점을 실제 프로세스로 돌린다. 표준 입력은 Claude Code가 넘기는 훅 JSON을 흉내 낸다."""
+    """훅 진입점을 실제 프로세스로 실행한다. 표준 입력으로는 Claude Code가 넘기는 것과 같은 모양의 훅 JSON을 준다."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -382,7 +382,7 @@ class HookTest(unittest.TestCase):
             write(self.root, name)
         write(self.root, "docs/relations.json",
               json.dumps(config_data(relation("CLAUDE.md", "AGENTS.md", why="import"))))
-        # 기록부는 임시 디렉터리 아래에 생기므로, 시험용 임시 디렉터리를 주어 실제 기록부를 건드리지 않는다.
+        # 호출 내역은 임시 디렉터리 아래에 생기므로, 테스트용 임시 디렉터리를 주어 실제 호출 내역을 건드리지 않는다.
         temp = base / "tmp"
         temp.mkdir()
         self.env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root),
@@ -445,7 +445,7 @@ class HookTest(unittest.TestCase):
         self.assertEqual(self.command("b3", lambda: None), "")  # 아무것도 바꾸지 않은 명령
 
     def test_a_shell_change_overwritten_later_still_counts(self) -> None:
-        # 명령이 끝난 직후 기록부에 경로로 남으므로, 응답을 마치기 전 다른 쪽이 다시 고쳐도 놓치지 않는다
+        # 명령이 끝난 직후 호출 내역에 경로로 남으므로, 응답을 마치기 전에 다른 세션이나 사람이 다시 고쳐도 놓치지 않는다
         self.command("b1", lambda: write(self.root, "CLAUDE.md", "by a script\n"))
         time.sleep(0.02)
         write(self.root, "CLAUDE.md", "then edited by a person\n")
@@ -522,7 +522,7 @@ class HookTest(unittest.TestCase):
         self.assertEqual(sum(1 for out in outputs if out), 1)
 
     def test_a_record_that_appears_after_a_pass_is_still_judged(self) -> None:
-        # 하위 에이전트의 훅이 기록 시각을 정한 뒤, Stop 훅이 통과시킨 다음에야 기록을 내놓은 경우.
+        # 하위 에이전트의 훅이 내역의 시각을 정한 뒤, Stop 훅이 통과시킨 다음에야 내역 파일을 내놓은 경우.
         # 시작 시각은 통과보다 이르다.
         started = time.time()
         time.sleep(0.02)
