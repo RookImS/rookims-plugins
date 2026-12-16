@@ -12,7 +12,7 @@ Claude Code 플러그인을 모아 둔 마켓플레이스다. 이 저장소를 C
 플러그인마다 쓰는 법과 필요한 것은 각 플러그인의 README에 있다.
 
 ## 설치
-아래 한 줄이 마켓플레이스를 등록하고 플러그인을 설치한다. `#release`는 배포용 브랜치를 받게 한다.
+아래 명령 한 줄로 마켓플레이스를 등록하고 플러그인을 설치한다. `#release`는 배포용 브랜치를 받게 한다.
 
 ```
 claude plugin install relations-check --marketplace RookImS/rookims-plugins#release
@@ -33,7 +33,7 @@ claude plugin update relations-check@rookims-plugins
 `/plugin`의 마켓플레이스 화면에서 자동 갱신을 켤 수도 있다.
 
 ## 지우기
-플러그인을 지우고, 마켓플레이스 등록도 지우려면 둘째 줄까지 실행한다.
+첫 줄은 플러그인을 지운다. 마켓플레이스 등록까지 지우려면 둘째 줄도 실행한다.
 
 ```
 claude plugin uninstall relations-check@rookims-plugins

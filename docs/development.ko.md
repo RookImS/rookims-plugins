@@ -67,7 +67,7 @@ claude plugin install relations-check@rookims-plugins
 ## 플러그인을 더할 때
 플러그인 하나는 목적 하나를 갖는다. 새 기능을 기존 플러그인에 넣을지 새 플러그인으로 둘지는 아래 기준으로 정한다.
 - 늘 함께 켜고 끄는 기능, 같은 코드나 자료를 쓰는 기능, 버전을 함께 올리는 기능은 한 플러그인에 둔다.
-- 훅은 플러그인을 켠 모든 세션에서 돌므로, 훅이 있는 기능은 작은 플러그인으로 따로 둔다.
+- 훅은 플러그인을 켠 모든 세션에서 실행되므로, 훅이 있는 기능은 작은 플러그인으로 따로 둔다.
 - 켠 플러그인의 스킬 설명은 매 세션 컨텍스트에 들어가므로, 함께 쓰지 않는 스킬을 한 플러그인에 모으지 않는다.
 
 새 플러그인은 `plugins/<이름>/`에 두고, `.claude-plugin/marketplace.json`의 `plugins`에 항목을 더하고, 저장소 루트 README(`README.ko.md`와 그 번역 `README.md`)의 '들어 있는 플러그인' 표에도 한 줄 더한다. 항목의 `name`이 설치 이름(`<name>@rookims-plugins`)이 되므로, 플러그인 `plugin.json`의 `name`과 같게 두고 한 번 배포한 뒤에는 바꾸지 않는다. 바꾸면 이미 설치한 곳에서 플러그인을 불러오지 못한다. 플러그인의 README에는 그 플러그인을 설치하는 한 줄(`/plugin install <플러그인> --marketplace RookImS/rookims-plugins#release`)을 둔다. 저장소 README와 겹치지만 `claude plugin validate`가 그 줄을 찾고, 없으면 경고한다.

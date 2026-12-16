@@ -3,7 +3,7 @@
 
 **English** | [한국어](README.ko.md)
 
-A Claude Code plugin that records, in a relations file, the relations between files that a search cannot find, and when only one side changes, has Claude check the other side.
+A Claude Code plugin that lists, in a relations file, the relations between files that a search cannot find, and has Claude check the other side when only one side changes.
 
 ## What it does
 - Reads the relations recorded in the relations file (`docs/relations.json`) and the pairs fixed by the naming rule (translations and explanation documents).
@@ -66,14 +66,14 @@ The tables in `docs/REFERENCES.md`, which people skim, are generated from the re
 <!-- /relations:doc-doc -->
 ```
 
-The index and the relations file have no per-language versions. To read the relations in another language, ask Claude.
+The index and the relations file have no translations. To read the relations in another language, ask Claude.
 
 ## Hooks
 | When | Script | What it does | What it gives you |
 |---|---|---|---|
-| When a Bash or PowerShell command starts | `hooks/call_start.py` | Records the start time | Knowing when the command ran, files changed in that time are recognized as this session's |
-| When a Bash or PowerShell command ends (even in failure) | `hooks/call_end.py` | Records the end time and the files changed meanwhile. For a file changed for the first time in this session, tells Claude the tied files and the files that write its path out | Even when documents are written with shell commands, the places to update together are known right away, while the work is going on. If another session or a person rewrites such a file before the response ends, this session's change is still not missed |
-| Right after Edit, Write, MultiEdit or NotebookEdit | `hooks/post_edit.py` | Records the edited file's path and modification time. For a file edited for the first time in this session, tells Claude the tied files and the files that write its path out | The places to update together are known right away, while the work is going on. From this, other sessions can tell that the file's current state is not their own change |
+| When a Bash or PowerShell command starts | `hooks/call_start.py` | Records the start time | Lets files changed while the command runs count as this session's changes |
+| When a Bash or PowerShell command ends (even in failure) | `hooks/call_end.py` | Records the end time and the files changed meanwhile. For a file changed for the first time in this session, tells Claude the tied files and the files that write its path out | Even when documents are written with shell commands, Claude learns right away, while the work is going on, which places to update together. If another session or a person rewrites such a file before the response ends, this session's change is still not missed |
+| Right after Edit, Write, MultiEdit or NotebookEdit | `hooks/post_edit.py` | Records the edited file's path and modification time. For a file edited for the first time in this session, tells Claude the tied files and the files that write its path out | Claude learns right away, while the work is going on, which places to update together. From what it records, other sessions can tell that the file's current state is not their own change |
 | When a response is about to end | `hooks/stop.py` | Blocks and reports when a file changed in that response has tied files none of which changed, or when a relation has come to point at no file | Stops a response from ending without the tied files being checked. Brings out relations that check nothing any more because the files they named are gone, so they get fixed or removed |
 
 - **Changed files:** The hooks look only at files this session changed: files edited with Edit or Write, and files that changed while one of this session's shell commands ran. Files changed by copying or moving (`cp -p`, `mv` and the like) and files a subagent changes count too. Files changed by shell commands are looked for only among the files relations point at and in the `scan` range. Files changed by people or other sessions do not count. When Claude learns of such a change, it checks it with `relations-check pending` (the `relations-check:relations` skill).
