@@ -200,11 +200,12 @@ class SessionTest(unittest.TestCase):
                 parse_hook_input(data)
 
     def test_state_file_of_another_shape_is_not_read(self) -> None:
-        self.assertEqual(parse_state({"warned": ["m"], "judged": ["n"]}), State(("m",), ("n",)))
+        self.assertEqual(parse_state({"warned": ["m"], "judged": ["n"], "passed": ["p"], "blocked": True}),
+                         State(("m",), ("n",), ("p",), True))
         # 예전 형식의 상태 파일(started_at, edited, notified)도 쓰는 키만 읽는다.
         self.assertEqual(parse_state({"started_at": 5, "edited": ["/b"], "notified": ["/a"], "warned": ["m"]}),
                          State(("m",)))
-        shapes: list[object] = [[], {"warned": "m"}, {"judged": [1]}]
+        shapes: list[object] = [[], {"warned": "m"}, {"judged": [1]}, {"passed": "p"}, {"blocked": "yes"}]
         for data in shapes:
             self.assertIsNone(parse_state(data))
 
@@ -489,6 +490,23 @@ class HookTest(unittest.TestCase):
         self.command("b2", lambda: [write(self.root, name, "follows\n") for name in ("AGENTS.md", "AGENTS.ko.md")])
         self.assertEqual(self.stop(active=True), "")
         self.assertEqual(self.stop(), "")
+
+    def test_work_after_another_hooks_block_is_judged_in_the_same_response(self) -> None:
+        self.assertEqual(self.stop(), "")  # 이 훅은 통과시켰지만 다른 Stop 훅이 막았다
+        self.command("b1", lambda: write(self.root, "CLAUDE.md", "1\n"))
+        self.assertIn("`CLAUDE.md`", json.loads(self.stop(active=True))["reason"])
+        self.command("b2", lambda: write(self.root, "CLAUDE.md", "2\n"))
+        self.assertEqual(self.stop(active=True), "")  # 이 훅이 이미 막은 응답
+        self.assertIn("`CLAUDE.md`", json.loads(self.stop())["reason"])  # 다음 응답
+
+    def test_a_side_changed_before_another_hooks_block_still_counts(self) -> None:
+        names = ("CLAUDE.md", "AGENTS.md", "AGENTS.ko.md")
+        self.command("b1", lambda: [write(self.root, name, "1\n") for name in names])
+        self.assertEqual(self.stop(), "")
+        self.command("b2", lambda: write(self.root, "CLAUDE.md", "2\n"))
+        self.assertEqual(self.stop(active=True), "")  # 상대는 같은 응답에서 이미 바뀌었다
+        self.command("b3", lambda: write(self.root, "CLAUDE.md", "3\n"))
+        self.assertIn("`AGENTS.md`: import", json.loads(self.stop())["reason"])  # 다음 응답에서는 치지 않는다
 
     def test_a_version_another_session_made_does_not_count(self) -> None:
         # 이 세션의 명령이 실행되는 동안 다른 세션이 Edit로 고친 파일
