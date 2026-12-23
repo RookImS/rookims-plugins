@@ -2,10 +2,12 @@
 
 바뀐 파일로는 이 세션이 고친 파일만 본다: Edit·Write로 고친 파일과, 이 세션의 셸 명령이 실행되는 동안
 수정 시각이 바뀐 관련 파일이다. 다른 세션이 Edit·Write로 만든 버전과 이 세션의 도구 호출 밖에서 바뀐 파일은
-빼고, 호출 내역(calls.py)으로 가려낸다. 판단은 이 세션의 내역 가운데 아직 판단하지 않은 것으로 한다. 통과시키면
-읽은 내역을 판단한 것으로 적고, 막으면 적지 않아 이어서 일한 부분과 함께 다음에 본다. 이미 한 번 막고 이어서
-일하는 중이면(stop_hook_active) 통과시키고, 이미 알린 묶음은 바뀐 파일이 다시 고쳐지기 전까지 다시 막지 않는다.
-판단을 마치면 호출 내역에서 보존 기간이 지난 파일을 지운다.
+빼고, 호출 내역(calls.py)으로 가려낸다. 판단은 이 세션의 내역 가운데 앞선 응답에서 판단하지 않은 것으로 한다.
+막으면 읽은 내역을 판단한 것으로 적지 않아, 이어서 일한 부분과 함께 다음 응답에서 본다.
+
+stop_hook_active는 어느 Stop 훅이 막았든 참이다. 그래서 이 값만으로 통과시키지 않고, 직전 판단에서 이 훅이
+막았을 때만 통과시킨다. 다른 훅이 막아 이어진 응답이면, 앞서 통과시킨 내역까지 함께 다시 판단한다. 이미 알린
+묶음은 바뀐 파일이 다시 고쳐지기 전까지 다시 막지 않는다. 판단을 마치면 호출 내역에서 보존 기간이 지난 파일을 지운다.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from messages import messages_dir  # noqa: E402
 from notices import read_notice_text, stop_reason  # noqa: E402
 from relations import RELATIONS_FILE, Config, ConfigError, find_roots, read_config  # noqa: E402
 from session import (HookInput, emit, python_ok, read_hook_input, read_state, root_starts, state_path,  # noqa: E402
-                     with_warning, write_state)
+                     with_pass_settled, with_warning, write_state)
 
 
 def candidate_roots(ledger: Ledger, hook_input: HookInput) -> list[Path]:
@@ -57,10 +59,13 @@ def main() -> int:
     if not python_ok():
         return 0
     hook_input = read_hook_input()
-    if hook_input.stop_hook_active:
-        return 0
     state_file = state_path(hook_input)
     state = read_state(state_file)
+    if hook_input.stop_hook_active:
+        if state.blocked:
+            return 0
+    else:  # 새 응답의 첫 판단이므로, 직전에 통과시킨 응답은 끝났다
+        state = with_pass_settled(state)
     now = time.time()
     directory = ledger_dir()
     ledger = read_ledger(directory, hook_input.session_id, frozenset(state.judged))
@@ -87,9 +92,9 @@ def main() -> int:
                 state = with_warning(state, mark)
     # 문구를 읽은 뒤에 상태를 쓴다. 문구 파일을 읽지 못하면 알린 것으로 남기지 않아 다음에 다시 알린다.
     reason = stop_reason(read_notice_text(messages_dir()), found, unmatched) if found or unmatched else ""
-    # 호출 내역에서 사라진 이름은 판단한 목록에서도 뺀다. 통과시킬 때만 이번에 읽은 내역을 판단한 것으로 적는다.
+    # 호출 내역에서 사라진 이름은 판단한 목록에서도 뺀다. 통과시킬 때만 이번에 읽은 내역을 통과시킨 것으로 적는다.
     judged = tuple(name for name in state.judged if name in ledger.present)
-    state = replace(state, judged=judged + (() if reason else ledger.used))
+    state = replace(state, judged=judged, passed=() if reason else ledger.used, blocked=bool(reason))
     write_state(state_file, state)
     prune_ledger(directory, before=now - RETENTION_SECONDS)
     if reason:

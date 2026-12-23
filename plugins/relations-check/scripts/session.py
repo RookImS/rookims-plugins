@@ -34,7 +34,9 @@ class State:
     """Stop 훅이 세션 동안 쌓는 상태. 바뀐 파일은 상태가 아니라 호출 내역(calls.py)에서 정한다."""
 
     warned: tuple[str, ...] = ()  # 응답을 마칠 때 이미 알린 묶음의 서명
-    judged: tuple[str, ...] = ()  # 이미 판단을 마친 이 세션의 내역 파일 이름. 여기 없는 파일은 나타난 때와 상관없이 판단한다.
+    judged: tuple[str, ...] = ()  # 앞선 응답에서 판단을 마친 이 세션의 내역 파일 이름. 여기 없는 파일은 나타난 때와 상관없이 판단한다.
+    passed: tuple[str, ...] = ()  # 직전 판단에서 통과시키며 읽은 내역 파일 이름. 그 응답이 정말 끝났을 때 judged에 더한다.
+    blocked: bool = False  # 직전 판단에서 이 훅이 막았는지
 
 
 @dataclass(frozen=True)
@@ -119,10 +121,11 @@ def parse_state(data: object) -> State | None:
     fields = json_object(data)
     if fields is None:
         return None
-    warned, judged = (string_tuple(fields.get(key, [])) for key in ("warned", "judged"))
-    if warned is None or judged is None:
+    warned, judged, passed = (string_tuple(fields.get(key, [])) for key in ("warned", "judged", "passed"))
+    blocked = fields.get("blocked", False)
+    if warned is None or judged is None or passed is None or not isinstance(blocked, bool):
         return None
-    return State(warned, judged)
+    return State(warned, judged, passed, blocked)
 
 
 def read_state(path: Path) -> State:
@@ -145,6 +148,11 @@ def write_state(path: Path, state: State) -> None:
 def with_warning(state: State, mark: str) -> State:
     """이미 알린 묶음에 mark를 더한 새 상태. 이미 있으면 그대로 돌려준다."""
     return state if mark in state.warned else replace(state, warned=state.warned + (mark,))
+
+
+def with_pass_settled(state: State) -> State:
+    """직전 판단에서 통과시킨 내역을 판단을 마친 것으로 바꾼 새 상태. 통과시킨 응답이 끝난 뒤에 쓴다."""
+    return replace(state, judged=state.judged + state.passed, passed=())
 
 
 def claim_notice(hook_input: HookInput, path: Path) -> bool:
