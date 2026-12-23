@@ -76,7 +76,7 @@ Put a new plugin under `plugins/<name>/`, add an entry to `plugins` in `.claude-
 ## Document languages
 The sources are the Korean documents (`*.ko.md`), in the language of those who write and review them; the file with the same name minus `.ko` is the English translation. The English version is the one GitHub shows by default.
 
-- A comment at the top of each English document names its source, and where the two differ the Korean version wins. When changing a document, change the Korean version first, then carry only the changed items into the English version in the same piece of work. Leave the wording of the other items as it is.
+- A comment at the top of each English document names its source, and where the two differ the Korean version wins. When changing a document, change the Korean version first, then retranslate only the changed items in the English version in the same piece of work. Leave the wording of the other items as it is.
 - For skills, `SKILL.ko.md` is the source and `SKILL.md` its translation. The machine-read frontmatter lives only in `SKILL.md`. `SKILL.guide.ko.md` is a Korean explanation document and has no translation.
 - The relations file and `docs/REFERENCES.md` have no translations.
 

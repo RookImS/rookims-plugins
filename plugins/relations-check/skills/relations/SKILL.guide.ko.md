@@ -4,7 +4,7 @@
 
 ## 파일과 역할
 
-- 원본은 `SKILL.ko.md`이고, Claude가 읽는 것은 그 영어 번역 `SKILL.md`다. 스킬이 켜지는 조건(`description`)이 든 frontmatter는 `SKILL.md`에만 있다. 규칙을 바꿀 때는 `SKILL.ko.md`를 먼저 고치고, 같은 작업에서 바뀐 항목만 `SKILL.md`에 옮긴다.
+- 원본은 `SKILL.ko.md`이고, Claude가 읽는 것은 그 영어 번역 `SKILL.md`다. 스킬이 켜지는 조건(`description`)이 든 frontmatter는 `SKILL.md`에만 있다. 규칙을 바꿀 때는 `SKILL.ko.md`를 먼저 고치고, 같은 작업에서 바뀐 항목만 `SKILL.md`에 다시 번역한다.
 - 관계 파일의 형식과 명령은 [플러그인 README](../../README.ko.md)가 정하고, 이 스킬은 그것을 가리킨다.
 - 훅이 Claude에게 보내는 안내문의 문구는 `../../messages/notices.json`에 있고, 안내문 끝에 이 스킬의 이름이 나온다. 안내문의 '목록이 전부가 아니다' 문장(`not_exhaustive`)은 이 스킬의 '관계를 적을 때'와 같은 기준을 말해야 한다. 아무 파일도 가리키지 않는 관계를 어떻게 할지 알리는 문장(`unmatched_tail`)과 Stop 훅 안내문의 끝 문장(`pending_tail`)은 '경고를 받았을 때'와 같은 처리와 보고 기준을 말해야 한다.
 
