@@ -3,7 +3,8 @@
 종료 상태가 0이 아닌 명령은 PostToolUse 없이 PostToolUseFailure만 오므로 두 이벤트 모두에 건다(calls.py).
 명령이 실행되는 동안 바뀐 파일은 관계가 가리키는 파일과 scan 범위에서 찾고, 다른 세션이 Edit·Write로 만든 버전은
 뺀다. 찾은 파일은 호출 내역에 경로로 남겨, 응답을 마칠 때 다른 세션이나 사람이 그 파일을 다시 고쳤어도 이 세션의 변경으로
-판단하게 한다. 이 세션에서 처음 바뀐 파일이면 고친 직후 안내(post_edit.py)와 같은 안내를 낸다. 막지는 않는다.
+판단하게 한다. 이 세션에서 처음 바뀐 파일이면 고친 직후 안내(post_edit.py)와 같은 안내를 내고, 명령 전 목록(call_start.py)에
+없던 파일은 새로 만든 파일로 안내한다. 막지는 않는다.
 """
 
 from __future__ import annotations
@@ -18,9 +19,10 @@ from calls import (Edit, Span, ledger_dir, read_call_start, read_ledger, record_
                    record_shell_changes, scan_shell_changes, without_other_sessions)
 from links import Link, scan_links, scan_mentions_of, scan_related, scan_sides  # noqa: E402
 from messages import messages_dir  # noqa: E402
-from notices import read_notice_text, shell_notice  # noqa: E402
+from notices import new_files_notice, read_notice_text, shell_notice  # noqa: E402
 from relations import ConfigError, find_roots, read_config  # noqa: E402
-from session import HookInput, claim_notice, emit, python_ok, read_hook_input, root_starts  # noqa: E402
+from session import (HookInput, claim_notice, emit, python_ok, read_hook_input, root_starts,  # noqa: E402
+                     take_names)
 
 
 def shell_changes(hook_input: HookInput, directory: Path, span: Span) -> list[tuple[Path, str, float]]:
@@ -44,9 +46,14 @@ def shell_changes(hook_input: HookInput, directory: Path, span: Span) -> list[tu
     return found
 
 
-def notice_for(hook_input: HookInput, changes: list[tuple[Path, str, float]]) -> str | None:
-    """이 세션에서 처음 바뀐 파일마다 묶인 상대와 그 경로를 적은 파일을 모아 안내문을 만든다. 없으면 None."""
+def notice_for(hook_input: HookInput, changes: list[tuple[Path, str, float]],
+               names_before: dict[Path, frozenset[str]]) -> str | None:
+    """이 세션에서 처음 바뀐 파일마다 묶인 상대와 그 경로를 적은 파일을 모아 안내문을 만든다. 없으면 None.
+
+    names_before는 명령 전에 있던 파일이다. 여기 있는 root에서, 목록에 없던 파일을 새로 만든 파일로 안내한다.
+    """
     files: list[tuple[str, list[Link], list[str]]] = []
+    new_files: list[str] = []
     for root in dict.fromkeys(root for root, _, _ in changes):
         claimed = [name for change_root, name, _ in changes
                    if change_root == root and claim_notice(hook_input, root / name)]
@@ -57,7 +64,13 @@ def notice_for(hook_input: HookInput, changes: list[tuple[Path, str, float]]) ->
         mentions = scan_mentions_of(config, {name: {f for link in links[name] for f in link.files}
                                              for name in claimed})
         files += [(name, links[name], mentions[name]) for name in claimed]
-    return shell_notice(read_notice_text(messages_dir()), files) if files else None
+        if root in names_before:
+            new_files += [name for name in claimed if name not in names_before[root]]
+    if not files:
+        return None
+    text = read_notice_text(messages_dir())
+    notices = (shell_notice(text, files), new_files_notice(text, new_files))
+    return "\n".join(notice for notice in notices if notice) or None
 
 
 def main() -> int:
@@ -67,13 +80,14 @@ def main() -> int:
     end = time.time()
     directory = ledger_dir()
     record_call_end(directory, hook_input.session_id, hook_input.tool_use_id, end)
+    names_before = take_names(hook_input)
     start = read_call_start(directory, hook_input.session_id, hook_input.tool_use_id)
     if start is None:
         return 0
     changes = shell_changes(hook_input, directory, Span(start, end))
     record_shell_changes(directory, hook_input.session_id, hook_input.tool_use_id,
                          [Edit(str(root / name), mtime, end) for root, name, mtime in changes])
-    message = notice_for(hook_input, changes)
+    message = notice_for(hook_input, changes, names_before)
     if message:
         emit({"hookSpecificOutput": {"hookEventName": hook_input.event or "PostToolUse", "additionalContext": message}})
     return 0

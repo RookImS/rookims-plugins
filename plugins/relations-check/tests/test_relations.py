@@ -181,9 +181,10 @@ class LinkTest(unittest.TestCase):
 class SessionTest(unittest.TestCase):
     def test_hook_input_takes_the_values_it_uses(self) -> None:
         parsed = parse_hook_input({"session_id": "s1", "cwd": "/p", "stop_hook_active": True, "tool_use_id": "t1",
-                                   "tool_input": {"file_path": "/p/a.md"}, "other": 1})
+                                   "tool_input": {"file_path": "/p/a.md"}, "tool_response": {"type": "create"},
+                                   "other": 1})
         self.assertEqual(parsed, HookInput(session_id="s1", cwd="/p", stop_hook_active=True, tool_use_id="t1",
-                                           edited_file="/p/a.md"))
+                                           edited_file="/p/a.md", created=True))
         notebook = parse_hook_input({"tool_input": {"notebook_path": "/p/n.ipynb"}})
         self.assertEqual(notebook.edited_file, "/p/n.ipynb")
 
@@ -444,6 +445,28 @@ class HookTest(unittest.TestCase):
         self.assertIn("Files that name this path: `docs/notes.md`", notice)
         self.assertEqual(self.command("b2", lambda: write(self.root, "CLAUDE.md", "again\n")), "")  # 한 번만
         self.assertEqual(self.command("b3", lambda: None), "")  # 아무것도 바꾸지 않은 명령
+
+    def test_a_new_file_asks_for_a_relation_once(self) -> None:
+        def wrote(path: Path, kind: str, call: str) -> str:
+            return self.hook("post_edit.py", {"tool_name": "Write", "tool_use_id": call,
+                                              "tool_input": {"file_path": str(path)}, "tool_response": {"type": kind}})
+        new = write(self.root, "docs/new.md")
+        context = json.loads(wrote(new, "create", "w1"))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("new files: `docs/new.md`", context)
+        self.assertEqual(wrote(new, "update", "w2"), "")
+        self.assertEqual(wrote(write(self.root, "docs/old.md"), "update", "w3"), "")
+        self.assertEqual(wrote(write(self.root, "build/out.txt"), "create", "w4"), "")  # scan 범위 밖
+
+    def test_a_shell_command_names_the_files_it_created(self) -> None:
+        write(self.root, "docs/old.md")
+
+        def create_and_replace() -> None:
+            write(self.root, "docs/new.md")
+            os.replace(write(self.root, "docs/old.tmp", "replaced\n"), self.root / "docs/old.md")  # sed -i처럼 바꿔 쓴다
+        context = json.loads(self.command("b1", create_and_replace))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("new files: `docs/new.md`.", context)
+        self.assertEqual(list((self.scratch / "relations-check-names").iterdir()), [])  # 목록은 읽은 뒤 지운다
+        self.assertEqual(self.command("b2", lambda: write(self.root, "docs/new.md", "again\n")), "")
 
     def test_a_shell_change_overwritten_later_still_counts(self) -> None:
         # 명령이 끝난 직후 호출 내역에 경로로 남으므로, 응답을 마치기 전에 다른 세션이나 사람이 다시 고쳐도 놓치지 않는다

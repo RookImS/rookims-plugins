@@ -43,6 +43,7 @@ class NoticeText:
     shell_head: str
     shell_file: str
     shell_mentions: str
+    new_files: str
 
 
 def read_notice_text(directory: Path) -> NoticeText:
@@ -97,6 +98,11 @@ def shell_notice(text: NoticeText, files: Sequence[tuple[str, list[Link], list[s
         lines.append(text.more_changed.format(count=len(shown) - MAX_ITEMS))
     lines.append(" ".join((text.edit_tail, text.not_exhaustive, text.skill_hint)))
     return "\n".join(lines)
+
+
+def new_files_notice(text: NoticeText, names: Sequence[str]) -> str | None:
+    """새로 만든 파일(names)에 적을 관계가 있는지 확인하라는 안내. names가 비었으면 None."""
+    return text.new_files.format(names=_names(text, names)) if names else None
 
 
 def stop_reason(text: NoticeText, pending: list[tuple[str, Pending]],

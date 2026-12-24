@@ -20,5 +20,6 @@
   "config_error": "relations-check: {path} is invalid, so no links were checked:\n{error}",
   "shell_head": "relations-check: the shell command changed files that are tied to other files.",
   "shell_file": "- `{rel_path}`",
-  "shell_mentions": "  - Files that name this path: {names}."
+  "shell_mentions": "  - Files that name this path: {names}.",
+  "new_files": "relations-check: new files: {names}. Check whether any of them is tied to an existing file in a way a search cannot find, as the relations-check:relations skill sets out, and record that relation. If none is, as with most new files, there is nothing to do."
 }

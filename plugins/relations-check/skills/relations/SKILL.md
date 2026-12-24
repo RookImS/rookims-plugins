@@ -1,6 +1,6 @@
 ---
 name: relations
-description: Record and maintain links between files that a search cannot find, in a project's relations file (docs/relations.json), and act on relations-check warnings. Use when a relations-check hook reports that a tied file did not change or that a relation points at no file, when the user says they edited a file themselves or a file turns out to have changed outside the session, when adding, changing or removing a relation, when renaming, moving or deleting a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신", "직접 고쳤어", "내가 수정했어". Not for links that a search for the path or names already finds, such as imports or paths written out in text.
+description: Record and maintain links between files that a search cannot find, in a project's relations file (docs/relations.json), and act on relations-check warnings. Use when a relations-check hook reports that a tied file did not change, that a relation points at no file or that a new file was created, when the user says they edited a file themselves or a file turns out to have changed outside the session, when adding, changing or removing a relation, when renaming, moving or deleting a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신", "직접 고쳤어", "내가 수정했어". Not for links that a search for the path or names already finds, such as imports or paths written out in text.
 ---
 
 <!-- Translation of SKILL.ko.md. If the two differ, SKILL.ko.md wins. Edit SKILL.ko.md first, then retranslate only the changed items here. The frontmatter above lives only in this file. -->
@@ -11,7 +11,7 @@ Records and maintains the links between files that a search cannot find, in the 
 
 ## When this applies
 
-- A relations-check hook reports that a file tied to a changed file did not change, or that a relation points at no file
+- A relations-check hook reports that a file tied to a changed file did not change, that a relation points at no file, or that a new file was created
 - You learn of a file that a person or another session changed
 - You add, change, or remove a relation
 - You rename, move or delete a file the relations file names
@@ -35,12 +35,12 @@ The hooks look only at files this session changed, so they say nothing about fil
 
 ## Recording a relation
 
-When to record:
+Look for links to record both when you change a file and when you create one.
 
-- While finding what to fix, you came across a file that had to change too but that no search surfaced. This is the surest signal: record that near-miss link in the same piece of work.
-- While following a warning, you found another tied file the relations file lacks.
+- **When you change a file:** If you find a file that had to change too but that neither a search nor the relations file showed, record the link you nearly missed in the same piece of work. Nearly missing it is the surest sign that the link has to be recorded, whether you came across the file while looking for what to fix or while checking a tied file after a warning.
+- **When you create a file:** Check whether the new file is tied to any file whose content it follows or that will use it. Most new files have no such link; if there is none, leave the relations file as it is.
 
-Decide by these two questions alone.
+Decide by these two questions alone whether to record a link you found.
 
 1. Does changing one side make the other side wrong?
 2. Does a search starting from the changed side find the other side? Do not guess: actually search for the changed side's path, its file name, and the names or values inside it.
