@@ -1,0 +1,250 @@
+"""hooks/에 있는 훅 진입점의 테스트."""
+
+from __future__ import annotations
+
+import getpass
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Callable
+
+from support import PLUGIN, config_data, relation, write
+
+
+class HookTest(unittest.TestCase):
+    """훅 진입점을 실제 프로세스로 실행한다. 표준 입력으로는 Claude Code가 넘기는 것과 같은 모양의 훅 JSON을 준다."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.root = base / "project"
+        self.scratch = base / "scratch"
+        for name in ("AGENTS.md", "AGENTS.ko.md", "CLAUDE.md"):
+            write(self.root, name)
+        write(self.root, "docs/relations.json",
+              json.dumps(config_data(relation("CLAUDE.md", "AGENTS.md", why="import"))))
+        # 호출 내역은 임시 디렉터리 아래에 생기므로, 테스트용 임시 디렉터리를 주어 실제 호출 내역을 건드리지 않는다.
+        temp = base / "tmp"
+        temp.mkdir()
+        self.env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root),
+                        CLAUDE_CONFIG_DIR=str(base / "no-config"), TMPDIR=str(temp))
+        self.ledger = temp / "relations-check" / getpass.getuser() / "ledger"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def hook(self, script: str, payload: dict[str, object]) -> str:
+        payload = {"session_id": "s1", "scratchpad_dir": str(self.scratch), "cwd": str(self.root), **payload}
+        done = subprocess.run([sys.executable, str(PLUGIN / "hooks" / script)], input=json.dumps(payload),
+                              capture_output=True, text=True, env=self.env, check=True)
+        self.assertEqual(done.stderr, "")
+        return done.stdout
+
+    def command(self, tool_use_id: str, change: Callable[[], object], end_event: str = "PostToolUse") -> str:
+        """Bash 호출 하나를 흉내 낸다: 시작 훅, 그동안의 파일 변경, 끝 훅. 끝 훅의 출력을 돌려준다."""
+        self.hook("call_start.py", {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": tool_use_id})
+        time.sleep(0.02)
+        change()
+        return self.hook("call_end.py", {"hook_event_name": end_event, "tool_name": "Bash",
+                                         "tool_use_id": tool_use_id})
+
+    def stop(self, active: bool = False) -> str:
+        return self.hook("stop.py", {"hook_event_name": "Stop", "stop_hook_active": active})
+
+    def test_edit_notice_then_one_stop_block(self) -> None:
+        path = write(self.root, "AGENTS.ko.md", "changed\n")
+        out = self.hook("post_edit.py", {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_use_id": "e1",
+                                         "tool_input": {"file_path": str(path)}})
+        context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("`AGENTS.md`", context)
+        self.assertEqual(self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": "e2",
+                                                    "tool_input": {"file_path": str(path)}}), "")
+        block = json.loads(self.stop())
+        self.assertEqual(block["decision"], "block")
+        self.assertIn("AGENTS.ko.md", block["reason"])
+        self.assertEqual(self.stop(active=True), "")
+        self.assertEqual(self.stop(), "")
+
+    def test_a_change_during_a_command_counts(self) -> None:
+        for end_event in ("PostToolUse", "PostToolUseFailure"):
+            with self.subTest(end_event=end_event):
+                self.command(f"b-{end_event}", lambda: write(self.root, "CLAUDE.md", f"{end_event}\n"), end_event)
+                block = json.loads(self.stop())
+                self.assertIn("`CLAUDE.md`", block["reason"])
+                self.assertIn("import", block["reason"])
+                self.assertEqual(self.stop(), "")
+
+    def test_a_shell_command_gives_the_notice_right_after_it_ends(self) -> None:
+        write(self.root, "docs/notes.md", "see CLAUDE.md\n")
+        out = self.command("b1", lambda: write(self.root, "CLAUDE.md", "by a script\n"), "PostToolUseFailure")
+        output = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "PostToolUseFailure")
+        notice = output["additionalContext"]
+        self.assertIn("- `CLAUDE.md`\n  - `AGENTS.md`: import", notice)
+        self.assertIn("Files that name this path: `docs/notes.md`", notice)
+        self.assertEqual(self.command("b2", lambda: write(self.root, "CLAUDE.md", "again\n")), "")  # 한 번만
+        self.assertEqual(self.command("b3", lambda: None), "")  # 아무것도 바꾸지 않은 명령
+
+    def test_a_new_file_asks_for_a_relation_once(self) -> None:
+        def wrote(path: Path, kind: str, call: str) -> str:
+            return self.hook("post_edit.py", {"tool_name": "Write", "tool_use_id": call,
+                                              "tool_input": {"file_path": str(path)}, "tool_response": {"type": kind}})
+        new = write(self.root, "docs/new.md")
+        context = json.loads(wrote(new, "create", "w1"))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("new files: `docs/new.md`", context)
+        self.assertEqual(wrote(new, "update", "w2"), "")
+        self.assertEqual(wrote(write(self.root, "docs/old.md"), "update", "w3"), "")
+        self.assertEqual(wrote(write(self.root, "build/out.txt"), "create", "w4"), "")  # scan 범위 밖
+
+    def test_a_shell_command_names_the_files_it_created(self) -> None:
+        write(self.root, "docs/old.md")
+
+        def create_and_replace() -> None:
+            write(self.root, "docs/new.md")
+            os.replace(write(self.root, "docs/old.tmp", "replaced\n"), self.root / "docs/old.md")  # sed -i처럼 바꿔 쓴다
+        context = json.loads(self.command("b1", create_and_replace))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("new files: `docs/new.md`.", context)
+        self.assertEqual(list((self.scratch / "relations-check-names").iterdir()), [])  # 목록은 읽은 뒤 지운다
+        self.assertEqual(self.command("b2", lambda: write(self.root, "docs/new.md", "again\n")), "")
+
+    def test_a_shell_change_overwritten_later_still_counts(self) -> None:
+        # 명령이 끝난 직후 호출 내역에 경로로 남으므로, 응답을 마치기 전에 다른 세션이나 사람이 다시 고쳐도 놓치지 않는다
+        self.command("b1", lambda: write(self.root, "CLAUDE.md", "by a script\n"))
+        time.sleep(0.02)
+        write(self.root, "CLAUDE.md", "then edited by a person\n")
+        self.assertIn("`CLAUDE.md`", json.loads(self.stop())["reason"])
+
+    def test_the_working_directory_counts_when_it_differs_from_the_project(self) -> None:
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        self.env["CLAUDE_PROJECT_DIR"] = str(elsewhere)  # cwd는 self.root 그대로
+        out = self.command("b1", lambda: write(self.root, "CLAUDE.md", "by a script\n"))
+        self.assertIn("`CLAUDE.md`", out)
+
+    def test_a_copy_that_keeps_the_old_modification_time_counts(self) -> None:
+        source = write(self.root, "docs/source.md", "copied in\n")
+        os.utime(source, (1000.0, 1000.0))
+        self.command("b1", lambda: shutil.copy2(source, self.root / "CLAUDE.md"))
+        self.assertEqual((self.root / "CLAUDE.md").stat().st_mtime, 1000.0)
+        self.assertIn("`CLAUDE.md`", json.loads(self.stop())["reason"])
+
+    def test_a_change_outside_a_finished_command_does_not_count(self) -> None:
+        # 사람이나 다른 세션이 도구 호출 밖에서 고친 파일, 끝이 기록되지 않은 호출 동안 바뀐 파일
+        write(self.root, "CLAUDE.md", "edited by a person\n")
+        self.hook("call_start.py", {"tool_name": "Bash", "tool_use_id": "open"})
+        time.sleep(0.02)
+        write(self.root, "AGENTS.md", "changed while the call never ended\n")
+        self.assertEqual(self.stop(), "")
+
+    def test_judging_starts_after_the_last_pass(self) -> None:
+        # 앞선 응답에서 함께 바뀐 상대는 이번 응답의 변경을 덮지 못한다.
+        names = ("CLAUDE.md", "AGENTS.md", "AGENTS.ko.md")
+        self.command("b1", lambda: [write(self.root, name, "1\n") for name in names])
+        self.assertEqual(self.stop(), "")
+        self.command("b2", lambda: write(self.root, "AGENTS.md", "2\n"))
+        block = json.loads(self.stop())
+        self.assertIn("- `AGENTS.md`", block["reason"])
+        self.assertIn("`CLAUDE.md`: import", block["reason"])
+
+    def test_work_after_a_block_is_judged_with_it(self) -> None:
+        self.command("b1", lambda: write(self.root, "CLAUDE.md", "1\n"))
+        self.assertEqual(json.loads(self.stop())["decision"], "block")
+        self.command("b2", lambda: [write(self.root, name, "follows\n") for name in ("AGENTS.md", "AGENTS.ko.md")])
+        self.assertEqual(self.stop(active=True), "")
+        self.assertEqual(self.stop(), "")
+
+    def test_work_after_another_hooks_block_is_judged_in_the_same_response(self) -> None:
+        self.assertEqual(self.stop(), "")  # 이 훅은 통과시켰지만 다른 Stop 훅이 막았다
+        self.command("b1", lambda: write(self.root, "CLAUDE.md", "1\n"))
+        self.assertIn("`CLAUDE.md`", json.loads(self.stop(active=True))["reason"])
+        self.command("b2", lambda: write(self.root, "CLAUDE.md", "2\n"))
+        self.assertEqual(self.stop(active=True), "")  # 이 훅이 이미 막은 응답
+        self.assertIn("`CLAUDE.md`", json.loads(self.stop())["reason"])  # 다음 응답
+
+    def test_a_side_changed_before_another_hooks_block_still_counts(self) -> None:
+        names = ("CLAUDE.md", "AGENTS.md", "AGENTS.ko.md")
+        self.command("b1", lambda: [write(self.root, name, "1\n") for name in names])
+        self.assertEqual(self.stop(), "")
+        self.command("b2", lambda: write(self.root, "CLAUDE.md", "2\n"))
+        self.assertEqual(self.stop(active=True), "")  # 상대는 같은 응답에서 이미 바뀌었다
+        self.command("b3", lambda: write(self.root, "CLAUDE.md", "3\n"))
+        self.assertIn("`AGENTS.md`: import", json.loads(self.stop())["reason"])  # 다음 응답에서는 치지 않는다
+
+    def test_a_version_another_session_made_does_not_count(self) -> None:
+        # 이 세션의 명령이 실행되는 동안 다른 세션이 Edit로 고친 파일
+        def other_session_edits() -> None:
+            path = write(self.root, "CLAUDE.md", "edited by another session\n")
+            self.hook("post_edit.py", {"session_id": "s2", "scratchpad_dir": str(self.scratch.with_name("scratch2")),
+                                       "tool_name": "Edit", "tool_use_id": "o1",
+                                       "tool_input": {"file_path": str(path)}})
+        self.command("b1", other_session_edits)
+        self.assertEqual(self.stop(), "")
+
+    def test_parallel_edit_hooks_keep_every_notice_mark(self) -> None:
+        names = [f"n{i}.md" for i in range(20)]
+        paths = [write(self.root, name) for name in names]
+
+        def edit(index: int) -> str:
+            return self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": f"p{index}",
+                                              "tool_input": {"file_path": str(paths[index])}})
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            list(pool.map(edit, range(len(paths))))
+        self.assertEqual(len(list((self.scratch / "relations-check-notified").iterdir())), 20)
+
+    def test_parallel_edit_hooks_of_one_file_give_one_notice(self) -> None:
+        path = write(self.root, "AGENTS.ko.md", "changed\n")
+
+        def edit(index: int) -> str:
+            return self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": f"q{index}",
+                                              "tool_input": {"file_path": str(path)}})
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            outputs = list(pool.map(edit, range(5)))
+        self.assertEqual(sum(1 for out in outputs if out), 1)
+
+    def test_a_record_that_appears_after_a_pass_is_still_judged(self) -> None:
+        # 하위 에이전트의 훅이 내역의 시각을 정한 뒤, Stop 훅이 통과시킨 다음에야 내역 파일을 내놓은 경우.
+        # 시작 시각은 통과보다 이르다.
+        started = time.time()
+        time.sleep(0.02)
+        self.assertEqual(self.stop(), "")
+        write(self.root, "CLAUDE.md", "changed by a late command\n")
+        self.ledger.mkdir(parents=True, exist_ok=True)
+        write(self.ledger, "s1.late.start.json", json.dumps({"at": started}))
+        write(self.ledger, "s1.late.end.json", json.dumps({"at": time.time() + 1}))
+        block = json.loads(self.stop())
+        self.assertIn("`CLAUDE.md`", block["reason"])
+
+    def test_old_records_are_pruned(self) -> None:
+        self.hook("call_start.py", {"tool_name": "Bash", "tool_use_id": "old"})
+        record = self.ledger / "s1.old.start.json"
+        os.utime(record, (1000.0, 1000.0))
+        self.assertEqual(self.stop(), "")
+        self.assertFalse(record.exists())
+
+    def test_rewritten_bytecode_does_not_block(self) -> None:
+        # 훅이나 시험이 Python을 돌리면 __pycache__가 다시 쓰인다. ignore에 맞으므로 바뀐 파일이 아니다.
+        write(self.root, "docs/spec.md")
+        write(self.root, "scripts/tool.py")
+        write(self.root, "docs/relations.json", json.dumps(config_data(
+            relation("docs/spec.md", "scripts/", "doc-code", why="spec"), ignore=["**/__pycache__/**"])))
+        self.command("b1", lambda: write(self.root, "scripts/__pycache__/tool.cpython-314.pyc", "bytecode\n"))
+        self.assertEqual(self.stop(), "")
+
+    def test_a_deleted_side_is_reported_once(self) -> None:
+        (self.root / "AGENTS.md").unlink()
+        block = json.loads(self.stop())
+        self.assertEqual(block["decision"], "block")
+        self.assertIn("relations[0].to `AGENTS.md`", block["reason"])
+        self.assertEqual(self.stop(), "")
+
+    def test_nothing_without_a_relations_file(self) -> None:
+        outside = Path(self.tmp.name) / "elsewhere.md"
+        outside.write_text("x\n", encoding="utf-8")
+        self.assertEqual(self.hook("post_edit.py", {"tool_name": "Write", "tool_input": {"file_path": str(outside)}}), "")
