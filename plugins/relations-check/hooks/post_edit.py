@@ -1,6 +1,7 @@
 """PostToolUse 훅(Edit, Write, MultiEdit, NotebookEdit): 고친 파일을 호출 내역에 남기고, 묶인 파일을 안내한다.
 
-막지 않고 안내만 한다. 같은 파일에 대한 안내는 세션에서 한 번만 낸다(session.claim_notice). 관계 파일을
+막지 않고 안내만 한다. Write로 새로 만든 파일이면 적을 관계가 있는지 확인하라는 안내도 낸다. 관계가 가리키는 파일과
+scan 범위 밖의 새 파일은 관계에 쓰이지 않으므로 뺀다. 같은 파일에 대한 안내는 세션에서 한 번만 낸다(session.claim_notice). 관계 파일을
 찾지 못하면 호출 내역에만 남기고 끝낸다. 상태 파일은 쓰지 않는다.
 """
 
@@ -13,9 +14,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from calls import Edit, ledger_dir, record_edit  # noqa: E402
-from links import scan_links, scan_mentions  # noqa: E402
+from links import scan_links, scan_mentions, scan_related, scan_sides  # noqa: E402
 from messages import messages_dir  # noqa: E402
-from notices import config_error_notice, edit_notice, read_notice_text  # noqa: E402
+from notices import config_error_notice, edit_notice, new_files_notice, read_notice_text  # noqa: E402
 from relations import RELATIONS_FILE, ConfigError, find_root, read_config  # noqa: E402
 from session import claim_notice, edited_path, emit, python_ok, read_hook_input  # noqa: E402
 
@@ -49,7 +50,10 @@ def main() -> int:
         else:
             links = scan_links(config, rel_path)
             linked = {f for link in links for f in link.files}
-            message = edit_notice(text, rel_path, links, scan_mentions(config, rel_path, skip=linked))
+            is_new = hook_input.created and rel_path in scan_related(config, scan_sides(config))
+            notices = (edit_notice(text, rel_path, links, scan_mentions(config, rel_path, skip=linked)),
+                       new_files_notice(text, [rel_path] if is_new else []))
+            message = "\n".join(notice for notice in notices if notice)
     if message:
         emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": message}})
     return 0

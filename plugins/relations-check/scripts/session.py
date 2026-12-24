@@ -8,6 +8,7 @@
 - 상태 파일: Stop 훅만 쓴다. 한 세션의 Stop 훅은 동시에 둘이 실행되지 않는다. 쓸 때는 한 번에 바꿔 넣는다.
 - 안내 표시: 고친 직후 안내를 낸 파일마다 표시 파일 하나를 '없을 때만 만들기'로 만든다. 동시에 실행돼도
   먼저 만든 훅 하나만 안내한다.
+- 명령 전 파일 목록: 셸 명령마다 파일 하나다. 시작 훅이 쓰고, 끝 훅이 읽은 뒤 지운다.
 
 도구 호출은 모든 세션이 함께 쓰는 호출 내역(calls.py)에 남긴다. 상태가 무엇을 담는지는 State가 정한다.
 """
@@ -21,12 +22,15 @@ import sys
 import tempfile
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import Mapping, Sequence
 
 from json_values import json_object, string_tuple
 
 MIN_PYTHON = (3, 9)  # 표준 라이브러리만 쓰고 3.9 문법 안에서 쓴다. 이보다 낮으면 훅은 아무것도 하지 않는다.
 STATE_NAME = "relations-check-state.json"
 NOTIFIED_DIR = "relations-check-notified"
+NAMES_DIR = "relations-check-names"
+CREATED = "create"  # Write가 새 파일을 만들었을 때 tool_response의 type. 있던 파일이면 "update"다.
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,7 @@ class HookInput:
     stop_hook_active: bool = False
     tool_use_id: str = ""  # 도구 호출 하나의 시작·끝·실패 훅이 같은 값을 받는다
     edited_file: str = ""  # tool_input의 file_path(Edit·Write·MultiEdit)나 notebook_path(NotebookEdit)
+    created: bool = False  # Write가 새 파일을 만들었는지
 
 
 def python_ok() -> bool:
@@ -81,10 +86,12 @@ def parse_hook_input(data: object) -> HookInput:
     active = fields.get("stop_hook_active")
     if not isinstance(active, (bool, type(None))):
         raise ValueError("hook input stop_hook_active must be true or false")
+    response = json_object(fields.get("tool_response"))  # 도구마다 형식이 달라, 객체가 아니면 보지 않는다
     return HookInput(_text(fields, "hook_event_name"), _text(fields, "session_id"), _text(fields, "cwd"),
                      _text(fields, "scratchpad_dir"),
                      bool(active), _text(fields, "tool_use_id"),
-                     _text(tool_input, "file_path") or _text(tool_input, "notebook_path"))
+                     _text(tool_input, "file_path") or _text(tool_input, "notebook_path"),
+                     response is not None and response.get("type") == CREATED)
 
 
 def read_hook_input() -> HookInput:
@@ -170,6 +177,40 @@ def claim_notice(hook_input: HookInput, path: Path) -> bool:
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(str(path))
     return True
+
+
+def _names_path(hook_input: HookInput) -> Path:
+    name = hashlib.sha256(hook_input.tool_use_id.encode("utf-8")).hexdigest()
+    return session_dir(hook_input) / NAMES_DIR / f"{name}.json"
+
+
+def save_names(hook_input: HookInput, names: Mapping[Path, Sequence[str]]) -> None:
+    """셸 명령이 시작하기 전에 있던 파일(root마다 상대 경로)을 남긴다. tool_use_id가 없으면 남기지 않는다."""
+    if not hook_input.tool_use_id:
+        return
+    path = _names_path(hook_input)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {str(root): list(found) for root, found in names.items()}
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def take_names(hook_input: HookInput) -> dict[Path, frozenset[str]]:
+    """save_names가 남긴 목록을 읽고 지운다. 남긴 것이 없으면 빈 dict, 형식이 다르면 ValueError."""
+    path = _names_path(hook_input)
+    try:
+        fields = json_object(json.loads(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return {}
+    path.unlink()
+    if fields is None:
+        raise ValueError(f"{path}: must be a JSON object")
+    names: dict[Path, frozenset[str]] = {}
+    for root, value in fields.items():
+        found = string_tuple(value)
+        if found is None:
+            raise ValueError(f"{path}: {root} must be a list of strings")
+        names[Path(root)] = frozenset(found)
+    return names
 
 
 def edited_path(hook_input: HookInput) -> Path | None:
