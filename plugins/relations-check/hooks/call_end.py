@@ -17,10 +17,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from calls import (Edit, Span, ledger_dir, read_call_start, read_ledger, record_call_end,  # noqa: E402
                    record_shell_changes, scan_shell_changes, without_other_sessions)
-from links import Link, scan_links, scan_mentions_of, scan_related, scan_sides  # noqa: E402
+from links import scan_tied  # noqa: E402
 from messages import messages_dir  # noqa: E402
 from notices import new_files_notice, read_notice_text, shell_notice  # noqa: E402
-from relations import ConfigError, find_roots, read_config  # noqa: E402
+from relations import find_roots, read_valid_configs  # noqa: E402
+from scopes import scan_scopes  # noqa: E402
 from session import (HookInput, claim_notice, emit, python_ok, read_hook_input, root_starts,  # noqa: E402
                      take_names)
 
@@ -28,16 +29,14 @@ from session import (HookInput, claim_notice, emit, python_ok, read_hook_input, 
 def shell_changes(hook_input: HookInput, directory: Path, span: Span) -> list[tuple[Path, str, float]]:
     """명령 구간 span 동안 바뀐 파일들을 (root, root 기준 상대 경로, 수정 시각)으로 찾는다.
 
-    다른 세션의 Edit·Write 내역은 바뀐 파일이 있을 때만 읽는다. 명령 대부분은 파일을 바꾸지 않기 때문이다.
+    안쪽 root가 먼저 오고, 여러 root가 함께 보는 파일은 root마다 하나씩 나온다. 다른 세션의 Edit·Write 내역은 바뀐
+    파일이 있을 때만 읽는다. 명령 대부분은 파일을 바꾸지 않기 때문이다.
     """
     found: list[tuple[Path, str, float]] = []
     others: frozenset[tuple[str, float]] | None = None
-    for root in find_roots(root_starts(hook_input)):
-        try:
-            config = read_config(root)
-        except ConfigError:
-            continue
-        changes = scan_shell_changes(root, scan_related(config, scan_sides(config)), (span,))
+    for scope in scan_scopes(root_starts(hook_input)):
+        root = scope.config.root
+        changes = scan_shell_changes(root, scope.related, (span,))
         if not changes:
             continue
         if others is None:
@@ -46,30 +45,34 @@ def shell_changes(hook_input: HookInput, directory: Path, span: Span) -> list[tu
     return found
 
 
+def created_files(changes: list[tuple[Path, str, float]], claimed: set[Path],
+                  names_before: dict[Path, frozenset[str]]) -> list[tuple[Path, str]]:
+    """claimed 가운데 명령 전에 없던 파일을, 그 파일을 보는 가장 안쪽 root와 그 root 기준 상대 경로로 돌려준다.
+
+    names_before는 명령 전에 있던 파일이다. 명령 전에 목록을 남긴 root만 새로 만들었는지 판단할 수 있다.
+    """
+    before = {root / name for root, names in names_before.items() for name in names}
+    created: dict[Path, tuple[Path, str]] = {}
+    for root, name, _ in changes:
+        path = root / name
+        if root in names_before and path in claimed and path not in before:
+            created.setdefault(path, (root, name))
+    return list(created.values())
+
+
 def notice_for(hook_input: HookInput, changes: list[tuple[Path, str, float]],
                names_before: dict[Path, frozenset[str]]) -> str | None:
     """이 세션에서 처음 바뀐 파일마다 묶인 상대와 그 경로를 적은 파일을 모아 안내문을 만든다. 없으면 None.
 
-    names_before는 명령 전에 있던 파일이다. 여기 있는 root에서, 목록에 없던 파일을 새로 만든 파일로 안내한다.
+    바뀐 파일을 찾은 root뿐 아니라, 그 파일의 위쪽에 있는 관계 파일을 모두 본다.
     """
-    files: list[tuple[str, list[Link], list[str]]] = []
-    new_files: list[str] = []
-    for root in dict.fromkeys(root for root, _, _ in changes):
-        claimed = [name for change_root, name, _ in changes
-                   if change_root == root and claim_notice(hook_input, root / name)]
-        if not claimed:
-            continue
-        config = read_config(root)
-        links = {name: scan_links(config, name) for name in claimed}
-        mentions = scan_mentions_of(config, {name: {f for link in links[name] for f in link.files}
-                                             for name in claimed})
-        files += [(name, links[name], mentions[name]) for name in claimed]
-        if root in names_before:
-            new_files += [name for name in claimed if name not in names_before[root]]
-    if not files:
+    paths = dict.fromkeys(root / name for root, name, _ in changes)
+    claimed = [path for path in paths if claim_notice(hook_input, path)]
+    if not claimed:
         return None
     text = read_notice_text(messages_dir())
-    notices = (shell_notice(text, files), new_files_notice(text, new_files))
+    notices = (shell_notice(text, scan_tied(read_valid_configs(find_roots(claimed)), claimed)),
+               new_files_notice(text, created_files(changes, set(claimed), names_before)))
     return "\n".join(notice for notice in notices if notice) or None
 
 
@@ -85,8 +88,9 @@ def main() -> int:
     if start is None:
         return 0
     changes = shell_changes(hook_input, directory, Span(start, end))
+    mtimes = {str(root / name): mtime for root, name, mtime in changes}
     record_shell_changes(directory, hook_input.session_id, hook_input.tool_use_id,
-                         [Edit(str(root / name), mtime, end) for root, name, mtime in changes])
+                         [Edit(path, mtime, end) for path, mtime in mtimes.items()])
     message = notice_for(hook_input, changes, names_before)
     if message:
         emit({"hookSpecificOutput": {"hookEventName": hook_input.event or "PostToolUse", "additionalContext": message}})

@@ -24,7 +24,7 @@ The line below registers the release branch `release` as the marketplace and ins
 The hooks and the `relations-check` command run on the shell's `python3` (3.9 or later) and use only the standard library.
 
 ## The relations file
-It lives at `docs/relations.json`, and the directory that holds `docs/` is the base (root) of the relation paths. The plugin looks for the relations file by walking up from the edited file, so even when the session was opened in another project, the relations of the root the edited file belongs to apply.
+It lives at `docs/relations.json`, and the directory that holds `docs/` is the base (root) of the relation paths. The plugin walks up from the edited file and uses every relations file it finds, so the relations of every root that contains the edited file apply even when the session was opened in another project. To keep more than one relations file in a repository, see "Several relations files".
 
 | Key | Value |
 |---|---|
@@ -58,6 +58,13 @@ One relation:
 ### Name pairs
 `X.md`, `X.<tag>.md` and `X.guide.<tag>.md` (`<tag>` taken from `pair_tags`) are tied to each other without being recorded in the relations file. When the same pair is also recorded as a relation, the relation's `why` is used.
 
+### Several relations files
+One repository can keep several relations files. For example, relations that span the whole repository go in the top-level `docs/relations.json`, and those of a single plugin in `plugins/<plugin>/docs/relations.json`.
+
+- **Where to record:** Record a relation in the relations file of the innermost root that contains both of the files it ties.
+- **What applies:** Every relations file above a file applies to it. When the same tied file comes up in several relations files, it is reported once, from the innermost of them. `pair_tags`, `scan` and `ignore` apply only to the relations file they are written in.
+- **Connected relations files:** When an inner relations file lies in the `scan` range of an outer one, or a relation of the outer one points at it, the two count as connected. For each place the session works in ("Roots checked" under "Hooks"), the hooks watch the nearest relations file and the ones connected to it, looking for files changed by shell commands and for relations that no longer point at any file. So when you split a relations file, make sure the `scan` of the outer one covers the inner one. A copy of the repository outside the `scan` range of the outer one (for example, a git worktree made inside the repository) is not connected, so a session working in that copy does not count files changed in the original repository as its own changes.
+
 ## Reading index
 The tables in `docs/REFERENCES.md`, which people skim, are generated from the relations file. Put the two lines below for each kind where its table goes, and `relations-check render --write` replaces what lies between them with a new table. Text outside the two lines stays as people wrote it.
 
@@ -80,7 +87,7 @@ The index and the relations file have no translations. To read the relations in 
 - **New files:** A new file is one that has just appeared and either matches a path pattern of a relation or lies in the `scan` range. Often no relation has been recorded for it yet, so naming the tied files is not enough; the hooks also have Claude check whether there is a relation to record. A file that was renamed or moved counts as new as well.
 - **What is judged:** Each time a response ends, the hook judges the files changed since the previous response was judged. So a tied file changed in an earlier response does not count as changing together with this one. If another hook that runs when a response ends blocks it and the response goes on, the changes this hook already let through are judged again together with the new ones. Changes made after this hook itself blocks are judged together with the next response.
 - **When it does not report again:** If Claude is continuing because this hook blocked, the response goes through, so the same response is not blocked twice. `stop_hook_active` is true after another hook's block as well, so the hook also checks whether it was the one that blocked. A warning already given does not block again until the changed file is edited again, so that a difference left on purpose does not block every response. A relation that points at no file is reported once per session, and the notice right after an edit is given once per file per session.
-- **Roots checked:** The roots of the edited files, and the roots of the session project (`CLAUDE_PROJECT_DIR`), the current working directory and the Claude config directory (`CLAUDE_CONFIG_DIR` or `~/.claude`).
+- **Roots checked:** The files tied to a changed file are looked for in every root above it. Files changed by shell commands and relations that no longer point at any file are looked for in the root nearest to each of these places and in the roots connected to it ("Several relations files"): the edited files, the session project (`CLAUDE_PROJECT_DIR`), the current working directory and the Claude config directory (`CLAUDE_CONFIG_DIR` or `~/.claude`).
 - **What it keeps:** The session's state goes under the hook input's `scratchpad_dir` (without one, under `relations-check/<session id>/` in the temporary directory). The records of tool calls go under `relations-check/<user>/ledger/` in the temporary directory, which every session on this computer shares. These records are how files other sessions changed are told apart, and they are removed after 24 hours.
 - **Failures:** If `python3` is older than 3.9 or a script fails, the hook ends without doing anything, so a broken hook never blocks the work.
 
@@ -89,12 +96,12 @@ Use it to run by hand the checks the hooks make, or to check the relations file 
 
 | Command | What it does |
 |---|---|
-| `relations-check links FILE...` | Shows, for each file, the tied files and the files that write its path out |
-| `relations-check pending FILE...` | Treats the FILEs as changed and shows the tied files that did not change with them. Exit status 1 if there are any |
-| `relations-check audit [ROOT]` | Checks that every relation points at real files. Exit status 1 if there is a problem |
-| `relations-check render [ROOT] [--write]` | Regenerates the tables of the reading index. Without `--write`, it only prints the result |
+| `relations-check links FILE...` | Shows, for each file, the tied files and the files that write its path out. When several relations files lie above the file, the output is grouped by root |
+| `relations-check pending FILE...` | Treats the FILEs as changed and shows the tied files that did not change with them, grouped by root. Exit status 1 if there are any |
+| `relations-check audit [ROOT]` | Checks that every relation in the relations file nearest to ROOT points at real files. Exit status 1 if there is a problem |
+| `relations-check render [ROOT] [--write]` | Regenerates the tables of the reading index from the relations file nearest to ROOT. Without `--write`, it only prints the result |
 
-If the relations file does not fit the format, every problem is printed and the command ends with exit status 2.
+Without ROOT, the search starts from the current working directory. If the relations file does not fit the format, every problem is printed and the command ends with exit status 2.
 
 ## Catching misses
 - Every notice says that the list holds only recorded relations and name pairs, that the changed names and values should be searched for, and that when a file had to change but such a search does not reach it, its link is recorded in the same change.

@@ -1,11 +1,11 @@
 {
   "$comment": "Text the hooks pass to Claude, read by scripts/notices.py. In English because an agent reads it. The code fills in each {name}. not_exhaustive is the sentence README.ko.md '놓침을 줄이는 장치' describes.",
-  "edit_head": "relations-check: `{rel_path}` is tied to other files.",
+  "edit_head": "relations-check: `{name}` (under `{root}`) is tied to other files.",
   "edit_links_head": "Tied by the relations file or the name-pair rule:",
   "edit_mentions": "Files that name this path: {names}.",
   "edit_tail": "Check whether this change makes any of them wrong.",
   "pending_head": "relations-check: these files changed in this session while files tied to them did not.",
-  "changed_line": "- `{changed}` (under `{root}`)",
+  "file_line": "- `{name}` (under `{root}`)",
   "more_changed": "- … and {count} more changed files",
   "pending_tail": "Read each tied file and update it when this session's change makes it wrong. Mention the check in your reply only when it led you to change a file or the relations file, or left something for the user to decide.",
   "unmatched_head": "relations-check: these relations point at no file, so they no longer check anything.",
@@ -15,11 +15,11 @@
   "link_line": "  - {target}: {why}",
   "more_links": "  - … and {count} more",
   "more_names": " and {count} more",
+  "names_under_root": "{names} (under `{root}`)",
   "not_exhaustive": "This list holds only recorded relations and name pairs. Search for the names and values you changed as well. When you find a file that had to change but that such a search does not reach, record that link in the same change.",
   "skill_hint": "The relations-check:relations skill covers how to handle this and how to record a relation.",
-  "config_error": "relations-check: {path} is invalid, so no links were checked:\n{error}",
+  "config_error": "relations-check: {path} is invalid, so its links were not checked:\n{error}",
   "shell_head": "relations-check: the shell command changed files that are tied to other files.",
-  "shell_file": "- `{rel_path}`",
   "shell_mentions": "  - Files that name this path: {names}.",
   "new_files": "relations-check: new files: {names}. Check whether any of them is tied to an existing file in a way a search cannot find, as the relations-check:relations skill sets out, and record that relation. If none is, as with most new files, there is nothing to do."
 }

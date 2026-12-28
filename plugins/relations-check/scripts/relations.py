@@ -107,30 +107,40 @@ def parse_config(root: Path, data: object) -> Config:
     return Config(root, tuple(relations), lists["pair_tags"], lists["scan"], lists["ignore"])
 
 
-def find_root(path: Path) -> Path | None:
-    """path에서 위로 올라가며 관계 파일을 가진 첫 디렉터리를 찾는다. 없으면 None."""
+def find_roots_above(path: Path) -> list[Path]:
+    """path에서 위로 올라가며 관계 파일을 가진 디렉터리를 모두 찾는다. 가까운 것이 먼저 온다."""
     start = path if path.is_dir() else path.parent
-    for directory in (start, *start.parents):
-        if (directory / RELATIONS_FILE).is_file():
-            return directory
-    return None
+    return [directory for directory in (start, *start.parents) if (directory / RELATIONS_FILE).is_file()]
 
 
-def find_roots(starts: Iterable[Path]) -> list[Path]:
-    """starts마다 관계 파일을 가진 root를 찾아, 겹치지 않게 처음 나온 순서로 돌려준다. 없는 경로는 건너뛴다."""
-    roots: list[Path] = []
-    for start in starts:
-        root = find_root(start.resolve()) if start.exists() else None
-        if root is not None and root not in roots:
-            roots.append(root)
-    return roots
+def find_roots(paths: Iterable[Path]) -> list[Path]:
+    """paths마다 위쪽에 있는 root를 모두 찾아, 겹치지 않게 안쪽 것부터 돌려준다."""
+    return sorted({root for path in paths for root in find_roots_above(path)}, key=inner_first)
+
+
+def inner_first(root: Path) -> tuple[int, str]:
+    """안쪽 디렉터리가 먼저 오게 하는 정렬 기준. 깊이가 같으면 이름 순서다."""
+    return -len(root.parts), str(root)
 
 
 def read_config(root: Path) -> Config:
-    """root의 관계 파일을 읽어 검사한다. JSON이 아니거나 형식이 틀리면 ConfigError."""
-    path = root / RELATIONS_FILE
+    """root의 관계 파일을 읽어 검사한다. JSON이 아니거나 형식이 틀리면 ConfigError.
+
+    오류의 글에는 어느 파일인지 적지 않는다. 부르는 쪽이 root의 경로와 함께 알린다.
+    """
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads((root / RELATIONS_FILE).read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
-        raise ConfigError(f"{path}: not JSON ({error})") from None
+        raise ConfigError(f"not JSON ({error})") from None
     return parse_config(root, data)
+
+
+def read_valid_configs(roots: Iterable[Path]) -> list[Config]:
+    """roots의 관계 파일을 받은 순서대로 읽는다. 형식에 맞지 않는 것은 건너뛴다."""
+    configs: list[Config] = []
+    for root in roots:
+        try:
+            configs.append(read_config(root))
+        except ConfigError:
+            continue
+    return configs

@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Sequence
 
-from links import Link, Pending, Unmatched
+from links import Link, Pending, Tied, Unmatched
 from messages import read_messages
 
 NOTICE_FILE = "notices.json"
@@ -27,7 +27,7 @@ class NoticeText:
     edit_mentions: str
     edit_tail: str
     pending_head: str
-    changed_line: str
+    file_line: str
     more_changed: str
     pending_tail: str
     unmatched_head: str
@@ -37,11 +37,11 @@ class NoticeText:
     link_line: str
     more_links: str
     more_names: str
+    names_under_root: str
     not_exhaustive: str
     skill_hint: str
     config_error: str
     shell_head: str
-    shell_file: str
     shell_mentions: str
     new_files: str
 
@@ -66,53 +66,66 @@ def _names(text: NoticeText, mentions: Sequence[str]) -> str:
     return names
 
 
-def edit_notice(text: NoticeText, rel_path: str, links: list[Link], mentions: list[str]) -> str | None:
-    """파일을 고친 직후의 안내. 묶인 상대도 이름을 적은 파일도 없으면 None."""
-    if not links and not mentions:
+def edit_notice(text: NoticeText, tied: Sequence[Tied]) -> str | None:
+    """파일 하나를 고친 직후의 안내. tied는 그 파일을 root마다 찾은 결과다.
+
+    묶인 상대도 경로를 적은 파일도 없는 root는 싣지 않고, 실을 것이 없으면 None.
+    """
+    lines: list[str] = []
+    for item in _with_partners(tied):
+        lines.append(text.edit_head.format(name=item.name, root=item.root))
+        if item.links:
+            lines.append(text.edit_links_head)
+            lines += _link_lines(text, item.links)
+        if item.mentions:
+            lines.append(text.edit_mentions.format(names=_names(text, item.mentions)))
+    if not lines:
         return None
-    lines = [text.edit_head.format(rel_path=rel_path)]
-    if links:
-        lines.append(text.edit_links_head)
-        lines += _link_lines(text, links)
-    if mentions:
-        lines.append(text.edit_mentions.format(names=_names(text, mentions)))
     lines.append(" ".join((text.edit_tail, text.not_exhaustive, text.skill_hint)))
     return "\n".join(lines)
 
 
-def shell_notice(text: NoticeText, files: Sequence[tuple[str, list[Link], list[str]]]) -> str | None:
-    """셸 명령이 끝난 직후의 안내. files는 (바뀐 파일, 묶인 상대, 그 경로를 적은 파일)이다.
+def shell_notice(text: NoticeText, tied: Sequence[Tied]) -> str | None:
+    """셸 명령이 끝난 직후의 안내. tied는 바뀐 파일들을 root마다 찾은 결과다.
 
-    묶인 상대도 경로를 적은 파일도 없는 파일은 싣지 않고, 실을 것이 없으면 None.
+    묶인 상대도 경로를 적은 파일도 없는 것은 싣지 않고, 실을 것이 없으면 None.
     """
-    shown = [(rel_path, links, mentions) for rel_path, links, mentions in files if links or mentions]
+    shown = _with_partners(tied)
     if not shown:
         return None
     lines = [text.shell_head]
-    for rel_path, links, mentions in shown[:MAX_ITEMS]:
-        lines.append(text.shell_file.format(rel_path=rel_path))
-        lines += _link_lines(text, links)
-        if mentions:
-            lines.append(text.shell_mentions.format(names=_names(text, mentions)))
+    for item in shown[:MAX_ITEMS]:
+        lines.append(text.file_line.format(name=item.name, root=item.root))
+        lines += _link_lines(text, item.links)
+        if item.mentions:
+            lines.append(text.shell_mentions.format(names=_names(text, item.mentions)))
     if len(shown) > MAX_ITEMS:
         lines.append(text.more_changed.format(count=len(shown) - MAX_ITEMS))
     lines.append(" ".join((text.edit_tail, text.not_exhaustive, text.skill_hint)))
     return "\n".join(lines)
 
 
-def new_files_notice(text: NoticeText, names: Sequence[str]) -> str | None:
-    """새로 만든 파일(names)에 적을 관계가 있는지 확인하라는 안내. names가 비었으면 None."""
-    return text.new_files.format(names=_names(text, names)) if names else None
+def _with_partners(tied: Sequence[Tied]) -> list[Tied]:
+    """묶인 상대나 경로를 적은 파일이 있는 것만 남긴다."""
+    return [item for item in tied if item.links or item.mentions]
 
 
-def stop_reason(text: NoticeText, pending: list[tuple[str, Pending]],
-                unmatched: list[tuple[str, Unmatched]]) -> str:
-    """응답을 마치려 할 때 막는 이유. pending은 (root, Pending), unmatched는 (관계 파일 경로, Unmatched)의 목록이다."""
+def new_files_notice(text: NoticeText, files: Sequence[tuple[Path, str]]) -> str | None:
+    """새로 만든 파일(root, root 기준 상대 경로)에 적을 관계가 있는지 확인하라는 안내. files가 비었으면 None."""
+    if not files:
+        return None
+    groups = [text.names_under_root.format(names=_names(text, [name for at, name in files if at == root]), root=root)
+              for root in dict.fromkeys(root for root, _ in files)]
+    return text.new_files.format(names="; ".join(groups))
+
+
+def stop_reason(text: NoticeText, pending: Sequence[Pending], unmatched: Sequence[tuple[str, Unmatched]]) -> str:
+    """응답을 마치려 할 때 막는 이유. unmatched는 (관계 파일 경로, Unmatched)의 목록이다."""
     lines: list[str] = []
     if pending:
         lines.append(text.pending_head)
-        for root, item in pending[:MAX_ITEMS]:
-            lines.append(text.changed_line.format(changed=item.changed, root=root))
+        for item in pending[:MAX_ITEMS]:
+            lines.append(text.file_line.format(name=item.changed, root=item.root))
             lines += _link_lines(text, item.links)
         if len(pending) > MAX_ITEMS:
             lines.append(text.more_changed.format(count=len(pending) - MAX_ITEMS))
@@ -129,5 +142,5 @@ def stop_reason(text: NoticeText, pending: list[tuple[str, Pending]],
 
 
 def config_error_notice(text: NoticeText, path: str, error: str) -> str:
-    """관계 파일(path)이 형식에 맞지 않아 아무것도 검사하지 못했다는 안내."""
+    """관계 파일(path)이 형식에 맞지 않아 거기에 적힌 관계를 검사하지 못했다는 안내."""
     return text.config_error.format(path=path, error=error)
