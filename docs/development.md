@@ -24,6 +24,7 @@ Do not commit directly to `main` or `release`. Make a change on a working branch
 
 - One pull request holds one unit of work. Its commits are the steps of that work: each can be reverted on its own and passes 'Checks' on its own. A fix made in answer to review is a new commit, not an amended one.
 - Write the pull request title in English, in the commit title format ('Commit messages'), and the description mainly in Korean, though English is also accepted. In the description give the background, what changes and why, where reviewers should look and how it was verified. Mention something the branch leaves out only when a reviewer would look for it there, and leave out follow-up plans the branch does not touch and context that someone reading only this repository cannot know.
+- Open a pull request as a draft, and mark it ready for review once you want it reviewed. Claude then reviews it once. The [review instructions](../REVIEW.md) set out the criteria, and the [repository administration guide](repository-admin.md) explains how to use and set up the reviews.
 - Merge by rebase when the branch has one commit and by squash when it has several. The squash commit's title is the pull request title followed by `(#number)`, and its body follows 'Commit messages'.
 - Merging `main` into `release` is a release, so it follows 'Branches and versions'.
 - A change on a working branch can be tried at once through the local registration in 'Trying changes'; a local directory serves the branch currently checked out.
@@ -85,6 +86,8 @@ The sources are the Korean documents (`*.ko.md`), in the language of those who w
 |---|---|
 | `.claude-plugin/marketplace.json` | The marketplace name, owner and plugin list |
 | `plugins/<plugin>/` | One plugin. How to use it is in its README |
+| `REVIEW.md` | The instructions Claude follows when it reviews a pull request |
+| `.github/` | The Claude review workflow and the Dependabot configuration. The [repository administration guide](repository-admin.md) explains how to maintain them |
 | `docs/relations.json` | The relations between files in this repository. Read by `relations-check` |
 | `docs/REFERENCES.md` | An index showing those relations as tables. Generated from `relations.json` |
 

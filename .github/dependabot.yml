@@ -1,0 +1,20 @@
+# 의존성을 새 버전으로 올리는 PR을 Dependabot이 열게 한다. 처리하는 법: docs/repository-admin.ko.md
+# 패키지 관리 파일(예: Cargo.toml)이 있는 플러그인을 더하면 그 디렉터리의 항목도 여기에 더한다.
+
+version: 2
+updates:
+  # 워크플로의 액션. 커밋 SHA로 고정했으므로 SHA와 옆 주석의 버전을 함께 올린다
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      time: "09:00"
+      timezone: "Asia/Seoul"
+    # 나온 지 7일 이상 지난 버전만 받아, 문제가 있어 곧 거둬들이는 버전을 피한다
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore"
+    groups:
+      actions:
+        update-types: ["minor", "patch"]
