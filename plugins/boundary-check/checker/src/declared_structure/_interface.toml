@@ -1,0 +1,20 @@
+role = "선언한 구조: 인터페이스 파일과 검사 설정을 읽고, 파일마다 속한 경계와 누가 무엇을 써도 되는지 답한다"
+hides = "선언을 적는 형식을 어떻게 읽는지와, 쓸 수 있는지를 어떻게 계산하는지"
+
+[public]
+"declarations.rs" = "프로젝트의 선언을 모두 읽고 서로 맞는지까지 본 결과"
+"declaration_problem.rs" = "선언에서 찾은 문제"
+"declaration_files/interface.rs" = "인터페이스 파일 하나의 내용"
+"declaration_files/settings.rs" = "검사 설정의 내용과, 파일의 분류"
+"access/structure.rs" = "소속, 쓸 수 있는 파일과 쓸 수 없는 까닭, 순환, 영향을 받는 범위"
+"overview/structure_record.rs" = "구조 기록 만들기"
+"overview/structure_diagram.rs" = "구조도 그리기"
+
+[owned_state]
+"file: _interface.toml" = "경계마다 적은 선언"
+"file: boundary-check.toml" = "검사 설정"
+"file: _structure.toml" = "인터페이스 파일에서 뽑아 만드는 구조 기록"
+
+[private_libraries]
+"toml" = "선언 파일의 형식을 읽는다"
+"globset" = "파일이 검사 설정의 패턴에 맞는지 본다"

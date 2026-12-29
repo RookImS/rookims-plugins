@@ -1,0 +1,10 @@
+role = "규칙 검사기: 프로젝트의 파일을 읽어 디렉터리 경계 규칙에 어긋난 곳을 찾는다"
+hides = "어떤 언어와 분석기로 만들었고, 어떤 차례로 판정하는지"
+
+[public.entry_points]
+"src/main.rs" = "셸, 훅, CI가 명령으로 실행한다"
+
+[relations]
+"src/declared_structure -> src/project_files" = "인터페이스 파일과 검사 설정을 읽는다"
+"src/violations -> src/project_files" = "어긋난 곳을 경로로 가리킨다"
+"src/violations -> src/declared_structure" = "선언에서 찾은 문제를 받는다"

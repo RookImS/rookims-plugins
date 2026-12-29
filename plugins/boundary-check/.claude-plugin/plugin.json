@@ -1,0 +1,6 @@
+{
+  "name": "boundary-check",
+  "description": "Splits a codebase into directory boundaries and checks that code uses only the files each boundary opens.",
+  "author": {"name": "RookImS"},
+  "license": "MIT"
+}

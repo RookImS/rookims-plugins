@@ -1,0 +1,33 @@
+[package]
+name = "boundary-check"
+version = "0.0.0"
+description = "Checks that a codebase follows the directory boundary rules"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+# 쓰는 쪽(user)과 쓰이는 쪽(used)은 규칙과 검사 설정에서 짝으로 쓰는 낱말이다.
+similar_names = "allow"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+globset = "0.4.22"
+ignore = "0.4.35"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+
+[dev-dependencies]
+fastrand = "2.5.0"
+strum = { version = "0.28.0", features = ["derive"] }
+tempfile = "3.27.0"

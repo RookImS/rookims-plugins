@@ -3,7 +3,7 @@
   "version": 1,
   "pair_tags": ["ko"],
   "scan": ["*.md", "docs/**", "plugins/**"],
-  "ignore": ["**/__pycache__/**", "**/*.pyc", "**/.DS_Store"],
+  "ignore": ["**/__pycache__/**", "**/*.pyc", "**/.DS_Store", "**/target/**"],
   "relations": [
     {
       "from": "docs/REFERENCES.md", "to": "docs/relations.json", "kind": "doc-doc",
