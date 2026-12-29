@@ -1,18 +1,15 @@
 name: Claude Code Review
 
-# Claude(claude-code-action)가 PR을 읽기 전용으로 리뷰하고 질문에 답한다. 파일을 고치거나 커밋·push·승인하지 않는다.
-# - claude-pr-review: PR마다 처음 한 번 리뷰한다. 이미 리뷰한 PR은 건너뛰고 성공으로 끝나며, 요약 댓글을 남기지
-#   못하면 실패한다. 그래서 필수 상태 검사로 지정하면 리뷰가 끝나기 전에는 병합할 수 없다.
-# - claude-mention: 저장소 소유자가 댓글에 @claude를 쓰면 답한다.
+# Claude(claude-code-action)가 PR마다 처음 한 번 읽기 전용으로 리뷰한다. 파일을 고치거나 커밋·push·승인하지 않는다.
+# 이미 리뷰한 PR은 건너뛰고 성공으로 끝나며, 요약 댓글을 남기지 못하면 실패한다. 그래서 claude-pr-review를 필수 상태
+# 검사로 지정하면 리뷰가 끝나기 전에는 병합할 수 없다.
+# 댓글로 시작하는 작업은 이 파일에 넣지 않고 claude-mention.yml에 둔다. 여기에 넣으면 코드 줄에 댓글이 달릴 때마다
+# 건너뛴 claude-pr-review가 같은 커밋에 생기고, 필수 상태 검사는 건너뛴 작업을 통과로 친다.
 # 준비, 사용법, 이렇게 정한 이유: docs/repository-admin.ko.md
 
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
-  issue_comment:
-    types: [created]
-  pull_request_review_comment:
-    types: [created]
 
 permissions:
   contents: read
@@ -25,7 +22,7 @@ jobs:
     # - Dependabot이 액션 버전을 올리는 PR: 이 파일을 바꾸므로 Claude 앱이 토큰을 내주지 않는다
     # - Dependabot 밖의 봇이 시작한 실행
     if: >-
-      github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !startsWith(github.event.pull_request.head.ref, 'dependabot/github_actions/') &&
       (github.event.sender.type != 'Bot' || github.event.sender.login == 'dependabot[bot]')
@@ -108,36 +105,3 @@ jobs:
             echo "::error title=Claude 리뷰 없음::요약 댓글이 달리지 않았습니다. docs/repository-admin.ko.md의 '문제 해결'을 보세요."
             exit 1
           fi
-
-  claude-mention:
-    # 공개 저장소에서는 누구나 댓글을 달 수 있으므로 소유자의 댓글에만 반응한다
-    if: >-
-      (github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment') &&
-      contains(github.event.comment.body, '@claude') &&
-      github.event.comment.author_association == 'OWNER' && github.event.sender.type != 'Bot'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: read
-      issues: read
-      id-token: write
-      actions: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-
-      # prompt가 없으면 액션은 파일 편집과 git 명령을 스스로 허용한다. 거부가 허용보다 우선하므로 거부 목록으로 막는다.
-      # acceptEdits 모드는 액션의 기본값(auto)과 달리 허용 목록 밖의 도구를 거부한다.
-      - name: Answer the @claude request (read-only)
-        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          claude_args: |
-            --model claude-opus-5-5
-            --permission-mode acceptEdits
-            --max-turns 20
-            --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
-            --append-system-prompt "You are a read-only assistant on this public repository. When asked to review, apply REVIEW.md at the repository root. Never edit files, commit, or push; when a change is requested, describe it precisely and leave it to a human. Never quote secrets or personal data. Reply in Korean."
