@@ -13,7 +13,7 @@ A guide for whoever looks after this repository's automatic reviews, dependency 
 | Dependabot version updates | On the 1st of each month | Opens pull requests that update dependencies to newly released versions |
 | Dependabot security updates | When a vulnerability in a dependency becomes known | Opens a pull request that updates the dependency to a fixed version |
 
-The first two are defined in [`claude-code-review.yml`](../.github/workflows/claude-code-review.yml) and version updates in [`dependabot.yml`](../.github/dependabot.yml). Security updates are turned on in the repository settings.
+`claude-pr-review` is defined in [`claude-code-review.yml`](../.github/workflows/claude-code-review.yml), `claude-mention` in [`claude-mention.yml`](../.github/workflows/claude-mention.yml), and version updates in [`dependabot.yml`](../.github/dependabot.yml). Security updates are turned on in the repository settings. Do not merge the two workflows into one file: every comment on a line of code would then add a skipped `claude-pr-review` check, and the required check could appear to have passed before the review is finished.
 
 ## Claude reviews
 ### Using them
@@ -35,7 +35,7 @@ The first two are defined in [`claude-code-review.yml`](../.github/workflows/cla
 Reviews use the subscription allowance of whoever created the token.
 
 ### Behaviour to be aware of
-- **Pull requests that change the workflow are not reviewed.** The Claude app issues a token only when the pull request's `claude-code-review.yml` is the same as the one on `main`. This keeps a pull request from editing the workflow to use the app's permissions. `claude-pr-review` fails on such a pull request, so a person reviews it and merges it by bypassing the required check.
+- **Pull requests that change the review workflow are not reviewed automatically.** The Claude app issues a token only when the workflow file being run is the same as the one on `main`. This keeps anyone from using the app's permissions by editing the workflow in a pull request. `claude-pr-review` fails on a pull request that changes `claude-code-review.yml`, so a person has to review it and bypass the required check to merge it.
 - **Pull requests from forks are skipped.** Runs from forks receive no secrets, and the action that runs the reviews (`claude-code-action`) does not handle pull requests from forks either. Mentioning `@claude` there gets no answer.
 - **A skipped job counts as passing a required check.** Pull requests from forks and Dependabot's updates to GitHub Actions can be merged without a Claude review, so a person reviews them.
 - **Run logs are public.** Turning on the action's `show_full_output` would leave everything Claude read in the log, so keep it off.
@@ -72,4 +72,4 @@ Merge methods are limited in the rules for `main` rather than for the whole repo
 | `claude-pr-review` fails with `Claude 리뷰 없음` | If the review step's log has `Skipping action due to workflow validation`, the pull request changed the workflow (see 'Behaviour to be aware of'). Otherwise, check whether the token has expired, or whether the usage limit or the turn limit (`--max-turns`) was exceeded |
 | The review step fails because it gets no app token | Whether the Claude app is installed on this repository |
 | Authentication fails only on Dependabot's pull requests | Whether the token is registered as a Dependabot secret too |
-| `@claude` gets no answer | Whether the comment came from the owner's account, whether the pull request is from a fork, and, for a comment on a line of code, whether the pull request changed the workflow |
+| `@claude` gets no answer | Whether the comment came from the owner's account, whether the pull request is from a fork, and, for a comment on a line of code, whether the pull request changed `claude-mention.yml` |

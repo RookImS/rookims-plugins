@@ -12,7 +12,7 @@
 | Dependabot 버전 업데이트 | 매달 1일 | 새 버전이 나온 의존성을 올리는 PR을 연다 |
 | Dependabot 보안 업데이트 | 의존성에서 취약점이 알려질 때 | 고친 버전으로 올리는 PR을 연다 |
 
-앞의 둘은 [`claude-code-review.yml`](../.github/workflows/claude-code-review.yml), 버전 업데이트는 [`dependabot.yml`](../.github/dependabot.yml)이 정한다. 보안 업데이트는 저장소 설정으로 켠다.
+`claude-pr-review`는 [`claude-code-review.yml`](../.github/workflows/claude-code-review.yml), `claude-mention`은 [`claude-mention.yml`](../.github/workflows/claude-mention.yml), 버전 업데이트는 [`dependabot.yml`](../.github/dependabot.yml)이 정한다. 보안 업데이트는 저장소 설정으로 켠다. 두 워크플로는 한 파일로 합치지 않는다. 합치면 코드 줄에 댓글이 달릴 때마다 건너뛴 `claude-pr-review` 검사가 생겨, 리뷰가 끝나기 전에 필수 검사를 통과한 것으로 보일 수 있다.
 
 ## Claude 리뷰
 ### 쓰는 법
@@ -34,7 +34,7 @@
 리뷰는 토큰을 만든 사람의 구독 사용량을 쓴다.
 
 ### 알아 둘 동작
-- **워크플로를 바꾸는 PR은 리뷰되지 않는다.** Claude 앱은 PR의 `claude-code-review.yml`이 `main`의 것과 같을 때만 토큰을 내준다. PR에서 워크플로를 고쳐 앱의 권한을 쓰지 못하게 하려는 것이다. 이런 PR에서는 `claude-pr-review`가 실패하므로, 사람이 리뷰하고 필수 검사를 우회해 병합한다.
+- **리뷰 워크플로를 바꾸는 PR은 자동으로 리뷰되지 않는다.** Claude 앱은 실행되는 워크플로 파일이 `main`의 것과 같을 때만 토큰을 내준다. PR에서 워크플로를 고쳐 앱의 권한을 쓰지 못하게 하려는 것이다. `claude-code-review.yml`을 바꾸는 PR에서는 `claude-pr-review`가 실패하므로, 사람이 리뷰하고 필수 검사를 우회해 병합한다.
 - **포크에서 온 PR은 건너뛴다.** 포크의 실행은 시크릿을 받지 못하고, 리뷰에 쓰는 액션(`claude-code-action`)도 포크의 PR을 처리하지 않는다. `@claude`로 불러도 답하지 않는다.
 - **건너뛴 작업은 필수 검사를 통과한 것으로 친다.** 포크에서 온 PR과 Dependabot의 액션 업데이트 PR은 Claude 리뷰 없이 병합할 수 있으므로 사람이 직접 리뷰한다.
 - **실행 로그는 공개된다.** 액션의 `show_full_output`을 켜면 Claude가 읽은 내용이 모두 로그에 남으므로 켜지 않는다.
@@ -71,4 +71,4 @@
 | `claude-pr-review`가 `Claude 리뷰 없음`으로 실패한다 | 리뷰 단계의 로그에 `Skipping action due to workflow validation`이 있으면 PR이 워크플로를 바꾼 것이다('알아 둘 동작'). 없으면 토큰이 만료되었는지, 사용 한도나 턴 수(`--max-turns`)를 넘었는지 본다 |
 | 리뷰 단계가 앱 토큰을 받지 못해 실패한다 | Claude 앱이 이 저장소에 설치되어 있는지 |
 | Dependabot PR에서만 인증이 실패한다 | Dependabot 시크릿에도 토큰을 등록했는지 |
-| `@claude`에 답이 없다 | 소유자의 계정으로 단 댓글인지, 포크에서 온 PR인지, 코드 줄에 단 댓글이면 PR이 워크플로를 바꿨는지 |
+| `@claude`에 답이 없다 | 소유자의 계정으로 단 댓글인지, 포크에서 온 PR인지, 코드 줄에 단 댓글이면 PR이 `claude-mention.yml`을 바꿨는지 |
