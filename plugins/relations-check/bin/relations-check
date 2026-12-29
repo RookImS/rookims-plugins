@@ -40,6 +40,7 @@ class CliText:
     help_write: str
     no_root: str
     file_line: str
+    file_line_one_of_roots: str
     tied_line: str
     tied_file: str
     names_it: str
@@ -91,6 +92,14 @@ def audit_problems(text: CliText, config: Config) -> list[str]:
     return problems
 
 
+def print_file(text: CliText, configs: list[Config], root: Path, name: str) -> None:
+    """root 하나에서 찾은 결과의 머리 줄로 파일의 절대 경로를 출력한다. 파일이 여러 root에 들어 있으면,
+    아래에 적히는 상대 경로가 어느 root 기준인지도 적는다."""
+    path = root / name
+    several = sum(path.is_relative_to(config.root) for config in configs) > 1
+    print((text.file_line_one_of_roots if several else text.file_line).format(path=path, root=root))
+
+
 def print_links(text: CliText, links: tuple[Link, ...], with_files: bool) -> None:
     for link in links:
         print(text.tied_line.format(via=link.via, target=link.target, why=link.why))
@@ -99,8 +108,9 @@ def print_links(text: CliText, links: tuple[Link, ...], with_files: bool) -> Non
 
 
 def run_links(text: CliText, paths: list[Path]) -> int:
-    for item in scan_tied(read_configs_above(text, paths), [path.resolve() for path in paths]):
-        print(text.file_line.format(name=item.name, root=item.root))
+    configs = read_configs_above(text, paths)
+    for item in scan_tied(configs, [path.resolve() for path in paths]):
+        print_file(text, configs, item.root, item.name)
         print_links(text, item.links, with_files=True)
         for name in item.mentions:
             print(text.names_it.format(name=name))
@@ -108,9 +118,10 @@ def run_links(text: CliText, paths: list[Path]) -> int:
 
 
 def run_pending(text: CliText, paths: list[Path]) -> int:
-    pending = scan_pending(read_configs_above(text, paths), {path.resolve() for path in paths})
+    configs = read_configs_above(text, paths)
+    pending = scan_pending(configs, {path.resolve() for path in paths})
     for item in pending:
-        print(text.file_line.format(name=item.changed, root=item.root))
+        print_file(text, configs, item.root, item.changed)
         print_links(text, item.links, with_files=False)
     return 1 if pending else 0
 
