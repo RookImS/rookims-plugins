@@ -87,8 +87,11 @@ claude plugin install relations-check@rookims-plugins
 | `plugins/<플러그인>/` | 플러그인 하나. 쓰는 법은 그 안의 README에 있다 |
 | `REVIEW.md` | Claude가 PR을 리뷰할 때 따르는 지침 |
 | `.github/` | Claude 리뷰 워크플로와 Dependabot 설정. 관리하는 방법은 [저장소 관리 안내](repository-admin.ko.md)에 있다 |
-| `docs/relations.json` | 이 저장소 파일 사이의 관계. `relations-check`가 읽는다 |
-| `docs/REFERENCES.md` | 위 관계를 표로 보여 주는 색인. `relations.json`에서 만든다 |
+| `docs/relations.json` | 한 플러그인 안에서 끝나지 않는 파일 사이의 관계. `relations-check`가 읽는다 |
+| `docs/REFERENCES.md` | 위 관계를 표로 보여 주는 색인. `docs/relations.json`에서 만든다 |
+| `plugins/<플러그인>/docs/relations.json` | 그 플러그인 안의 파일 사이의 관계 |
+
+관계를 어느 관계 파일에 적을지는 관계가 걸친 범위로 정한다. 묶인 두 파일이 모두 한 플러그인 안에 있으면 그 플러그인의 관계 파일에, 그 밖의 관계는 `docs/relations.json`에 적는다. 그러면 플러그인을 고치는 사람은 대개 그 플러그인의 관계만 보면 되고, 플러그인을 옮기거나 지우면 관계도 함께 옮겨지거나 없어진다. `relations-check`는 고친 파일의 위쪽에 있는 관계 파일을 모두 읽으므로, 나눠 적어도 빠지는 관계가 없다.
 
 플러그인 안의 구조는 플러그인마다 정한다. 다만 훅 진입점(`hooks.json`이 실행하는 스크립트)은 `hooks.json`과 함께 그 플러그인의 `hooks/`에 둔다. 훅 설정과 훅으로 실행되는 파일이 한곳에 모여, 어느 파일이 훅으로 실행되는지 디렉터리만 보고 알 수 있다.
 
