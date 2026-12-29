@@ -18,18 +18,14 @@ from typing import Callable
 from support import PLUGIN, config_data, relation, write
 
 
-class HookTest(unittest.TestCase):
+class HookCase(unittest.TestCase):
     """훅 진입점을 실제 프로세스로 실행한다. 표준 입력으로는 Claude Code가 넘기는 것과 같은 모양의 훅 JSON을 준다."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        base = Path(self.tmp.name)
+        base = Path(self.tmp.name).resolve()
         self.root = base / "project"
         self.scratch = base / "scratch"
-        for name in ("AGENTS.md", "AGENTS.ko.md", "CLAUDE.md"):
-            write(self.root, name)
-        write(self.root, "docs/relations.json",
-              json.dumps(config_data(relation("CLAUDE.md", "AGENTS.md", why="import"))))
         # 호출 내역은 임시 디렉터리 아래에 생기므로, 테스트용 임시 디렉터리를 주어 실제 호출 내역을 건드리지 않는다.
         temp = base / "tmp"
         temp.mkdir()
@@ -57,6 +53,15 @@ class HookTest(unittest.TestCase):
 
     def stop(self, active: bool = False) -> str:
         return self.hook("stop.py", {"hook_event_name": "Stop", "stop_hook_active": active})
+
+
+class HookTest(HookCase):
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("AGENTS.md", "AGENTS.ko.md", "CLAUDE.md"):
+            write(self.root, name)
+        write(self.root, "docs/relations.json",
+              json.dumps(config_data(relation("CLAUDE.md", "AGENTS.md", why="import"))))
 
     def test_edit_notice_then_one_stop_block(self) -> None:
         path = write(self.root, "AGENTS.ko.md", "changed\n")
@@ -87,7 +92,7 @@ class HookTest(unittest.TestCase):
         output = json.loads(out)["hookSpecificOutput"]
         self.assertEqual(output["hookEventName"], "PostToolUseFailure")
         notice = output["additionalContext"]
-        self.assertIn("- `CLAUDE.md`\n  - `AGENTS.md`: import", notice)
+        self.assertIn(f"- `CLAUDE.md` (under `{self.root}`)\n  - `AGENTS.md`: import", notice)
         self.assertIn("Files that name this path: `docs/notes.md`", notice)
         self.assertEqual(self.command("b2", lambda: write(self.root, "CLAUDE.md", "again\n")), "")  # 한 번만
         self.assertEqual(self.command("b3", lambda: None), "")  # 아무것도 바꾸지 않은 명령
@@ -98,7 +103,7 @@ class HookTest(unittest.TestCase):
                                               "tool_input": {"file_path": str(path)}, "tool_response": {"type": kind}})
         new = write(self.root, "docs/new.md")
         context = json.loads(wrote(new, "create", "w1"))["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("new files: `docs/new.md`", context)
+        self.assertIn(f"new files: `docs/new.md` (under `{self.root}`).", context)
         self.assertEqual(wrote(new, "update", "w2"), "")
         self.assertEqual(wrote(write(self.root, "docs/old.md"), "update", "w3"), "")
         self.assertEqual(wrote(write(self.root, "build/out.txt"), "create", "w4"), "")  # scan 범위 밖
@@ -110,7 +115,7 @@ class HookTest(unittest.TestCase):
             write(self.root, "docs/new.md")
             os.replace(write(self.root, "docs/old.tmp", "replaced\n"), self.root / "docs/old.md")  # sed -i처럼 바꿔 쓴다
         context = json.loads(self.command("b1", create_and_replace))["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("new files: `docs/new.md`.", context)
+        self.assertIn(f"new files: `docs/new.md` (under `{self.root}`).", context)
         self.assertEqual(list((self.scratch / "relations-check-names").iterdir()), [])  # 목록은 읽은 뒤 지운다
         self.assertEqual(self.command("b2", lambda: write(self.root, "docs/new.md", "again\n")), "")
 
@@ -248,3 +253,100 @@ class HookTest(unittest.TestCase):
         outside = Path(self.tmp.name) / "elsewhere.md"
         outside.write_text("x\n", encoding="utf-8")
         self.assertEqual(self.hook("post_edit.py", {"tool_name": "Write", "tool_input": {"file_path": str(outside)}}), "")
+
+
+class NestedHookTest(HookCase):
+    """저장소 전체의 관계 파일과 그 안의 디렉터리(plugins/x)의 관계 파일이 함께 있을 때."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.inner = self.root / "plugins" / "x"
+        write(self.root, "list.json")
+        for name in ("plugin.json", "schema.py", "README.md", "README.ko.md", "data/table.csv"):
+            write(self.inner, name)
+        write(self.root, "docs/relations.json", json.dumps(config_data(
+            relation("list.json", "plugins/x/plugin.json", "code-code", why="outer"),
+            scan=["*.md", "docs/**", "plugins/**/*.md", "plugins/**/docs/**"])))
+        write(self.inner, "docs/relations.json", json.dumps(config_data(
+            relation("schema.py", "plugin.json", "code-code", why="inner"),
+            relation("schema.py", "data/", "code-code", why="columns"))))
+
+    def edit(self, path: Path, call: str = "e1") -> str:
+        out = self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": call,
+                                         "tool_input": {"file_path": str(path)}})
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def shell(self, change: Callable[[], object], call: str = "b1") -> str:
+        out = self.command(call, change)
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def test_an_edit_shows_the_links_of_every_relations_file_above(self) -> None:
+        notice = self.edit(write(self.inner, "plugin.json", "changed\n"))
+        self.assertIn(f"`plugin.json` (under `{self.inner}`)", notice)
+        self.assertIn("`schema.py`: inner", notice)
+        self.assertIn(f"`plugins/x/plugin.json` (under `{self.root}`)", notice)
+        self.assertIn("`list.json`: outer", notice)
+
+    def test_a_shell_command_shows_the_same_right_after_it_ends(self) -> None:
+        notice = self.shell(lambda: write(self.inner, "plugin.json", "by a script\n"))
+        self.assertIn(f"- `plugin.json` (under `{self.inner}`)\n  - `schema.py`: inner", notice)
+        self.assertIn(f"- `plugins/x/plugin.json` (under `{self.root}`)\n  - `list.json`: outer", notice)
+
+    def test_a_shell_command_counts_files_only_the_inner_relations_file_watches(self) -> None:
+        notice = self.shell(lambda: write(self.inner, "data/table.csv", "by a script\n"))
+        self.assertIn(f"- `data/table.csv` (under `{self.inner}`)\n  - `schema.py`: columns", notice)
+
+    def test_a_name_pair_known_to_both_is_shown_once(self) -> None:
+        self.assertEqual(self.edit(write(self.inner, "README.ko.md", "changed\n")).count("Same document"), 1)
+        self.assertEqual(json.loads(self.stop())["reason"].count("Same document"), 1)
+
+    def test_the_outer_partner_is_judged_when_the_session_is_elsewhere(self) -> None:
+        elsewhere = self.scratch.with_name("elsewhere")
+        elsewhere.mkdir()
+        self.env["CLAUDE_PROJECT_DIR"] = str(elsewhere)
+        path = write(self.inner, "plugin.json", "changed\n")
+        self.edit(path)
+        reason = json.loads(self.hook("stop.py", {"cwd": str(elsewhere)}))["reason"]
+        self.assertIn("`schema.py`: inner", reason)
+        self.assertIn("`list.json`: outer", reason)
+
+    def test_a_relation_cut_off_inside_is_reported(self) -> None:
+        self.command("b1", lambda: (self.inner / "schema.py").unlink())
+        reason = json.loads(self.stop())["reason"]
+        self.assertIn(f"relations[0].from `schema.py` in `{self.inner / 'docs/relations.json'}`", reason)
+
+    def test_a_broken_inner_file_is_named_and_the_outer_one_still_works(self) -> None:
+        write(self.inner, "docs/relations.json", "{")
+        notice = self.edit(write(self.inner, "plugin.json", "changed\n"))
+        self.assertIn(f"{self.inner / 'docs/relations.json'} is invalid", notice)
+        self.assertIn("`list.json`: outer", notice)
+
+    def test_a_new_file_is_named_once_by_the_inner_root(self) -> None:
+        def wrote() -> str:
+            out = self.hook("post_edit.py", {"tool_name": "Write", "tool_use_id": "w1",
+                                             "tool_input": {"file_path": str(write(self.inner, "docs/a.md"))},
+                                             "tool_response": {"type": "create"}})
+            return json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(f"new files: `docs/a.md` (under `{self.inner}`).", wrote())
+        notice = self.shell(lambda: write(self.inner, "docs/b.md"))
+        self.assertIn(f"new files: `docs/b.md` (under `{self.inner}`).", notice)
+
+    def test_a_copy_the_outer_relations_file_does_not_watch_stands_alone(self) -> None:
+        # 저장소 안에 만든 다른 작업 사본(git worktree)에서 일하는 동안 원래 저장소의 파일이 바뀌어도, 이 세션의 변경으로 보지 않는다
+        copy = self.root / ".claude" / "worktrees" / "w"
+        write(copy, "docs/relations.json", (self.root / "docs/relations.json").read_text(encoding="utf-8"))
+        path = write(copy, "plugins/x/plugin.json")
+        write(copy, "list.json")
+        self.env["CLAUDE_PROJECT_DIR"] = str(copy)
+
+        def hook(script: str, payload: dict[str, object]) -> str:
+            return self.hook(script, {"cwd": str(copy), "tool_name": "Bash", "tool_use_id": "b1", **payload})
+        hook("call_start.py", {})
+        time.sleep(0.02)
+        write(self.root, "list.json", "changed by another session\n")
+        self.assertEqual(hook("call_end.py", {}), "")
+        self.assertEqual(hook("stop.py", {}), "")
+        self.assertIn(f"`plugins/x/plugin.json` (under `{copy}`)", self.edit(path))
+        reason = json.loads(hook("stop.py", {}))["reason"]
+        self.assertIn(f"`plugins/x/plugin.json` (under `{copy}`)", reason)
+        self.assertNotIn(f"(under `{self.root}`)", reason)

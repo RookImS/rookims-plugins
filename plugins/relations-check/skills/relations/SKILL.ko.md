@@ -54,14 +54,15 @@
 
 적는 법:
 
+- 묶을 두 파일을 모두 담은 디렉터리 여러 곳에 관계 파일이 있으면, 가장 안쪽 디렉터리의 관계 파일에 적는다(플러그인 README의 '관계 파일이 여럿일 때').
 - `why`에는 연결이 있다는 사실이 아니라, 한쪽을 바꾸면 다른 쪽의 무엇이 틀리게 되는지를 쓴다. 훅이 Claude에게 그대로 전하므로 영어로 쓴다.
 - 파일의 일부만 걸리면 `from_part`나 `to_part`에 절이나 함수 이름을 적는다.
 - 키와 경로 패턴(`{이름}`, `*`, `**`, 끝의 `/`)은 [플러그인 README](../../README.ko.md)의 '관계 파일' 절을 따른다.
-- 적은 뒤 `relations-check audit`으로 문제가 0인지 보고, `docs/REFERENCES.md`가 있으면 `relations-check render --write`로 다시 만든다.
+- 적은 뒤 `relations-check audit <root>`로 문제가 0인지 보고, `<root>/docs/REFERENCES.md`가 있으면 `relations-check render <root> --write`로 다시 만든다. `<root>`는 관계를 적은 관계 파일의 `docs/`가 있는 디렉터리다.
 
 ## 파일 이름을 바꾸거나 옮기거나 지울 때
 
-- 관계 파일에서 그 경로를 쓰는 관계를 같은 작업에서 고치거나 지우고, `relations-check audit`으로 확인한다.
+- 그 파일의 위쪽에 있는 관계 파일에서, 그 경로를 쓰는 관계를 같은 작업에서 고치거나 지우고, 고친 관계 파일마다 `relations-check audit <root>`로 확인한다.
 
 ## 읽기용 색인
 

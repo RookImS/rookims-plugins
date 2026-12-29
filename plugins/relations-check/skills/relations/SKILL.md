@@ -61,14 +61,15 @@ The examples below are results of the two questions, not a list of kinds to choo
 
 How to record:
 
+- When more than one directory that contains both files has a relations file, record the link in the relations file of the innermost directory (see "Several relations files" in the plugin README).
 - In `why`, write what goes wrong on the other side when one side changes, not that a link exists. The hook passes it to Claude verbatim, so write it in English.
 - When only part of a file is involved, name the section or function in `from_part` or `to_part`.
 - Keys and path patterns (`{name}`, `*`, `**`, a trailing `/`) follow the section "The relations file" in the plugin README, `${CLAUDE_SKILL_DIR}/../../README.md`.
-- Afterwards run `relations-check audit` and confirm 0 problems, and where `docs/REFERENCES.md` exists, regenerate it with `relations-check render --write`.
+- Afterwards run `relations-check audit <root>` and confirm 0 problems, and where `<root>/docs/REFERENCES.md` exists, regenerate it with `relations-check render <root> --write`. `<root>` is the directory whose `docs/` holds the relations file you recorded the link in.
 
 ## Renaming, moving or deleting a file
 
-- In the same piece of work, fix or remove the relations that use its path in the relations file, and check with `relations-check audit`.
+- In the same piece of work, fix or remove the relations that use its path in the relations files of the directories above it, and check each relations file you changed with `relations-check audit <root>`.
 
 ## Reading index
 

@@ -19,10 +19,10 @@ if sys.version_info[:2] < MIN_PYTHON:
     # 문구 파일을 읽는 모듈을 불러오기 전에 멈춰야 하므로, 이 문구 하나만 코드에 둔다.
     sys.exit(f"relations-check needs Python {'.'.join(map(str, MIN_PYTHON))} or later")
 
-from links import pending_links, scan_links, scan_mentions, scan_sides, unmatched_sides  # noqa: E402
+from links import Link, scan_pending, scan_sides, scan_tied, unmatched_sides  # noqa: E402
 from messages import messages_dir, read_messages  # noqa: E402
 from patterns import expand, has_wildcard  # noqa: E402
-from relations import RELATIONS_FILE, Config, ConfigError, find_root, read_config  # noqa: E402
+from relations import RELATIONS_FILE, Config, ConfigError, find_roots_above, inner_first, read_config  # noqa: E402
 from render import replace_tables  # noqa: E402
 
 REFERENCES_FILE = Path("docs") / "REFERENCES.md"
@@ -39,6 +39,8 @@ class CliText:
     help_render: str
     help_write: str
     no_root: str
+    file_line: str
+    file_line_one_of_roots: str
     tied_line: str
     tied_file: str
     names_it: str
@@ -58,14 +60,26 @@ def read_cli_text(directory: Path) -> CliText:
     return CliText(**read_messages(directory / CLI_FILE, names))
 
 
-def load(text: CliText, path: Path) -> tuple[Config, str]:
-    """path가 속한 root의 관계 파일과, root 기준 path의 상대 경로를 읽는다. root가 없으면 끝낸다."""
-    resolved = path.resolve()
-    root = find_root(resolved)
-    if root is None:
+def roots_above(text: CliText, path: Path) -> list[Path]:
+    """path의 위쪽에 있는 root를 가까운 것부터 모두 찾는다. 하나도 없으면 끝낸다."""
+    roots = find_roots_above(path.resolve())
+    if not roots:
         sys.exit(text.no_root.format(path=path, relations_file=RELATIONS_FILE))
-    rel_path = resolved.relative_to(root).as_posix() if resolved != root else "."
-    return read_config(root), rel_path
+    return roots
+
+
+def read_named_config(root: Path) -> Config:
+    """root의 관계 파일을 읽는다. 형식에 맞지 않으면, 어느 파일인지 앞에 적은 ConfigError를 낸다."""
+    try:
+        return read_config(root)
+    except ConfigError as error:
+        raise ConfigError(f"{root / RELATIONS_FILE}\n{error}") from None
+
+
+def read_configs_above(text: CliText, paths: list[Path]) -> list[Config]:
+    """paths의 위쪽에 있는 관계 파일을 모두 읽는다. 안쪽 root가 먼저 온다."""
+    roots = {root for path in paths for root in roots_above(text, path)}
+    return [read_named_config(root) for root in sorted(roots, key=inner_first)]
 
 
 def audit_problems(text: CliText, config: Config) -> list[str]:
@@ -78,39 +92,42 @@ def audit_problems(text: CliText, config: Config) -> list[str]:
     return problems
 
 
+def print_file(text: CliText, configs: list[Config], root: Path, name: str) -> None:
+    """root 하나에서 찾은 결과의 머리 줄로 파일의 절대 경로를 출력한다. 파일이 여러 root에 들어 있으면,
+    아래에 적히는 상대 경로가 어느 root 기준인지도 적는다."""
+    path = root / name
+    several = sum(path.is_relative_to(config.root) for config in configs) > 1
+    print((text.file_line_one_of_roots if several else text.file_line).format(path=path, root=root))
+
+
+def print_links(text: CliText, links: tuple[Link, ...], with_files: bool) -> None:
+    for link in links:
+        print(text.tied_line.format(via=link.via, target=link.target, why=link.why))
+        for name in link.files if with_files else ():
+            print(text.tied_file.format(name=name))
+
+
 def run_links(text: CliText, paths: list[Path]) -> int:
-    for path in paths:
-        config, rel_path = load(text, path)
-        links = scan_links(config, rel_path)
-        linked = {f for link in links for f in link.files}
-        print(f"{config.root}/{rel_path}")
-        for link in links:
-            print(text.tied_line.format(via=link.via, target=link.target, why=link.why))
-            for name in link.files:
-                print(text.tied_file.format(name=name))
-        for name in scan_mentions(config, rel_path, skip=linked):
+    configs = read_configs_above(text, paths)
+    for item in scan_tied(configs, [path.resolve() for path in paths]):
+        print_file(text, configs, item.root, item.name)
+        print_links(text, item.links, with_files=True)
+        for name in item.mentions:
             print(text.names_it.format(name=name))
     return 0
 
 
 def run_pending(text: CliText, paths: list[Path]) -> int:
-    by_root: dict[Path, tuple[Config, set[str]]] = {}
-    for path in paths:
-        config, rel_path = load(text, path)
-        by_root.setdefault(config.root, (config, set()))[1].add(rel_path)
-    found = 0
-    for root, (config, changed) in by_root.items():
-        links_by_file = {name: scan_links(config, name) for name in changed}
-        for item in pending_links(changed, links_by_file):
-            found += 1
-            print(f"{root}/{item.changed}")
-            for link in item.links:
-                print(text.tied_line.format(via=link.via, target=link.target, why=link.why))
-    return 1 if found else 0
+    configs = read_configs_above(text, paths)
+    pending = scan_pending(configs, {path.resolve() for path in paths})
+    for item in pending:
+        print_file(text, configs, item.root, item.changed)
+        print_links(text, item.links, with_files=False)
+    return 1 if pending else 0
 
 
 def run_audit(text: CliText, root_arg: Path) -> int:
-    config, _ = load(text, root_arg)
+    config = read_named_config(roots_above(text, root_arg)[0])
     problems = audit_problems(text, config)
     for problem in problems:
         print(problem)
@@ -120,7 +137,7 @@ def run_audit(text: CliText, root_arg: Path) -> int:
 
 
 def run_render(text: CliText, root_arg: Path, write: bool) -> int:
-    config, _ = load(text, root_arg)
+    config = read_named_config(roots_above(text, root_arg)[0])
     target = config.root / REFERENCES_FILE
     if not target.is_file():
         sys.exit(text.render_no_index.format(path=target))

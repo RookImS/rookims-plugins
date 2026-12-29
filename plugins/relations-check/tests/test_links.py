@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 
 from support import config_data, relation, write  # scripts/를 import 경로에 넣으므로 아래 import보다 먼저 둔다
-from links import (Unmatched, pair_names, pending_links, scan_links, scan_mentions, scan_mentions_of,
-                   scan_sides, unmatched_sides)
-from relations import parse_config
+from links import (Unmatched, is_related, pair_names, scan_links, scan_mentions_of, scan_pending, scan_related,
+                   scan_sides, scan_tied, unmatched_sides)
+from relations import Config, parse_config
 
 
 class PairTest(unittest.TestCase):
@@ -51,18 +51,21 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(scan_links(self.config, "skills/b/SKILL.md"), [])
 
     def test_mentions_need_a_path_boundary(self) -> None:
-        self.assertEqual(scan_mentions(self.config, "AGENTS.md", skip=set()), ["docs/notes.md"])
-        self.assertEqual(scan_mentions(self.config, "SKILL.md", skip=set()), [])
+        self.assertEqual(scan_mentions_of(self.config, ["AGENTS.md", "SKILL.md"]),
+                         {"AGENTS.md": ["docs/notes.md"], "SKILL.md": []})
 
-    def test_mentions_of_several_paths_in_one_pass(self) -> None:
-        found = scan_mentions_of(self.config, {"AGENTS.md": set(), "SKILL.md": set(), "CLAUDE.md": {"docs/notes.md"}})
-        self.assertEqual(found, {"AGENTS.md": ["docs/notes.md"], "SKILL.md": [], "CLAUDE.md": []})
+    def test_a_tied_file_is_not_listed_again_as_a_mention(self) -> None:
+        config = parse_config(self.root, config_data(relation("docs/notes.md", "AGENTS.md")))
+        tied = scan_tied([config], [self.root / "AGENTS.md"])
+        self.assertEqual((tied[0].links[0].files, tied[0].mentions), (("docs/notes.md",), ()))
 
     def test_mention_followed_by_a_korean_particle(self) -> None:
+        def mentions() -> list[str]:
+            return scan_mentions_of(self.config, ["AGENTS.md"])["AGENTS.md"]
         write(self.root, "docs/ko.md", "설치 방법은 AGENTS.md가 정한다. AGENTS.mdx는 다른 파일이다.\n")
-        self.assertIn("docs/ko.md", scan_mentions(self.config, "AGENTS.md", skip=set()))
+        self.assertIn("docs/ko.md", mentions())
         write(self.root, "docs/ko.md", "AGENTS.mdx는 다른 파일이다.\n")
-        self.assertNotIn("docs/ko.md", scan_mentions(self.config, "AGENTS.md", skip=set()))
+        self.assertNotIn("docs/ko.md", mentions())
 
     def test_ignored_files_drop_out_of_every_list(self) -> None:
         write(self.root, "skills/a/agent-reference/__pycache__/x.cpython-314.pyc")
@@ -71,6 +74,14 @@ class LinkTest(unittest.TestCase):
             ignore=["**/__pycache__/**"]))
         self.assertEqual(scan_links(config, "skills/a/SKILL.md")[0].files, ("skills/a/agent-reference/x.md",))
         self.assertEqual(scan_links(config, "skills/a/agent-reference/__pycache__/x.cpython-314.pyc"), [])
+
+    def test_a_path_alone_tells_whether_a_file_is_watched(self) -> None:
+        config = parse_config(self.root, config_data(
+            relation("CLAUDE.md", "skills/{skill}/agent-reference/"), scan=["docs/"], ignore=["docs/old/**"]))
+        write(self.root, "docs/old/a.md")
+        files = [p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file()]
+        self.assertEqual(sorted(f for f in files if is_related(config, f)),
+                         list(scan_related(config, scan_sides(config))))
 
     def test_unmatched_sides_are_the_ones_pointing_at_no_file(self) -> None:
         config = parse_config(self.root, config_data(
@@ -82,8 +93,50 @@ class LinkTest(unittest.TestCase):
                                  Unmatched(2, "to", "skills/{skill}/missing/")])
 
     def test_pending_keeps_only_untouched_partners(self) -> None:
-        changed = {"AGENTS.ko.md", "AGENTS.md"}
-        links = {name: scan_links(self.config, name) for name in changed}
-        pending = pending_links(changed, links)
+        pending = scan_pending([self.config], {self.root / "AGENTS.ko.md", self.root / "AGENTS.md"})
         self.assertEqual([p.changed for p in pending], ["AGENTS.ko.md", "AGENTS.md"])
         self.assertEqual([l.files for l in pending[0].links], [("AGENTS.guide.ko.md",)])
+
+
+class NestedRootTest(unittest.TestCase):
+    """저장소 전체의 관계 파일과 그 안의 디렉터리(plugins/x)의 관계 파일이 함께 있을 때."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.outer = Path(self.tmp.name)
+        self.inner = self.outer / "plugins" / "x"
+        for name in ("list.json", "plugins/x/plugin.json", "plugins/x/schema.py", "plugins/x/README.md",
+                     "plugins/x/README.ko.md"):
+            write(self.outer, name)
+        write(self.outer, "docs/notes.md", "plugins/x/README.md와 plugins/x/schema.py를 적은 글\n")
+        write(self.inner, "docs/usage.md", "README.md와 schema.py, plugins/x/README.md를 적은 글\n")
+        self.configs: list[Config] = [
+            parse_config(self.inner, config_data(relation("schema.py", "plugin.json", "code-code", why="inner"))),
+            parse_config(self.outer, config_data(relation("list.json", "plugins/x/plugin.json", "code-code", why="outer"),
+                                                 scan=["*.md", "docs/**", "plugins/**"]))]
+
+    def test_every_root_above_a_file_gives_its_own_links(self) -> None:
+        tied = scan_tied(self.configs, [self.inner / "plugin.json"])
+        self.assertEqual([(t.root, t.name, [(l.files, l.why) for l in t.links]) for t in tied],
+                         [(self.inner, "plugin.json", [(("schema.py",), "inner")]),
+                          (self.outer, "plugins/x/plugin.json", [(("list.json",), "outer")])])
+
+    def test_a_partner_or_a_mention_found_inside_is_not_repeated_outside(self) -> None:
+        inner, outer = scan_tied(self.configs, [self.inner / "README.md"])
+        self.assertEqual([l.files for l in inner.links], [("README.ko.md",)])
+        self.assertEqual(outer.links, ())
+        self.assertEqual((inner.mentions, outer.mentions), (("docs/usage.md",), ("docs/notes.md",)))
+
+    def test_a_file_outside_the_inner_root_has_only_the_outer_one(self) -> None:
+        self.assertEqual([t.root for t in scan_tied(self.configs, [self.outer / "list.json"])], [self.outer])
+
+    def test_pending_is_judged_across_roots(self) -> None:
+        changed = {self.inner / "plugin.json", self.inner / "README.md"}
+        pending = scan_pending(self.configs, changed)
+        self.assertEqual([(p.root, p.changed, [l.files for l in p.links]) for p in pending],
+                         [(self.inner, "README.md", [("README.ko.md",)]),
+                          (self.inner, "plugin.json", [("schema.py",)]),
+                          (self.outer, "plugins/x/plugin.json", [("list.json",)])])
+        self.assertEqual(scan_pending(self.configs, changed | {self.inner / "README.ko.md", self.inner / "schema.py",
+                                                               self.outer / "list.json"}), [])

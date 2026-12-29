@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterable, Sequence
 
 from patterns import expand, file_pattern, has_wildcard, match
 from relations import Config
@@ -41,9 +42,20 @@ class Unmatched:
 
 
 @dataclass(frozen=True)
-class Pending:
-    """바뀐 파일 하나와, 함께 바뀌지 않은 상대들."""
+class Tied:
+    """파일 하나와 묶인 상대, 그 파일의 경로를 글로 적은 파일을 root 하나에서 찾은 결과. 경로는 모두 root 기준이다."""
 
+    root: Path
+    name: str
+    links: tuple[Link, ...]
+    mentions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Pending:
+    """바뀐 파일 하나와, 함께 바뀌지 않은 상대들을 root 하나에서 찾은 결과. 경로는 모두 root 기준이다."""
+
+    root: Path
     changed: str
     links: tuple[Link, ...]
 
@@ -173,6 +185,12 @@ def scan_related(config: Config, sides: dict[str, tuple[str, ...]]) -> tuple[str
     return tuple(sorted(files))
 
 
+def is_related(config: Config, rel_path: str) -> bool:
+    """rel_path가 scan_related에 들어갈 파일인지, 파일 시스템을 읽지 않고 경로만으로 본다."""
+    patterns = [*config.scan, *(side for relation in config.relations for side in (relation.source, relation.target))]
+    return not is_ignored(config, rel_path) and any(match(pattern, rel_path) is not None for pattern in patterns)
+
+
 def mention_regex(root: Path, rel_path: str) -> re.Pattern[str]:
     """글 안에서 rel_path를 가리키는 표기를 찾는 정규식. root의 절대 경로나 `~/…` 접두는 있어도 된다.
 
@@ -188,14 +206,13 @@ def mention_regex(root: Path, rel_path: str) -> re.Pattern[str]:
                       re.ASCII)
 
 
-def scan_mentions_of(config: Config, skips: dict[str, set[str]]) -> dict[str, list[str]]:
-    """skips의 경로마다, scan 대상 가운데 글에서 그 경로를 이름으로 적은 파일들을 찾는다.
+def scan_mentions_of(config: Config, rel_paths: Iterable[str]) -> dict[str, list[str]]:
+    """rel_paths마다, scan 대상 가운데 글에서 그 경로를 이름으로 적은 파일들을 찾는다.
 
-    skips는 찾을 경로와 그 경로에서 뺄 파일들이다. scan 대상은 경로가 여럿이어도 한 번씩만 읽는다.
-    ignore에 맞는 경로는 빈 목록이다.
+    scan 대상은 경로가 여럿이어도 한 번씩만 읽는다. ignore에 맞는 경로는 빈 목록이다.
     """
-    found: dict[str, list[str]] = {rel_path: [] for rel_path in skips}
-    needles = {rel_path: mention_regex(config.root, rel_path) for rel_path in skips
+    found: dict[str, list[str]] = {rel_path: [] for rel_path in rel_paths}
+    needles = {rel_path: mention_regex(config.root, rel_path) for rel_path in found
                if not is_ignored(config, rel_path)}
     if not needles:
         return found
@@ -205,24 +222,63 @@ def scan_mentions_of(config: Config, skips: dict[str, set[str]]) -> dict[str, li
         except (UnicodeDecodeError, OSError):
             continue
         for rel_path, needle in needles.items():
-            if name != rel_path and name not in skips[rel_path] and needle.search(text):
+            if name != rel_path and needle.search(text):
                 found[rel_path].append(name)
     return found
 
 
-def scan_mentions(config: Config, rel_path: str, skip: set[str]) -> list[str]:
-    """scan 대상 가운데 글에서 rel_path를 이름으로 적은 파일들을 찾는다. skip에 든 파일은 뺀다."""
-    return scan_mentions_of(config, {rel_path: skip})[rel_path]
+def linked_files(root: Path, links: Iterable[Link]) -> set[Path]:
+    """links가 가리키는 파일들의 절대 경로."""
+    return {root / name for link in links for name in link.files}
 
 
-def pending_links(changed: set[str], links_by_file: dict[str, list[Link]]) -> list[Pending]:
-    """바뀐 파일마다, 가리키는 파일이 하나도 바뀌지 않은 상대만 남긴다."""
-    result: list[Pending] = []
-    for name in sorted(links_by_file):
-        if name not in changed:
+def scan_links_by_root(configs: Sequence[Config], path: Path) -> list[tuple[Config, str, list[Link]]]:
+    """path(절대 경로)를 담은 root마다 (Config, root 기준 상대 경로, 묶인 상대)를 찾는다.
+
+    configs는 안쪽 root가 먼저 오게 받는다. 안쪽 root에서 찾은 상대는 바깥쪽 root에서 다시 넣지 않는다.
+    이름 쌍처럼 두 관계 파일에서 모두 나오는 상대를 두 번 알리지 않기 위해서다.
+    """
+    found: list[tuple[Config, str, list[Link]]] = []
+    covered: set[Path] = set()
+    for config in configs:
+        if not path.is_relative_to(config.root):
             continue
-        left = tuple(link for link in links_by_file[name]
-                     if link.files and not set(link.files) & changed)
-        if left:
-            result.append(Pending(name, left))
+        name = path.relative_to(config.root).as_posix()
+        links = [link for link in scan_links(config, name) if not linked_files(config.root, [link]) <= covered]
+        covered |= linked_files(config.root, links)
+        found.append((config, name, links))
+    return found
+
+
+def scan_tied(configs: Sequence[Config], paths: Sequence[Path]) -> list[Tied]:
+    """paths(절대 경로)마다, 그 파일을 담은 root에서 묶인 상대와 그 경로를 글로 적은 파일을 찾는다.
+
+    configs는 안쪽 root가 먼저 오게 받는다. 결과는 paths의 순서이고, 한 파일 안에서는 안쪽 root가 먼저 온다.
+    한 파일에 같은 상대를 두 번 넣지 않는다. 묶인 상대와 경로를 적은 파일이 없는 root도 넣는다.
+    """
+    links_of = {path: scan_links_by_root(configs, path) for path in paths}
+    shown = {path: {file for config, _, links in links_of[path] for file in linked_files(config.root, links)}
+             for path in paths}
+    mentions_of: dict[tuple[Path, Path], tuple[str, ...]] = {}
+    for config in configs:
+        inside = {path.relative_to(config.root).as_posix(): path for path in paths if path.is_relative_to(config.root)}
+        for name, mentions in scan_mentions_of(config, inside).items():
+            path = inside[name]
+            mentions_of[config.root, path] = tuple(m for m in mentions if config.root / m not in shown[path])
+            shown[path].update(config.root / mention for mention in mentions)
+    return [Tied(config.root, name, tuple(links), mentions_of[config.root, path])
+            for path in paths for config, name, links in links_of[path]]
+
+
+def scan_pending(configs: Sequence[Config], changed: set[Path]) -> list[Pending]:
+    """바뀐 파일(changed, 절대 경로)마다, 가리키는 파일이 하나도 바뀌지 않은 상대만 남긴다.
+
+    configs는 안쪽 root가 먼저 오게 받는다. 한 파일의 상대를 root마다 따로 담는다.
+    """
+    result: list[Pending] = []
+    for path in sorted(changed):
+        for config, name, links in scan_links_by_root(configs, path):
+            left = tuple(link for link in links if not linked_files(config.root, [link]) & changed)
+            if left:
+                result.append(Pending(config.root, name, left))
     return result

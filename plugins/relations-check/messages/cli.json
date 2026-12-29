@@ -6,6 +6,8 @@
   "help_render": "print docs/REFERENCES.md with its tables regenerated",
   "help_write": "write the result back instead of printing it",
   "no_root": "{path}: no {relations_file} in this directory or any parent",
+  "file_line": "{path}",
+  "file_line_one_of_roots": "{path} (paths relative to {root})",
   "tied_line": "  {via}: {target} — {why}",
   "tied_file": "      {name}",
   "names_it": "  names it: {name}",
