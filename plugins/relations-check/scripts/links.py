@@ -121,11 +121,11 @@ def is_ignored(config: Config, rel_path: str) -> bool:
     return any(match(pattern, rel_path) is not None for pattern in config.ignore)
 
 
-def _scan_below(config: Config, rel_dir: str, depth: int | None) -> Iterator[str]:
-    """rel_dir 아래 파일들의 root 기준 상대 경로를 depth칸까지(None이면 끝까지) 찾는다.
+def _scan_entries(config: Config, rel_dir: str) -> Iterator[tuple[str, os.DirEntry[str]]]:
+    """rel_dir 바로 아래에 있는 것들을 root 기준 상대 경로와 함께 찾는다. 열 수 없는 것(예: 자기 자신을 가리키는 링크)은 뺀다.
 
-    ignore에 통째로 맞는 디렉터리에는 들어가지 않는다. 빌드 결과처럼 파일이 많은 곳을 훑느라 셸 명령마다 도는 훅이
-    느려지지 않게 하기 위해서다. 끝까지 찾을 때는 심볼릭 링크로 이어진 디렉터리에도 들어가지 않는다(되돌아오는 링크).
+    ignore에 통째로 맞는 디렉터리도 뺀다. 빌드 결과처럼 파일이 많은 곳을 훑느라 셸 명령마다 도는 훅이 느려지지 않게 하기
+    위해서다.
     """
     try:
         with os.scandir(config.root / rel_dir) as listing:
@@ -134,11 +134,40 @@ def _scan_below(config: Config, rel_dir: str, depth: int | None) -> Iterator[str
         return
     for entry in entries:
         name = f"{rel_dir}/{entry.name}" if rel_dir else entry.name
-        if entry.is_file():
+        try:
+            skipped = entry.is_dir() and any(covers_directory(pattern, name) for pattern in config.ignore)
+        except OSError:
+            continue
+        if not skipped:
+            yield name, entry
+
+
+def _scan_directories(config: Config, rel_dir: str) -> Iterator[str]:
+    """rel_dir과 그 아래의 모든 디렉터리. 심볼릭 링크로 이어진 디렉터리는 되돌아올 수 있어 넣지 않는다."""
+    yield rel_dir
+    for name, entry in _scan_entries(config, rel_dir):
+        if entry.is_dir(follow_symlinks=False):
+            yield from _scan_directories(config, name)
+
+
+def _scan_along(config: Config, rel_dir: str, parts: Sequence[str]) -> Iterator[str]:
+    """rel_dir에서 패턴의 칸 parts를 차례로 따라가 닿는 파일들의 root 기준 상대 경로. 같은 파일이 여러 번 나올 수 있다.
+
+    심볼릭 링크로 이어진 디렉터리에는 `**` 칸으로는 들어가지 않고, 다른 칸으로는 들어간다(pathlib의 glob과 같다).
+    칸의 일부만 `**`이면(예: `docs/a**`) 그 아래를 모두 찾으므로, 패턴에 맞는지는 부르는 쪽이 다시 본다.
+    """
+    part, rest = parts[0], parts[1:]
+    if "**" in part:
+        for directory in _scan_directories(config, rel_dir):
+            yield from _scan_along(config, directory, rest or ["*"])
+        return
+    for name, entry in _scan_entries(config, rel_dir):
+        if match(part, entry.name) is None:
+            continue
+        if rest and entry.is_dir():
+            yield from _scan_along(config, name, rest)
+        elif not rest and entry.is_file():
             yield name
-        elif depth != 1 and entry.is_dir(follow_symlinks=depth is not None):
-            if not any(covers_directory(pattern, name) for pattern in config.ignore):
-                yield from _scan_below(config, name, None if depth is None else depth - 1)
 
 
 def scan_matching_files(config: Config, pattern: str) -> tuple[str, ...]:
@@ -146,10 +175,12 @@ def scan_matching_files(config: Config, pattern: str) -> tuple[str, ...]:
     if has_wildcard(pattern):
         parts = pattern.split("/")
         fixed = next(index for index, part in enumerate(parts) if has_wildcard(part))
-        depth = None if "**" in pattern else len(parts) - fixed
-        found = [name for name in _scan_below(config, "/".join(parts[:fixed]), depth) if match(pattern, name) is not None]
+        scanned = _scan_along(config, "/".join(parts[:fixed]), parts[fixed:])
+        found = {name for name in scanned if match(pattern, name) is not None}
+    elif (config.root / pattern).is_file():
+        found = {pattern}
     else:
-        found = [pattern] if (config.root / pattern).is_file() else []
+        return ()
     return tuple(sorted(name for name in found if not is_ignored(config, name)))
 
 

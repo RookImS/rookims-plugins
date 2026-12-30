@@ -42,7 +42,7 @@ class MatchingFilesTest(unittest.TestCase):
         names = ("a.md", ".b.md", "docs/a.md", "docs/deep/er/a.md", "docs/deep/b.txt", "src/x/run.py", "src/x/y/run.py")
         for name in names:
             write(self.root, name)
-        for pattern in ("*.md", "**", "docs/**", "**/a.md", "docs/**/a.md", "src/*/run.py", "src/**/*.py", "a.md", "none/**"):
+        for pattern in ("*.md", "**", "docs/**", "**/a.md", "docs/**/a.md", "src/*/run.py", "src/**/*.py", "docs/d**", "a.md", "none/**"):
             with self.subTest(pattern):
                 self.assertEqual(scan_matching_files(self.config(), pattern),
                                  tuple(sorted(name for name in names if match(pattern, name) is not None)))
@@ -60,14 +60,25 @@ class MatchingFilesTest(unittest.TestCase):
         with mock.patch("links.os.scandir", recording):
             found = scan_matching_files(self.config("**/target/**", "build/", "**/*.pyc"), "**")
         self.assertEqual(found, ("docs/a.py", "src/a.py"))
-        self.assertEqual(sorted(entered), [".", "docs", "src"])
+        self.assertEqual(set(entered), {".", "docs", "src"})
 
-    def test_a_linked_directory_is_entered_unless_the_pattern_goes_all_the_way_down(self) -> None:
-        write(self.root, "real/skill/SKILL.md")
-        (self.root / "skills").mkdir()
-        (self.root / "skills" / "linked").symlink_to(self.root / "real" / "skill", target_is_directory=True)
-        self.assertEqual(scan_matching_files(self.config(), "skills/*/SKILL.md"), ("skills/linked/SKILL.md",))
-        self.assertEqual(scan_matching_files(self.config(), "skills/**"), ())
+    def test_a_linked_directory_is_entered_by_every_part_but_the_double_star(self) -> None:
+        write(self.root, "skills/own/docs/a.md")
+        write(self.root, "store/docs/b.md")
+        (self.root / "skills" / "linked").symlink_to(self.root / "store", target_is_directory=True)
+        (self.root / "skills" / "own" / "back").symlink_to(self.root, target_is_directory=True)
+        for pattern, found in {"skills/*/docs/*.md": ("skills/linked/docs/b.md", "skills/own/docs/a.md"),
+                               "skills/*/docs/**": ("skills/linked/docs/b.md", "skills/own/docs/a.md"),
+                               "**/linked/**": ("skills/linked/docs/b.md",),
+                               "skills/**": ("skills/own/docs/a.md",)}.items():
+            with self.subTest(pattern):
+                self.assertEqual(scan_matching_files(self.config(), pattern), found)
+
+    def test_a_link_that_leads_nowhere_is_passed_over(self) -> None:
+        write(self.root, "docs/a.md")
+        (self.root / "docs" / "self").symlink_to(self.root / "docs" / "self")
+        (self.root / "docs" / "gone").symlink_to(self.root / "gone")
+        self.assertEqual(scan_matching_files(self.config(), "docs/**"), ("docs/a.md",))
 
 
 class LinkTest(unittest.TestCase):
