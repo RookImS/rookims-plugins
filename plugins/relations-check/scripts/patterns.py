@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 PLACEHOLDER_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 
@@ -36,6 +37,7 @@ def file_pattern(pattern: str) -> str:
     return pattern + "**" if pattern.endswith("/") else pattern
 
 
+@lru_cache(maxsize=None)  # 같은 패턴을 파일마다 다시 맞춰 보므로, 한 번 만든 정규식을 이 프로세스에서 함께 쓴다
 def pattern_regex(pattern: str) -> re.Pattern[str]:
     """패턴을 경로 전체에 맞는 정규식으로 바꾼다. {이름}은 같은 이름의 그룹으로 값을 잡는다."""
     pattern = file_pattern(pattern)
@@ -78,3 +80,9 @@ def expand(pattern: str, bindings: dict[str, str]) -> str:
 
 def has_wildcard(pattern: str) -> bool:
     return "*" in pattern
+
+
+def covers_directory(pattern: str, rel_dir: str) -> bool:
+    """pattern이 디렉터리 rel_dir 아래의 모든 파일에 맞는지."""
+    pattern = file_pattern(pattern)
+    return pattern == "**" or (pattern.endswith("/**") and match(pattern[:-3], rel_dir) is not None)
