@@ -1,6 +1,6 @@
 //! 규칙이 닿지 않는 자리에 있거나 이름이 틀려, 적은 내용이 쓰이지 않는 선언 파일을 찾는다.
 
-use crate::declared_structure::declaration_files::interface::INTERFACE_FILE;
+use crate::declared_structure::declaration_files::interface::{INTERFACE_FILE, Interface};
 use crate::declared_structure::declaration_files::settings::{SETTINGS_FILE, Settings};
 use crate::declared_structure::declaration_problem::{DeclarationProblem, ProblemKind};
 use crate::project_files::files::ProjectFiles;
@@ -12,13 +12,14 @@ const OTHER_FORMATS: [&str; 3] = ["json", "yaml", "yml"];
 /// 실험용 코드의 안은 보지 않으므로(규칙 3.7절), 거기에 있는 것은 알리지 않는다.
 pub(super) fn problems(files: &ProjectFiles, settings: &Settings) -> Vec<DeclarationProblem> {
     let checked = |file: &ProjectPath| !settings.is_experiment(file);
+    let of_other_tool = |file: &ProjectPath| files.read_text(file).is_ok_and(|text| Interface::is_other_content(&text));
     let mut found = Vec::new();
     for file in files.iter().filter(|file| checked(file)) {
         if file.file_name() == INTERFACE_FILE && !settings.top.contains(file) {
             let kind = ProblemKind::InterfaceOutsideTop { top: settings.top.to_string() };
             found.push(DeclarationProblem { file: file.clone(), kind });
         }
-        if is_wrong_interface_name(file.file_name()) {
+        if is_wrong_interface_name(file.file_name()) && !of_other_tool(file) {
             let kind = ProblemKind::InterfaceNameWrong { expected: INTERFACE_FILE.to_owned() };
             found.push(DeclarationProblem { file: file.clone(), kind });
         }

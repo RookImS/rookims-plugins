@@ -213,3 +213,15 @@ fn only_names_meant_as_an_interface_file_are_reported() {
         assert_eq!(!project.problems().is_empty(), reported, "{name}");
     }
 }
+
+#[test]
+fn a_file_of_another_tool_may_have_a_similar_name() {
+    let contents =
+        [("baud = 9600\n[pins]\ntx = 1", false), ("baud = 9600\nrole = 'r'", true), ("[public]", true), ("a: 1", true)];
+    for (content, reported) in contents {
+        let project = Project::new(&SOUND);
+        project.write("app/user/helpers/interface.toml", content);
+        project.write_record();
+        assert_eq!(!project.problems().is_empty(), reported, "{content}");
+    }
+}

@@ -151,6 +151,16 @@ impl Interface {
         };
         Ok((interface, table.finish()))
     }
+
+    /// 이름만 비슷한 다른 도구의 파일인지. TOML로 읽히고, 적힌 항목 가운데 인터페이스 파일의 것이 하나도 없으면 그렇다.
+    /// 비었거나 읽을 수 없는 글은 가려낼 수 없으므로 거짓이다.
+    #[must_use]
+    pub fn is_other_content(text: &str) -> bool {
+        let Ok(table) = TomlTable::parse(text) else { return false };
+        let keys = table.keys();
+        let Ok((_, problems)) = Self::parse(&ProjectPath::project(), text) else { return false };
+        !keys.is_empty() && keys.into_iter().all(|key| problems.contains(&ProblemKind::KeyUnknown { key }))
+    }
 }
 
 /// `[public]`와 그 안의 목록에 적은 것. 두 목록에 적은 것은 먼저 읽은 목록에 두고 문제로 알린다.

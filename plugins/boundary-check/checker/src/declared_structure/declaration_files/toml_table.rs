@@ -25,6 +25,11 @@ impl TomlTable {
         }
     }
 
+    /// 아직 읽지 않은 키.
+    pub(super) fn keys(&self) -> Vec<String> {
+        self.table.keys().cloned().collect()
+    }
+
     /// 없어도 되는 글.
     pub(super) fn text(&mut self, key: &str) -> Option<String> {
         let value = self.table.remove(key)?;
