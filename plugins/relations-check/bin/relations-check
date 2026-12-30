@@ -23,7 +23,7 @@ from links import Link, scan_pending, scan_sides, scan_tied, unmatched_sides  # 
 from messages import messages_dir, read_messages  # noqa: E402
 from patterns import expand, has_wildcard  # noqa: E402
 from relations import RELATIONS_FILE, Config, ConfigError, find_roots_above, inner_first, read_config  # noqa: E402
-from render import replace_tables  # noqa: E402
+from render import replace_table  # noqa: E402
 
 REFERENCES_FILE = Path("docs") / "REFERENCES.md"
 CLI_FILE = "cli.json"
@@ -88,7 +88,7 @@ def audit_problems(text: CliText, config: Config) -> list[str]:
     problems: list[str] = []
     for side in unmatched_sides(config, scan_sides(config)):
         line = text.audit_unmatched if has_wildcard(expand(side.pattern, {})) else text.audit_missing
-        problems.append(line.format(index=side.index, key=side.key, pattern=side.pattern))
+        problems.append(line.format(place=side.place, pattern=side.pattern))
     return problems
 
 
@@ -142,9 +142,10 @@ def run_render(text: CliText, root_arg: Path, write: bool) -> int:
     if not target.is_file():
         sys.exit(text.render_no_index.format(path=target))
     current = target.read_text(encoding="utf-8")
-    new_text, missing = replace_tables(current, config)
-    for kind in missing:
-        print(text.render_no_markers.format(path=target, kind=kind), file=sys.stderr)
+    new_text = replace_table(current, config)
+    if new_text is None:
+        print(text.render_no_markers.format(path=target), file=sys.stderr)
+        return 1
     if write:
         if new_text != current:
             target.write_text(new_text, encoding="utf-8")
@@ -152,7 +153,7 @@ def run_render(text: CliText, root_arg: Path, write: bool) -> int:
         print(done.format(path=target))
     else:
         sys.stdout.write(new_text)
-    return 1 if missing else 0
+    return 0
 
 
 def main(argv: list[str]) -> int:

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
@@ -51,6 +52,12 @@ class HookCase(unittest.TestCase):
         return self.hook("call_end.py", {"hook_event_name": end_event, "tool_name": "Bash",
                                          "tool_use_id": tool_use_id})
 
+    def edit(self, path: Path) -> str:
+        """Edit 호출 하나를 흉내 내고, 고친 직후의 안내를 돌려준다. 호출마다 id가 다르다."""
+        out = self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": uuid.uuid4().hex,
+                                         "tool_input": {"file_path": str(path)}})
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+
     def stop(self, active: bool = False) -> str:
         return self.hook("stop.py", {"hook_event_name": "Stop", "stop_hook_active": active})
 
@@ -61,7 +68,7 @@ class HookTest(HookCase):
         for name in ("AGENTS.md", "AGENTS.ko.md", "CLAUDE.md"):
             write(self.root, name)
         write(self.root, "docs/relations.json",
-              json.dumps(config_data(relation("CLAUDE.md", "AGENTS.md", why="import"))))
+              json.dumps(config_data(relation("AGENTS.md", "CLAUDE.md", why="import", both=True))))
 
     def test_edit_notice_then_one_stop_block(self) -> None:
         path = write(self.root, "AGENTS.ko.md", "changed\n")
@@ -238,7 +245,7 @@ class HookTest(HookCase):
         write(self.root, "docs/spec.md")
         write(self.root, "scripts/tool.py")
         write(self.root, "docs/relations.json", json.dumps(config_data(
-            relation("docs/spec.md", "scripts/", "doc-code", why="spec"), ignore=["**/__pycache__/**"])))
+            relation("scripts/", "docs/spec.md", why="spec"), ignore=["**/__pycache__/**"])))
         self.command("b1", lambda: write(self.root, "scripts/__pycache__/tool.cpython-314.pyc", "bytecode\n"))
         self.assertEqual(self.stop(), "")
 
@@ -246,13 +253,77 @@ class HookTest(HookCase):
         (self.root / "AGENTS.md").unlink()
         block = json.loads(self.stop())
         self.assertEqual(block["decision"], "block")
-        self.assertIn("relations[0].to `AGENTS.md`", block["reason"])
+        self.assertIn('relations["AGENTS.md"] `AGENTS.md`', block["reason"])
         self.assertEqual(self.stop(), "")
 
     def test_nothing_without_a_relations_file(self) -> None:
         outside = Path(self.tmp.name) / "elsewhere.md"
         outside.write_text("x\n", encoding="utf-8")
         self.assertEqual(self.hook("post_edit.py", {"tool_name": "Write", "tool_input": {"file_path": str(outside)}}), "")
+
+
+class MustHookTest(HookCase):
+    """rules.md를 고치면 checks.md와 langs/를 꼭 확인하게 하는 필수 관계가 있을 때."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("rules.md", "checks.md", "langs/a.md", "langs/b.md"):
+            write(self.root, name)
+        write(self.root, "docs/relations.json", json.dumps(config_data(
+            relation("rules.md", "checks.md", why="rows", must=True), relation("rules.md", "langs/", why="terms", must=True))))
+        self.edit(write(self.root, "rules.md", "changed\n"))
+
+    def tool(self, script: str, tool_input: dict[str, object]) -> str:
+        return self.hook(script, {"hook_event_name": "PostToolUse", "tool_use_id": "t9", "tool_input": tool_input})
+
+    def again(self) -> str:
+        """훅이 막은 뒤 다시 마치려 할 때의 출력."""
+        return self.hook("stop.py", {"stop_hook_active": True})
+
+    def test_it_blocks_even_when_the_partner_changed_too(self) -> None:
+        for name in ("checks.md", "langs/a.md"):
+            self.edit(write(self.root, name, "changed\n"))
+        reason = json.loads(self.stop())["reason"]
+        self.assertIn("have to follow the change", reason)
+        self.assertIn("  - `checks.md` (has to follow): rows\n  - `langs/**` (has to follow): terms\n", reason)
+
+    def test_an_unopened_partner_blocks_once_more_and_then_passes(self) -> None:
+        self.stop()
+        self.tool("post_read.py", {"file_path": str(self.root / "checks.md")})
+        reason = json.loads(self.again())["reason"]
+        self.assertIn("have not been opened", reason)
+        self.assertIn("`langs/**`, tied to `rules.md`", reason)
+        self.assertNotIn("checks.md", reason)
+        self.assertEqual(self.again(), "")
+
+    def test_every_way_of_opening_counts(self) -> None:
+        ways: list[Callable[[], object]] = [
+            lambda: self.tool("post_read.py", {"file_path": str(self.root / "langs/a.md")}),
+            lambda: self.tool("post_read.py", {"pattern": "x", "path": str(self.root / "langs")}),
+            lambda: self.tool("post_read.py", {"pattern": "x"}),  # 작업 디렉터리 전체를 찾는다
+            lambda: self.tool("call_end.py", {"command": "grep -n x langs/*.md"}),
+            lambda: self.edit(write(self.root, "langs/b.md", "fixed\n"))]
+        for index, way in enumerate(ways):
+            with self.subTest(index):
+                self.edit(write(self.root, "rules.md", f"changed {index}\n"))
+                self.stop()
+                self.tool("call_end.py", {"command": "sed -n 1,9p checks.md"})
+                way()
+                self.assertEqual(self.again(), "")
+
+    def test_opening_before_the_block_does_not_count(self) -> None:
+        self.tool("post_read.py", {"pattern": "x"})
+        self.stop()
+        self.assertIn("have not been opened", self.again())
+
+    def test_the_next_response_asks_again_only_after_another_change(self) -> None:
+        self.stop()
+        self.tool("post_read.py", {"pattern": "x"})
+        self.edit(write(self.root, "checks.md", "fixed\n"))
+        self.assertEqual(self.again(), "")
+        self.assertEqual(self.stop(), "")
+        self.edit(write(self.root, "rules.md", "changed again\n"))
+        self.assertIn("have to follow the change", self.stop())
 
 
 class NestedHookTest(HookCase):
@@ -265,16 +336,11 @@ class NestedHookTest(HookCase):
         for name in ("plugin.json", "schema.py", "README.md", "README.ko.md", "data/table.csv"):
             write(self.inner, name)
         write(self.root, "docs/relations.json", json.dumps(config_data(
-            relation("list.json", "plugins/x/plugin.json", "code-code", why="outer"),
+            relation("plugins/x/plugin.json", "list.json", why="outer"),
             scan=["*.md", "docs/**", "plugins/**/*.md", "plugins/**/docs/**"])))
         write(self.inner, "docs/relations.json", json.dumps(config_data(
-            relation("schema.py", "plugin.json", "code-code", why="inner"),
-            relation("schema.py", "data/", "code-code", why="columns"))))
-
-    def edit(self, path: Path, call: str = "e1") -> str:
-        out = self.hook("post_edit.py", {"tool_name": "Edit", "tool_use_id": call,
-                                         "tool_input": {"file_path": str(path)}})
-        return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+            relation("plugin.json", "schema.py", why="inner"),
+            relation("data/", "schema.py", why="columns"))))
 
     def shell(self, change: Callable[[], object], call: str = "b1") -> str:
         out = self.command(call, change)
@@ -313,7 +379,7 @@ class NestedHookTest(HookCase):
     def test_a_relation_cut_off_inside_is_reported(self) -> None:
         self.command("b1", lambda: (self.inner / "schema.py").unlink())
         reason = json.loads(self.stop())["reason"]
-        self.assertIn(f"relations[0].from `schema.py` in `{self.inner / 'docs/relations.json'}`", reason)
+        self.assertIn(f'relations["plugin.json"][0] `schema.py` in `{self.inner / "docs/relations.json"}`', reason)
 
     def test_a_broken_inner_file_is_named_and_the_outer_one_still_works(self) -> None:
         write(self.inner, "docs/relations.json", "{")

@@ -16,9 +16,9 @@ from patterns import pattern_problems
 
 # README.ko.md '관계 파일'이 정한 위치. docs/를 가진 디렉터리가 관계의 경로 기준(root)이다.
 RELATIONS_FILE = Path("docs") / "relations.json"
-KINDS = ("doc-doc", "doc-code", "code-code")
+VERSION = 2
 TOP_KEYS = {"$comment", "version", "relations", "pair_tags", "scan", "ignore"}
-RELATION_KEYS = {"from", "to", "kind", "why", "from_part", "to_part"}
+CHECK_KEYS = {"check", "why", "part", "must", "both"}
 
 
 class ConfigError(ValueError):
@@ -27,12 +27,15 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class Relation:
-    source: str
-    target: str
-    kind: str
+    """changed가 바뀌면 check를 확인하게 하는 관계 하나. 두 값은 경로 패턴이다."""
+
+    place: str  # 관계 파일에서 이 관계가 적힌 자리. 문제를 알릴 때 쓴다.
+    changed: str
+    check: str
     why: str
-    source_part: str = ""
-    target_part: str = ""
+    part: str = ""  # check에서 볼 부분
+    must: bool = False  # 필수 관계인지
+    both: bool = False  # check가 바뀌었을 때도 changed를 확인하게 하는지
 
 
 @dataclass(frozen=True)
@@ -44,31 +47,52 @@ class Config:
     ignore: tuple[str, ...]
 
 
-def _relation(value: object) -> tuple[Relation | None, list[str]]:
+def _relation(place: str, changed: str, value: object) -> tuple[Relation | None, list[str]]:
+    """목록의 항목 하나를 Relation으로 만든다. place는 그 항목의 자리, changed는 목록의 키다."""
     item = json_object(value)
     if item is None:
         return None, ["must be an object"]
-    problems = [f"unknown key {key!r}" for key in sorted(set(item) - RELATION_KEYS)]
-    for key in ("from", "to", "kind", "why"):
-        if key not in item:
-            problems.append(f"missing {key!r}")
+    problems = [f"unknown key {key!r}" for key in sorted(set(item) - CHECK_KEYS)]
+    problems += [f"missing {key!r}" for key in ("check", "why") if key not in item]
     if problems:
         return None, problems
-    for key in ("from", "to"):
-        problems.extend(f"{key}: {p}" for p in pattern_problems(item[key]))
-    if item["kind"] not in KINDS:
-        problems.append(f"kind must be one of {', '.join(KINDS)}")
-    if not isinstance(item["why"], str) or not item["why"].strip():
-        problems.append("why must say what goes wrong on one side when the other changes")
-    for key in ("from_part", "to_part"):
-        if not isinstance(item.get(key, ""), str):
-            problems.append(f"{key} must be a string")
+    check, why, part = item["check"], item["why"], item.get("part", "")
+    must, both = item.get("must", False), item.get("both", False)
+    problems += [f"check: {p}" for p in pattern_problems(check)]
+    if not isinstance(why, str) or not why.strip():
+        problems.append("why must say what goes wrong in the checked file")
+    if not isinstance(part, str):
+        problems.append("part must be a string")
+    problems += [f"{key} must be true or false" for key, flag in (("must", must), ("both", both))
+                 if not isinstance(flag, bool)]
     if problems:
         return None, problems
-    # 모르는 키는 막았고, 남은 키의 값은 모두 위에서 문자열임을 확인했다. 타입 검사기는 그 확인을 따라가지 못하므로, 확인한 타입을 cast로 알려 준다.
-    text = cast("dict[str, str]", item)
-    return Relation(text["from"], text["to"], text["kind"], text["why"].strip(),
-                    text.get("from_part", ""), text.get("to_part", "")), []
+    # 타입은 모두 위에서 확인했다. 타입 검사기는 목록에 모은 문제를 따라가지 못하므로, 확인한 타입을 cast로 알려 준다.
+    return Relation(place, changed, cast(str, check), cast(str, why).strip(), cast(str, part),
+                    cast(bool, must), cast(bool, both)), []
+
+
+def _relations(value: object) -> tuple[tuple[Relation, ...], list[str]]:
+    """relations의 값을 읽는다. 키는 고친 파일이고, 값은 그때 확인할 파일의 목록이다."""
+    lists = json_object(value)
+    if lists is None:
+        return (), ["relations must be an object that lists, for each changed file, the files to check"]
+    relations: list[Relation] = []
+    problems: list[str] = []
+    for changed, checks in lists.items():
+        name = f"relations[{json.dumps(changed, ensure_ascii=False)}]"
+        problems += [f"{name}: {p}" for p in pattern_problems(changed)]
+        items = json_list(checks)
+        if not items:
+            problems.append(f"{name}: must be a non-empty list")
+            continue
+        for index, item in enumerate(items):
+            place = f"{name}[{index}]"
+            relation, found = _relation(place, changed, item)
+            problems += [f"{place}: {p}" for p in found]
+            if relation is not None:
+                relations.append(relation)
+    return tuple(relations), problems
 
 
 def _strings(data: dict[str, object], key: str) -> tuple[tuple[str, ...], list[str]]:
@@ -84,18 +108,10 @@ def parse_config(root: Path, data: object) -> Config:
     if fields is None:
         raise ConfigError("the top level must be an object")
     problems = [f"unknown key {key!r}" for key in sorted(set(fields) - TOP_KEYS)]
-    if fields.get("version") != 1:
-        problems.append("version must be 1")
-    items = json_list(fields.get("relations"))
-    if items is None:
-        problems.append("relations must be a list")
-        items = []
-    relations: list[Relation] = []
-    for index, item in enumerate(items):
-        relation, found = _relation(item)
-        problems.extend(f"relations[{index}]: {p}" for p in found)
-        if relation is not None:
-            relations.append(relation)
+    if fields.get("version") != VERSION:
+        problems.append(f"version must be {VERSION}")
+    relations, found = _relations(fields.get("relations"))
+    problems.extend(found)
     lists: dict[str, tuple[str, ...]] = {}
     for key in ("pair_tags", "scan", "ignore"):
         lists[key], found = _strings(fields, key)
@@ -104,7 +120,7 @@ def parse_config(root: Path, data: object) -> Config:
         problems.extend(f"scan/ignore: {p}" for p in pattern_problems(pattern))
     if problems:
         raise ConfigError("\n".join(problems))
-    return Config(root, tuple(relations), lists["pair_tags"], lists["scan"], lists["ignore"])
+    return Config(root, relations, lists["pair_tags"], lists["scan"], lists["ignore"])
 
 
 def find_roots_above(path: Path) -> list[Path]:
@@ -123,13 +139,22 @@ def inner_first(root: Path) -> tuple[int, str]:
     return -len(root.parts), str(root)
 
 
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """JSON 객체를 만든다. 같은 키가 두 번 나오면 ConfigError. 그대로 두면 앞의 값이 알림 없이 사라진다."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        names = [key for key, _ in pairs]
+        raise ConfigError("\n".join(f"duplicate key {key!r}" for key in fields if names.count(key) > 1))
+    return fields
+
+
 def read_config(root: Path) -> Config:
     """root의 관계 파일을 읽어 검사한다. JSON이 아니거나 형식이 틀리면 ConfigError.
 
     오류의 글에는 어느 파일인지 적지 않는다. 부르는 쪽이 root의 경로와 함께 알린다.
     """
     try:
-        data = json.loads((root / RELATIONS_FILE).read_text(encoding="utf-8"))
+        data = json.loads((root / RELATIONS_FILE).read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
     except json.JSONDecodeError as error:
         raise ConfigError(f"not JSON ({error})") from None
     return parse_config(root, data)

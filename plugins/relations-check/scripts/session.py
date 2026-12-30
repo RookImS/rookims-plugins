@@ -9,6 +9,7 @@
 - 안내 표시: 고친 직후 안내를 낸 파일마다 표시 파일 하나를 '없을 때만 만들기'로 만든다. 동시에 실행돼도
   먼저 만든 훅 하나만 안내한다.
 - 명령 전 파일 목록: 셸 명령마다 파일 하나다. 시작 훅이 쓰고, 끝 훅이 읽은 뒤 지운다.
+- 열어 보게 한 필수 관계와 연 표시: asked.py가 맡는다.
 
 도구 호출은 모든 세션이 함께 쓰는 호출 내역(calls.py)에 남긴다. 상태가 무엇을 담는지는 State가 정한다.
 """
@@ -53,7 +54,9 @@ class HookInput:
     scratchpad_dir: str = ""
     stop_hook_active: bool = False
     tool_use_id: str = ""  # 도구 호출 하나의 시작·끝·실패 훅이 같은 값을 받는다
-    edited_file: str = ""  # tool_input의 file_path(Edit·Write·MultiEdit)나 notebook_path(NotebookEdit)
+    tool_file: str = ""  # tool_input의 file_path(Edit·Write·MultiEdit·Read)나 notebook_path(NotebookEdit)
+    search_path: str = ""  # Grep이 찾는 곳. 적지 않으면 작업 디렉터리에서 찾는다.
+    command: str = ""  # 셸 명령의 글
     created: bool = False  # Write가 새 파일을 만들었는지
 
 
@@ -91,6 +94,7 @@ def parse_hook_input(data: object) -> HookInput:
                      _text(fields, "scratchpad_dir"),
                      bool(active), _text(fields, "tool_use_id"),
                      _text(tool_input, "file_path") or _text(tool_input, "notebook_path"),
+                     _text(tool_input, "path"), _text(tool_input, "command"),
                      response is not None and response.get("type") == CREATED)
 
 
@@ -215,7 +219,12 @@ def take_names(hook_input: HookInput) -> dict[Path, frozenset[str]]:
 
 def edited_path(hook_input: HookInput) -> Path | None:
     """고친 파일의 절대 경로. 도구 입력에 파일 경로가 없으면 None."""
-    return Path(hook_input.edited_file).resolve() if hook_input.edited_file else None
+    return Path(hook_input.tool_file).resolve() if hook_input.tool_file else None
+
+
+def read_place(hook_input: HookInput) -> Path:
+    """Read가 읽은 파일이나 Grep이 찾은 곳의 절대 경로."""
+    return Path(hook_input.tool_file or hook_input.search_path or hook_input.cwd).resolve()
 
 
 def emit(payload: dict[str, object]) -> None:

@@ -6,7 +6,7 @@
     {
       "name": "relations-check",
       "source": "./plugins/relations-check",
-      "description": "Warns Claude when one side of a recorded file relation changes while the other does not."
+      "description": "Records which files to check when a file changes, and has Claude check them before it ends a response."
     }
   ]
 }

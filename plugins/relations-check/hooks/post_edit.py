@@ -3,7 +3,7 @@
 막지 않고 안내만 한다. 고친 파일의 위쪽에 있는 관계 파일을 모두 본다. Write로 새로 만든 파일이면 적을 관계가 있는지
 확인하라는 안내도 낸다. 관계가 가리키는 파일과 scan 범위 밖의 새 파일은 관계에 쓰이지 않으므로 뺀다. 같은 파일에 대한
 안내는 세션에서 한 번만 낸다(session.claim_notice). 관계 파일을 찾지 못하면 호출 내역에만 남기고 끝낸다. 상태 파일은
-쓰지 않는다.
+쓰지 않는다. 열어 보게 한 필수 관계의 상대를 고쳤으면 연 표시를 남긴다(asked.py).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
+from asked import includes, mark_opened  # noqa: E402
 from calls import Edit, ledger_dir, record_edit  # noqa: E402
 from links import is_related, scan_tied  # noqa: E402
 from messages import messages_dir  # noqa: E402
@@ -60,6 +61,7 @@ def main() -> int:
         return 0
     edit = Edit(str(path), modified_time(path), time.time())
     record_edit(ledger_dir(), hook_input.session_id, hook_input.tool_use_id, edit)
+    mark_opened(hook_input, lambda item: includes(path, item))
     roots = find_roots_above(path)
     message = notice_for(path, roots, hook_input.created) if roots and claim_notice(hook_input, path) else ""
     if message:

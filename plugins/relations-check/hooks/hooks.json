@@ -20,6 +20,12 @@
         "hooks": [
           {"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/call_end.py\"", "timeout": 10}
         ]
+      },
+      {
+        "matcher": "Read|Grep",
+        "hooks": [
+          {"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/post_read.py\"", "timeout": 10}
+        ]
       }
     ],
     "PostToolUseFailure": [

@@ -1,4 +1,7 @@
-"""Stop 훅: 이번 응답에서 바뀐 파일 가운데 묶인 상대가 함께 바뀌지 않은 것이 있으면, 한 번 막고 알린다.
+"""Stop 훅: 이번 응답에서 바뀐 파일마다 확인할 상대가 있으면, 막고 알린다.
+
+상대가 함께 바뀌었으면 확인한 것으로 보고 넘어가되, 필수 관계는 함께 바뀌었어도 막는다. 필수 관계는 막은 뒤에 상대를
+열지 않고 마치려 하면 한 번 더 막는다(asked.py). 그 밖에는 한 응답에서 한 번만 막는다.
 
 바뀐 파일로는 이 세션이 고친 파일만 본다: Edit·Write로 고친 파일과, 이 세션의 셸 명령이 실행되는 동안
 수정 시각이 바뀐 관련 파일이다. 다른 세션이 Edit·Write로 만든 버전과 이 세션의 도구 호출 밖에서 바뀐 파일은
@@ -7,7 +10,7 @@
 
 stop_hook_active는 어느 Stop 훅이 막았든 참이다. 그래서 이 값만으로 통과시키지 않고, 직전 판단에서 이 훅이
 막았을 때만 통과시킨다. 다른 훅이 막아 이어진 응답이면, 앞서 통과시킨 내역까지 함께 다시 판단한다. 이미 알린
-묶음은 바뀐 파일이 다시 고쳐지기 전까지 다시 막지 않는다. 판단을 마치면 호출 내역에서 보존 기간이 지난 파일을 지운다.
+상대는 바뀐 파일이 다시 고쳐지기 전까지 다시 알리지 않는다. 판단을 마치면 호출 내역에서 보존 기간이 지난 파일을 지운다.
 """
 
 from __future__ import annotations
@@ -19,11 +22,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
+from asked import Asked, unopened, write_asked  # noqa: E402
 from calls import (RETENTION_SECONDS, Ledger, ledger_dir, prune_ledger, read_ledger, scan_shell_changes,  # noqa: E402
                    without_other_sessions)
-from links import Pending, Unmatched, scan_pending, unmatched_sides  # noqa: E402
+from links import Link, Pending, Unmatched, scan_pending, unmatched_sides  # noqa: E402
 from messages import messages_dir  # noqa: E402
-from notices import read_notice_text, stop_reason  # noqa: E402
+from notices import read_notice_text, stop_reason, unopened_reason  # noqa: E402
 from relations import RELATIONS_FILE, find_roots, read_valid_configs  # noqa: E402
 from scopes import Scope, scan_scopes  # noqa: E402
 from session import (HookInput, emit, python_ok, read_hook_input, read_state, root_starts, state_path,  # noqa: E402
@@ -45,13 +49,20 @@ def scan_changed(scopes: list[Scope], ledger: Ledger) -> set[Path]:
     return changed
 
 
-def signature(item: Pending) -> str:
-    """알린 묶음을 다시 알아보기 위한 서명. 바뀐 파일의 수정 시각이 바뀌면 달라진다."""
+def signature(item: Pending, link: Link) -> str:
+    """알린 상대를 다시 알아보기 위한 서명. 바뀐 파일의 수정 시각이 바뀌면 달라진다."""
     try:
         mtime = (item.root / item.changed).stat().st_mtime
     except OSError:
         mtime = 0.0
-    return f"{item.root}::{item.changed}@{mtime}::" + "|".join(link.target for link in item.links)
+    return f"{item.root}::{item.changed}@{mtime}::{link.target}"
+
+
+def asked_checks(pending: list[Pending]) -> list[Asked]:
+    """알리는 것 가운데, 막은 뒤에 열어 보았는지 볼 필수 관계."""
+    return [Asked(str(item.root), item.changed, link.target, link.why,
+                  tuple(str(item.root / name) for name in link.files))
+            for item in pending for link in item.links if link.must]
 
 
 def main() -> int:
@@ -62,6 +73,10 @@ def main() -> int:
     state = read_state(state_file)
     if hook_input.stop_hook_active:
         if state.blocked:
+            left = unopened(hook_input)
+            write_asked(hook_input, ())  # 한 번만 더 묻는다. 다음에 마치려 할 때는 통과시킨다
+            if left:
+                emit({"decision": "block", "reason": unopened_reason(read_notice_text(messages_dir()), left)})
             return 0
     else:  # 새 응답의 첫 판단이므로, 직전에 통과시킨 응답은 끝났다
         state = with_pass_settled(state)
@@ -72,15 +87,16 @@ def main() -> int:
     pending: list[Pending] = []
     changed = scan_changed(scopes, ledger)
     for item in scan_pending(read_valid_configs(find_roots(changed)), changed):
-        mark = signature(item)
-        if mark not in state.warned:
-            pending.append(item)
-            state = with_warning(state, mark)
+        links = tuple(link for link in item.links if signature(item, link) not in state.warned)
+        if links:
+            pending.append(replace(item, links=links))
+        for link in links:
+            state = with_warning(state, signature(item, link))
     unmatched: list[tuple[str, Unmatched]] = []
     for scope in scopes:
         for side in unmatched_sides(scope.config, scope.sides):
-            # 끊긴 관계는 세션마다 한 번 알린다. 같은 끝을 가진 관계가 여럿일 수 있어 번호까지 서명에 넣는다.
-            mark = f"{scope.config.root}::unmatched::{side.index}.{side.key}::{side.pattern}"
+            # 끊긴 관계는 세션마다 한 번 알린다. 같은 패턴을 쓰는 관계가 여럿일 수 있어 적힌 자리까지 서명에 넣는다.
+            mark = f"{scope.config.root}::unmatched::{side.place}::{side.pattern}"
             if mark not in state.warned:
                 unmatched.append((str(scope.config.root / RELATIONS_FILE), side))
                 state = with_warning(state, mark)
@@ -90,6 +106,7 @@ def main() -> int:
     judged = tuple(name for name in state.judged if name in ledger.present)
     state = replace(state, judged=judged, passed=() if reason else ledger.used, blocked=bool(reason))
     write_state(state_file, state)
+    write_asked(hook_input, asked_checks(pending))
     prune_ledger(directory, before=now - RETENTION_SECONDS)
     if reason:
         emit({"decision": "block", "reason": reason})

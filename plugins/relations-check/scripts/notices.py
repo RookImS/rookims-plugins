@@ -1,16 +1,16 @@
 """훅이 Claude에게 넘기는 안내문을 만든다.
 
 문구는 messages/notices.json에 있고 read_notice_text가 읽는다. 나머지 함수는 받은 값만 다루고 파일을 읽지 않는다.
-목록이 전부가 아니라는 문장(not_exhaustive)을 늘 넣어, 관계 파일에 없는 연결은 검색으로 찾고 검색으로
-닿지 않는 연결만 관계 파일에 적게 한다(README.ko.md '놓침을 줄이는 장치').
+목록이 전부가 아니라는 문장(search_too)을 늘 넣어, 관계 파일에 없는 곳은 검색으로 찾게 한다(README.ko.md '훅').
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Sequence
 
+from asked import Asked
 from links import Link, Pending, Tied, Unmatched
 from messages import read_messages
 
@@ -26,19 +26,26 @@ class NoticeText:
     edit_links_head: str
     edit_mentions: str
     edit_tail: str
+    must_head: str
+    must_tail: str
     pending_head: str
+    pending_tail: str
+    unopened_head: str
+    unopened_line: str
+    unopened_tail: str
+    reply_tail: str
     file_line: str
     more_changed: str
-    pending_tail: str
     unmatched_head: str
     unmatched_line: str
     more_unmatched: str
     unmatched_tail: str
     link_line: str
+    must_line: str
     more_links: str
     more_names: str
     names_under_root: str
-    not_exhaustive: str
+    search_too: str
     skill_hint: str
     config_error: str
     shell_head: str
@@ -53,7 +60,8 @@ def read_notice_text(directory: Path) -> NoticeText:
 
 
 def _link_lines(text: NoticeText, links: Sequence[Link]) -> list[str]:
-    lines = [text.link_line.format(target=link.target, why=link.why) for link in links[:MAX_ITEMS]]
+    lines = [(text.must_line if link.must else text.link_line).format(target=link.target, why=link.why)
+             for link in links[:MAX_ITEMS]]
     if len(links) > MAX_ITEMS:
         lines.append(text.more_links.format(count=len(links) - MAX_ITEMS))
     return lines
@@ -81,7 +89,7 @@ def edit_notice(text: NoticeText, tied: Sequence[Tied]) -> str | None:
             lines.append(text.edit_mentions.format(names=_names(text, item.mentions)))
     if not lines:
         return None
-    lines.append(" ".join((text.edit_tail, text.not_exhaustive, text.skill_hint)))
+    lines.append(" ".join((text.edit_tail, text.search_too, text.skill_hint)))
     return "\n".join(lines)
 
 
@@ -101,7 +109,7 @@ def shell_notice(text: NoticeText, tied: Sequence[Tied]) -> str | None:
             lines.append(text.shell_mentions.format(names=_names(text, item.mentions)))
     if len(shown) > MAX_ITEMS:
         lines.append(text.more_changed.format(count=len(shown) - MAX_ITEMS))
-    lines.append(" ".join((text.edit_tail, text.not_exhaustive, text.skill_hint)))
+    lines.append(" ".join((text.edit_tail, text.search_too, text.skill_hint)))
     return "\n".join(lines)
 
 
@@ -119,25 +127,46 @@ def new_files_notice(text: NoticeText, files: Sequence[tuple[Path, str]]) -> str
     return text.new_files.format(names="; ".join(groups))
 
 
+def _pending_lines(text: NoticeText, pending: Sequence[Pending], must: bool) -> list[str]:
+    """확인할 상대 가운데 필수 관계(must)이거나 아닌 것만, 바뀐 파일마다 모아 적는다. 없으면 빈 목록이다."""
+    chosen = [replace(item, links=tuple(link for link in item.links if link.must == must)) for item in pending]
+    chosen = [item for item in chosen if item.links]
+    if not chosen:
+        return []
+    lines = [text.must_head if must else text.pending_head]
+    for item in chosen[:MAX_ITEMS]:
+        lines.append(text.file_line.format(name=item.changed, root=item.root))
+        lines += _link_lines(text, item.links)
+    if len(chosen) > MAX_ITEMS:
+        lines.append(text.more_changed.format(count=len(chosen) - MAX_ITEMS))
+    lines.append(text.must_tail if must else text.pending_tail)
+    return lines
+
+
 def stop_reason(text: NoticeText, pending: Sequence[Pending], unmatched: Sequence[tuple[str, Unmatched]]) -> str:
     """응답을 마치려 할 때 막는 이유. unmatched는 (관계 파일 경로, Unmatched)의 목록이다."""
-    lines: list[str] = []
+    lines = [*_pending_lines(text, pending, must=True), *_pending_lines(text, pending, must=False)]
     if pending:
-        lines.append(text.pending_head)
-        for item in pending[:MAX_ITEMS]:
-            lines.append(text.file_line.format(name=item.changed, root=item.root))
-            lines += _link_lines(text, item.links)
-        if len(pending) > MAX_ITEMS:
-            lines.append(text.more_changed.format(count=len(pending) - MAX_ITEMS))
-        lines.append(" ".join((text.pending_tail, text.not_exhaustive)))
+        lines.append(" ".join((text.reply_tail, text.search_too)))
     if unmatched:
         lines.append(text.unmatched_head)
-        for path, side in unmatched[:MAX_ITEMS]:
-            lines.append(text.unmatched_line.format(index=side.index, key=side.key, pattern=side.pattern, path=path))
+        lines += [text.unmatched_line.format(place=side.place, pattern=side.pattern, path=path)
+                  for path, side in unmatched[:MAX_ITEMS]]
         if len(unmatched) > MAX_ITEMS:
             lines.append(text.more_unmatched.format(count=len(unmatched) - MAX_ITEMS))
         lines.append(text.unmatched_tail)
     lines.append(text.skill_hint)
+    return "\n".join(lines)
+
+
+def unopened_reason(text: NoticeText, left: Sequence[Asked]) -> str:
+    """막은 뒤에도 열지 않은 필수 관계의 상대(left)를 다시 알리는 이유."""
+    lines = [text.unopened_head]
+    lines += [text.unopened_line.format(target=item.target, changed=item.changed, root=item.root, why=item.why)
+              for item in left[:MAX_ITEMS]]
+    if len(left) > MAX_ITEMS:
+        lines.append(text.more_unmatched.format(count=len(left) - MAX_ITEMS))
+    lines.append(" ".join((text.unopened_tail, text.reply_tail)))
     return "\n".join(lines)
 
 
