@@ -7,7 +7,7 @@ Claude Code 플러그인을 모아 둔 마켓플레이스다. 이 저장소를 C
 ## 들어 있는 플러그인
 | 플러그인 | 하는 일 |
 |---|---|
-| [`relations-check`](plugins/relations-check/README.ko.md) | 관계 파일에 적힌 파일 사이의 관계를 보고, 한쪽만 바뀌면 Claude가 다른 쪽을 확인하게 한다 |
+| [`relations-check`](plugins/relations-check/README.ko.md) | 어떤 파일을 고치면 어떤 파일을 함께 확인해야 하는지 관계 파일에 적어 두고, Claude가 확인한 뒤에 응답을 마치게 한다 |
 
 플러그인마다 쓰는 법과 필요한 것은 각 플러그인의 README에 있다.
 

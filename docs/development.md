@@ -89,7 +89,7 @@ The sources are the Korean documents (`*.ko.md`), in the language of those who w
 | `REVIEW.md` | The instructions Claude follows when it reviews a pull request |
 | `.github/` | The Claude review workflow and the Dependabot configuration. The [repository administration guide](repository-admin.md) explains how to maintain them |
 | `docs/relations.json` | The relations between files that are not both inside one plugin. Read by `relations-check` |
-| `docs/REFERENCES.md` | An index showing those relations as tables. Generated from `docs/relations.json` |
+| `docs/REFERENCES.md` | An index showing those relations as a table. Generated from `docs/relations.json` |
 | `plugins/<plugin>/docs/relations.json` | The relations between files inside that plugin |
 
 Where a relation is recorded depends on how far it reaches. If the two files it ties together are inside one plugin, it goes in that plugin's relations file; every other relation goes in `docs/relations.json`. This way, anyone changing a plugin usually needs to read only that plugin's relations, and when a plugin is moved or deleted, its relations go with it. `relations-check` reads the relations file in every directory above a changed file, so dividing the relations does not cause any to be missed.

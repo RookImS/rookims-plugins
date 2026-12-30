@@ -1,23 +1,35 @@
 {
-  "$comment": "Links across this repository that a plain search would not find. Links inside one plugin are in that plugin's docs/relations.json. Format: https://github.com/RookImS/rookims-plugins/blob/main/plugins/relations-check/README.md, section 'The relations file'. docs/REFERENCES.md shows these as tables.",
-  "version": 1,
-  "pair_tags": ["ko"],
-  "scan": ["*.md", "docs/**", "plugins/**"],
-  "ignore": ["**/__pycache__/**", "**/*.pyc", "**/.DS_Store", "**/target/**"],
-  "relations": [
-    {
-      "from": "docs/REFERENCES.md", "to": "docs/relations.json", "kind": "doc-doc",
-      "why": "Its tables are generated from this file by `relations-check render --write`. Editing the tables by hand is undone at the next render."
-    },
-    {
-      "from": "README.ko.md", "to": ".claude-plugin/marketplace.json",
-      "from_part": "'들어 있는 플러그인'", "kind": "doc-code",
-      "why": "The table lists every plugin the marketplace offers and what it does. Adding, removing or renaming an entry, or changing what a plugin does, leaves the table wrong."
-    },
-    {
-      "from": ".claude-plugin/marketplace.json", "to": "plugins/relations-check/.claude-plugin/plugin.json",
-      "kind": "code-code",
-      "why": "The marketplace entry's name is the install name (`plugin@marketplace`) and its source points at this plugin's directory. Keep the entry name equal to plugin.json's name: renaming the entry after a release leaves existing installs failing to load with \"not found in marketplace\", and moving the directory leaves the source pointing at nothing."
-    }
-  ]
+  "$comment": "Relations across this repository: for each file that changes, the files to check. Relations inside one plugin are in that plugin's docs/relations.json. Format: https://github.com/RookImS/rookims-plugins/blob/main/plugins/relations-check/README.md, section 'The relations file'. docs/REFERENCES.md shows these as a table.",
+  "version": 2,
+  "pair_tags": [
+    "ko"
+  ],
+  "scan": [
+    "*.md",
+    "docs/**",
+    "plugins/**"
+  ],
+  "ignore": [
+    "**/__pycache__/**",
+    "**/*.pyc",
+    "**/.DS_Store",
+    "**/target/**"
+  ],
+  "relations": {
+    "docs/relations.json": [
+      {
+        "check": "docs/REFERENCES.md",
+        "must": true,
+        "why": "Its table is generated from this file. Until `relations-check render --write` runs again, it shows the old relations."
+      }
+    ],
+    ".claude-plugin/marketplace.json": [
+      {
+        "check": "README.ko.md",
+        "part": "'들어 있는 플러그인'",
+        "must": true,
+        "why": "The table lists every plugin the marketplace offers and what it does. Adding, removing or renaming an entry, or changing what a plugin does, leaves the table wrong."
+      }
+    ]
+  }
 }

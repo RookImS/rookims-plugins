@@ -14,9 +14,11 @@ class SessionTest(unittest.TestCase):
                                    "tool_input": {"file_path": "/p/a.md"}, "tool_response": {"type": "create"},
                                    "other": 1})
         self.assertEqual(parsed, HookInput(session_id="s1", cwd="/p", stop_hook_active=True, tool_use_id="t1",
-                                           edited_file="/p/a.md", created=True))
+                                           tool_file="/p/a.md", created=True))
         notebook = parse_hook_input({"tool_input": {"notebook_path": "/p/n.ipynb"}})
-        self.assertEqual(notebook.edited_file, "/p/n.ipynb")
+        self.assertEqual(notebook.tool_file, "/p/n.ipynb")
+        self.assertEqual(parse_hook_input({"tool_input": {"path": "docs", "pattern": "x"}}).search_path, "docs")
+        self.assertEqual(parse_hook_input({"tool_input": {"command": "cat a.md"}}).command, "cat a.md")
 
     def test_absent_and_null_values_are_defaults(self) -> None:
         self.assertEqual(parse_hook_input({}), HookInput())

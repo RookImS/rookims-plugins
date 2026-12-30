@@ -16,6 +16,7 @@ from relations import Config
 
 PAIR_WHY = ("Same document in another language or its guide (name pair); "
             "a change on one side usually needs the matching change on the other.")
+MUST, RELATION, PAIR = "must", "relation", "pair"
 
 
 @dataclass(frozen=True)
@@ -23,7 +24,7 @@ class Link:
     """한 파일과 묶인 상대 하나.
 
     target은 보여 줄 경로나 패턴(가리키는 부분이 있으면 그것까지), files는 target이 가리키는
-    실제 파일이다(root 기준 상대 경로). via는 "relation"이나 "pair"다.
+    실제 파일이다(root 기준 상대 경로). via는 "must"(필수 관계), "relation"(그 밖의 관계), "pair"(이름 쌍) 가운데 하나다.
     """
 
     target: str
@@ -31,13 +32,17 @@ class Link:
     why: str
     via: str
 
+    @property
+    def must(self) -> bool:
+        """상대가 함께 바뀌었어도 확인하게 할 필수 관계인지."""
+        return self.via == MUST
+
 
 @dataclass(frozen=True)
 class Unmatched:
-    """관계의 한쪽 끝이 실제 파일을 하나도 가리키지 않는 곳. key는 "from"이나 "to"다."""
+    """관계의 한쪽 끝이 실제 파일을 하나도 가리키지 않는 곳. place는 관계 파일에서 그 패턴이 적힌 자리다."""
 
-    index: int
-    key: str
+    place: str
     pattern: str
 
 
@@ -53,7 +58,7 @@ class Tied:
 
 @dataclass(frozen=True)
 class Pending:
-    """바뀐 파일 하나와, 함께 바뀌지 않은 상대들을 root 하나에서 찾은 결과. 경로는 모두 root 기준이다."""
+    """바뀐 파일 하나와, 응답을 마치기 전에 확인할 상대들을 root 하나에서 찾은 결과. 경로는 모두 root 기준이다."""
 
     root: Path
     changed: str
@@ -61,41 +66,49 @@ class Pending:
 
 
 def pair_names(rel_path: str, tags: tuple[str, ...]) -> list[str]:
-    """이름 규칙으로 rel_path와 쌍을 이루는 이름들(자신 제외)을 돌려준다.
+    """rel_path가 바뀌면 이름 규칙에 따라 확인할 이름들을 돌려준다.
 
-    `X.md`, `X.<tag>.md`, `X.guide.<tag>.md`가 한 묶음이다. `.md`가 아니면 빈 목록이다.
+    `X.md`, `X.<tag>.md`, `X.guide.<tag>.md`가 한 묶음이다. `.md`가 아니면 빈 목록이다. 설명 문서(`X.guide.<tag>.md`)는
+    원본을 설명하는 글이라 바뀌어도 나머지가 틀리게 되지 않으므로, 이때도 빈 목록이다.
     """
-    if not rel_path.endswith(".md"):
+    if not rel_path.endswith(".md") or any(rel_path.endswith(f".guide.{tag}.md") for tag in tags):
         return []
     stem = rel_path[:-3]
     for tag in tags:
-        for suffix in (f".guide.{tag}", f".{tag}"):
-            if stem.endswith(suffix):
-                stem = stem[:-len(suffix)]
-                break
-        else:
-            continue
-        break
+        if stem.endswith(f".{tag}"):
+            stem = stem[:-len(tag) - 1]
+            break
     names = [f"{stem}.md"]
     for tag in tags:
         names += [f"{stem}.{tag}.md", f"{stem}.guide.{tag}.md"]
     return [name for name in names if name != rel_path]
 
 
-def related_patterns(config: Config, rel_path: str) -> list[tuple[str, str, str]]:
-    """rel_path가 한쪽 끝에 맞는 관계마다 (다른 쪽 패턴, 그쪽이 가리키는 부분, why)를 돌려준다.
+@dataclass(frozen=True)
+class Check:
+    """파일 하나가 바뀌었을 때 확인할 상대의 패턴과, 관계 파일에 적힌 설명."""
 
-    다른 쪽 패턴의 {이름}은 rel_path에서 잡힌 값으로 채운다. 관계는 양쪽 방향으로 본다.
+    pattern: str
+    part: str
+    why: str
+    must: bool
+
+
+def related_checks(config: Config, rel_path: str) -> list[Check]:
+    """rel_path가 바뀌면 확인할 상대를 관계에서 찾는다. 필수 관계가 먼저 온다.
+
+    상대 패턴의 {이름}은 rel_path에서 잡힌 값으로 채운다. 양방향(both) 관계는 check가 바뀌었을 때도 본다.
     """
-    found: list[tuple[str, str, str]] = []
+    found: list[Check] = []
     for relation in config.relations:
-        sides = ((relation.source, relation.target, relation.target_part),
-                 (relation.target, relation.source, relation.source_part))
+        sides = [(relation.changed, relation.check, relation.part)]
+        if relation.both:
+            sides.append((relation.check, relation.changed, ""))
         for here, there, part in sides:
             bindings = match(here, rel_path)
             if bindings is not None:
-                found.append((expand(there, bindings), part, relation.why))
-    return found
+                found.append(Check(expand(there, bindings), part, relation.why, relation.must))
+    return sorted(found, key=lambda check: not check.must)
 
 
 def display(pattern: str, part: str) -> str:
@@ -126,7 +139,7 @@ def scan_matching_files(config: Config, pattern: str) -> tuple[str, ...]:
 
 
 def scan_links(config: Config, rel_path: str) -> list[Link]:
-    """rel_path와 묶인 상대들을 찾는다. 관계로 묶인 것이 먼저이고, 같은 상대는 한 번만 넣는다.
+    """rel_path가 바뀌면 확인할 상대들을 찾는다. 필수 관계, 그 밖의 관계, 이름 쌍의 차례이고, 같은 상대는 한 번만 넣는다.
 
     rel_path가 ignore에 맞으면 빈 목록이다.
     """
@@ -134,14 +147,14 @@ def scan_links(config: Config, rel_path: str) -> list[Link]:
         return []
     links: list[Link] = []
     covered: set[str] = set()
-    for pattern, part, why in related_patterns(config, rel_path):
-        files = tuple(f for f in scan_matching_files(config, pattern) if f != rel_path)
+    for check in related_checks(config, rel_path):
+        files = tuple(f for f in scan_matching_files(config, check.pattern) if f != rel_path)
         if files and not set(files) <= covered:
-            links.append(Link(display(pattern, part), files, why, "relation"))
+            links.append(Link(display(check.pattern, check.part), files, check.why, MUST if check.must else RELATION))
             covered.update(files)
     for name in pair_names(rel_path, config.pair_tags):
         if name not in covered and not is_ignored(config, name) and (config.root / name).is_file():
-            links.append(Link(display(name, ""), (name,), PAIR_WHY, "pair"))
+            links.append(Link(display(name, ""), (name,), PAIR_WHY, PAIR))
             covered.add(name)
     return links
 
@@ -158,7 +171,7 @@ def scan_sides(config: Config) -> dict[str, tuple[str, ...]]:
     """관계의 양쪽 끝 패턴마다 가리키는 실제 파일들을 찾는다. {이름}은 '*'로 두고, ignore에 맞는 파일은 뺀다."""
     sides: dict[str, tuple[str, ...]] = {}
     for relation in config.relations:
-        for side in (relation.source, relation.target):
+        for side in (relation.changed, relation.check):
             if side not in sides:
                 sides[side] = scan_matching_files(config, expand(side, {}))
     return sides
@@ -169,12 +182,13 @@ def unmatched_sides(config: Config, sides: dict[str, tuple[str, ...]]) -> list[U
 
     가리키던 파일이 지워지거나 옮겨져 관계가 더는 아무것도 검사하지 못하는 곳이다(README.ko.md '훅', '명령').
     """
-    found: list[Unmatched] = []
-    for index, relation in enumerate(config.relations):
-        for key, side in (("from", relation.source), ("to", relation.target)):
+    found: dict[tuple[str, str], Unmatched] = {}  # 한 목록의 관계는 고친 파일(키)이 같으므로, 같은 자리를 한 번만 넣는다
+    for relation in config.relations:
+        key = relation.place[:relation.place.rindex("[")]
+        for place, side in ((key, relation.changed), (relation.place, relation.check)):
             if not sides.get(side):
-                found.append(Unmatched(index, key, side))
-    return found
+                found.setdefault((place, side), Unmatched(place, side))
+    return list(found.values())
 
 
 def scan_related(config: Config, sides: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
@@ -187,7 +201,7 @@ def scan_related(config: Config, sides: dict[str, tuple[str, ...]]) -> tuple[str
 
 def is_related(config: Config, rel_path: str) -> bool:
     """rel_path가 scan_related에 들어갈 파일인지, 파일 시스템을 읽지 않고 경로만으로 본다."""
-    patterns = [*config.scan, *(side for relation in config.relations for side in (relation.source, relation.target))]
+    patterns = [*config.scan, *(side for relation in config.relations for side in (relation.changed, relation.check))]
     return not is_ignored(config, rel_path) and any(match(pattern, rel_path) is not None for pattern in patterns)
 
 
@@ -271,14 +285,17 @@ def scan_tied(configs: Sequence[Config], paths: Sequence[Path]) -> list[Tied]:
 
 
 def scan_pending(configs: Sequence[Config], changed: set[Path]) -> list[Pending]:
-    """바뀐 파일(changed, 절대 경로)마다, 가리키는 파일이 하나도 바뀌지 않은 상대만 남긴다.
+    """바뀐 파일(changed, 절대 경로)마다, 응답을 마치기 전에 확인할 상대만 남긴다.
+
+    필수 관계의 상대는 함께 바뀌었어도 남긴다. 고치면서 일부를 빠뜨렸을 수 있기 때문이다. 나머지는 가리키는 파일이 하나도
+    바뀌지 않았을 때만 남긴다.
 
     configs는 안쪽 root가 먼저 오게 받는다. 한 파일의 상대를 root마다 따로 담는다.
     """
     result: list[Pending] = []
     for path in sorted(changed):
         for config, name, links in scan_links_by_root(configs, path):
-            left = tuple(link for link in links if not linked_files(config.root, [link]) & changed)
+            left = tuple(link for link in links if link.must or not linked_files(config.root, [link]) & changed)
             if left:
                 result.append(Pending(config.root, name, left))
     return result

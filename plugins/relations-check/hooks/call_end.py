@@ -4,7 +4,8 @@
 명령이 실행되는 동안 바뀐 파일은 관계가 가리키는 파일과 scan 범위에서 찾고, 다른 세션이 Edit·Write로 만든 버전은
 뺀다. 찾은 파일은 호출 내역에 경로로 남겨, 응답을 마칠 때 다른 세션이나 사람이 그 파일을 다시 고쳤어도 이 세션의 변경으로
 판단하게 한다. 이 세션에서 처음 바뀐 파일이면 고친 직후 안내(post_edit.py)와 같은 안내를 내고, 명령 전 목록(call_start.py)에
-없던 파일은 새로 만든 파일로 안내한다. 막지는 않는다.
+없던 파일은 새로 만든 파일로 안내한다. 막지는 않는다. 열어 보게 한 필수 관계의 상대를 이 명령이 읽거나 고쳤으면
+연 표시를 남긴다(asked.py).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
+from asked import includes, mark_opened, names_file  # noqa: E402
 from calls import (Edit, Span, ledger_dir, read_call_start, read_ledger, record_call_end,  # noqa: E402
                    record_shell_changes, scan_shell_changes, without_other_sessions)
 from links import scan_tied  # noqa: E402
@@ -83,6 +85,7 @@ def main() -> int:
     end = time.time()
     directory = ledger_dir()
     record_call_end(directory, hook_input.session_id, hook_input.tool_use_id, end)
+    mark_opened(hook_input, lambda item: names_file(hook_input.command, item))
     names_before = take_names(hook_input)
     start = read_call_start(directory, hook_input.session_id, hook_input.tool_use_id)
     if start is None:
@@ -91,6 +94,7 @@ def main() -> int:
     mtimes = {str(root / name): mtime for root, name, mtime in changes}
     record_shell_changes(directory, hook_input.session_id, hook_input.tool_use_id,
                          [Edit(path, mtime, end) for path, mtime in mtimes.items()])
+    mark_opened(hook_input, lambda item: any(includes(root / name, item) for root, name, _ in changes))
     message = notice_for(hook_input, changes, names_before)
     if message:
         emit({"hookSpecificOutput": {"hookEventName": hook_input.event or "PostToolUse", "additionalContext": message}})

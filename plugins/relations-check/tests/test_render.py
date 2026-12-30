@@ -7,24 +7,27 @@ from pathlib import Path
 
 from support import config_data, relation  # scripts/를 import 경로에 넣으므로 아래 import보다 먼저 둔다
 from relations import parse_config
-from render import replace_tables
+from render import replace_table
 
 
 class RenderTest(unittest.TestCase):
-    def test_tables_go_between_markers_and_missing_kinds_are_reported(self) -> None:
-        config = parse_config(Path("."), config_data(relation("a.md", "b.md"),
-                                                     relation("c.py", "d.py", "code-code")))
-        text = "intro\n<!-- relations:doc-doc -->\nold\n<!-- /relations:doc-doc -->\nend\n"
-        new_text, missing = replace_tables(text, config)
-        self.assertIn("| `a.md` | `b.md` | because |", new_text)
+    def test_the_table_goes_between_the_markers(self) -> None:
+        config = parse_config(Path("."), config_data(relation("a.md", "b.md", part="'Rules'"),
+                                                     relation("c.py", "d.py", must=True, both=True)))
+        new_text = replace_table("intro\n<!-- relations -->\nold\n<!-- /relations -->\nend\n", config) or ""
+        self.assertIn("| `a.md` | `b.md` 'Rules' |  | because |\n| `c.py` | `d.py` | `must`, `both` | because |\n", new_text)
         self.assertNotIn("old", new_text)
         self.assertTrue(new_text.startswith("intro\n") and new_text.endswith("end\n"))
-        self.assertEqual(missing, ["code-code"])
 
     def test_empty_markers_are_filled_and_render_is_stable(self) -> None:
         config = parse_config(Path("."), config_data(relation("a.md", "b.md")))
-        text = "<!-- relations:doc-doc -->\n<!-- /relations:doc-doc -->\n"
-        once, missing = replace_tables(text, config)
-        self.assertIn("| `a.md` | `b.md` | because |\n<!-- /relations:doc-doc -->", once)
-        self.assertEqual(missing, [])
-        self.assertEqual(replace_tables(once, config)[0], once)
+        once = replace_table("<!-- relations -->\n<!-- /relations -->\n", config) or ""
+        self.assertIn("| `a.md` | `b.md` |  | because |\n<!-- /relations -->", once)
+        self.assertEqual(replace_table(once, config), once)
+
+    def test_a_text_without_markers_has_no_place_for_the_table(self) -> None:
+        self.assertIsNone(replace_table("intro\n", parse_config(Path("."), config_data(relation("a.md", "b.md")))))
+
+
+if __name__ == "__main__":
+    unittest.main()

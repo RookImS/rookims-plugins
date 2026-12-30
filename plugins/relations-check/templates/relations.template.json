@@ -1,16 +1,16 @@
 {
   "$comment": "Starting point for docs/relations.json. Format: https://github.com/RookImS/rookims-plugins/blob/main/plugins/relations-check/README.md, section 'The relations file'. Paths are relative to the directory that holds docs/.",
-  "version": 1,
+  "version": 2,
   "pair_tags": ["ko"],
   "scan": ["*.md", "docs/**"],
   "ignore": ["**/__pycache__/**"],
-  "relations": [
-    {
-      "from": "docs/example.md",
-      "to": "src/example.py",
-      "to_part": "`parse()`",
-      "kind": "doc-code",
-      "why": "The document states the input rules that parse() enforces; changing either alone leaves the other describing behaviour that no longer exists."
-    }
-  ]
+  "relations": {
+    "src/example.py": [
+      {
+        "check": "docs/example.md",
+        "part": "'Input'",
+        "why": "The section states the input rules that parse() enforces. A changed rule leaves it describing behaviour that no longer exists."
+      }
+    ]
+  }
 }

@@ -8,10 +8,11 @@ import unittest
 from pathlib import Path
 
 from support import write  # scripts/를 import 경로에 넣으므로 아래 import보다 먼저 둔다
+from asked import Asked
 from links import Link, Pending, Tied, Unmatched
 from messages import messages_dir, read_messages
 from notices import (MAX_ITEMS, config_error_notice, edit_notice, new_files_notice, read_notice_text, shell_notice,
-                     stop_reason)
+                     stop_reason, unopened_reason)
 
 
 class MessagesTest(unittest.TestCase):
@@ -29,13 +30,15 @@ class MessagesTest(unittest.TestCase):
         # 문구의 {이름}이 코드가 넘기는 값과 어긋나면 str.format이 KeyError를 낸다. 상한을 넘는 목록까지 넣어 모든 문구를 한 번씩 써 본다.
         text = read_notice_text(messages_dir())
         many = MAX_ITEMS + 1
-        links = tuple(Link(f"`f{i}.md`", (f"f{i}.md",), "why", "relation") for i in range(many))
+        links = tuple(Link(f"`f{i}.md`", (f"f{i}.md",), "why", via) for via in ("must", "relation") for i in range(many))
         tied = Tied(Path("/r"), "a.md", links, tuple(f"m{i}.md" for i in range(many)))
         self.assertIn("`a.md` (under `/r`)", edit_notice(text, [tied]) or "")
         self.assertIn("- `a.md` (under `/r`)", shell_notice(text, [tied] * many) or "")
         reason = stop_reason(text, [Pending(Path("/r"), "c.md", links)] * many,
-                             [("/r/docs/relations.json", Unmatched(0, "to", "gone.md"))] * many)
-        self.assertIn("relations[0].to `gone.md` in `/r/docs/relations.json`", reason)
+                             [("/r/docs/relations.json", Unmatched('relations["a.md"][0]', "gone.md"))] * many)
+        self.assertIn('relations["a.md"][0] `gone.md` in `/r/docs/relations.json`', reason)
+        again = unopened_reason(text, [Asked("/r", "c.md", "`f0.md`", "why", ("/r/f0.md",))] * many)
+        self.assertIn("- `f0.md`, tied to `c.md` (under `/r`): why", again)
         self.assertIn("/r/docs/relations.json is invalid", config_error_notice(text, "/r/docs/relations.json", "x"))
 
     def test_new_files_are_grouped_by_root(self) -> None:

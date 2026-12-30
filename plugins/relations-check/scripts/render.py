@@ -1,7 +1,7 @@
 """관계 파일의 관계를 읽기용 색인(`docs/REFERENCES.md`)의 표로 만든다.
 
-표는 종류마다 `<!-- relations:종류 -->`와 `<!-- /relations:종류 -->` 줄 사이에 들어가고, 그 밖의
-글은 사람이 쓴 그대로 둔다. 표시 규칙은 README.ko.md '읽기용 색인'이 정한다.
+표는 `<!-- relations -->`와 `<!-- /relations -->` 줄 사이에 들어가고, 그 밖의 글은 사람이 쓴 그대로 둔다.
+표시 규칙은 README.ko.md '읽기용 색인'이 정한다.
 """
 
 from __future__ import annotations
@@ -9,31 +9,27 @@ from __future__ import annotations
 import re
 
 from links import display
-from relations import KINDS, Config
+from relations import Config, Relation
 
-# 표 머리. 이 모듈에서만 쓰고, 색인 문서의 언어와 상관없이 고정이다.
-TABLE_HEAD = "| From | To | Why the link exists |\n| --- | --- | --- |"
+# 표 머리와 표시. 이 모듈에서만 쓰고, 색인 문서의 언어와 상관없이 고정이다.
+TABLE_HEAD = "| When this changes | Check this | Setting | Why |\n| --- | --- | --- | --- |"
+# 표 자리. 두 표시 줄 사이는 비어 있어도 된다.
+MARKERS = re.compile(r"(<!-- relations -->\n)(?:.*?\n)?(<!-- /relations -->)", re.S)
 
 
-def table(config: Config, kind: str) -> str:
-    """kind 종류 관계들의 표. 관계 파일에 적힌 순서를 따른다."""
-    rows = [f"| {display(r.source, r.source_part)} | {display(r.target, r.target_part)} | {r.why} |"
-            for r in config.relations if r.kind == kind]
+def setting(relation: Relation) -> str:
+    """관계 파일에서 참으로 적은 설정(must, both)을 이름 그대로 적는다."""
+    return ", ".join(f"`{name}`" for name, on in (("must", relation.must), ("both", relation.both)) if on)
+
+
+def table(config: Config) -> str:
+    """관계의 표. 관계 파일에 적힌 순서를 따른다."""
+    rows = [f"| {display(r.changed, '')} | {display(r.check, r.part)} | {setting(r)} | {r.why} |" for r in config.relations]
     return "\n".join([TABLE_HEAD, *rows])
 
 
-def marker_regex(kind: str) -> re.Pattern[str]:
-    """표 자리. 두 표시 줄 사이는 비어 있어도 된다."""
-    return re.compile(rf"(<!-- relations:{kind} -->\n)(?:.*?\n)?(<!-- /relations:{kind} -->)", re.S)
-
-
-def replace_tables(text: str, config: Config) -> tuple[str, list[str]]:
-    """text의 표 자리마다 새 표를 넣은 글과, 관계는 있는데 표 자리가 없는 종류들을 돌려준다."""
-    missing: list[str] = []
-    for kind in KINDS:
-        regex = marker_regex(kind)
-        if regex.search(text):
-            text = regex.sub(lambda m: m.group(1) + table(config, kind) + "\n" + m.group(2), text)
-        elif any(r.kind == kind for r in config.relations):
-            missing.append(kind)
-    return text, missing
+def replace_table(text: str, config: Config) -> str | None:
+    """text의 표 자리에 새 표를 넣은 글. 표 자리가 없으면 None."""
+    if not MARKERS.search(text):
+        return None
+    return MARKERS.sub(lambda m: m.group(1) + table(config) + "\n" + m.group(2), text)

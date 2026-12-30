@@ -21,12 +21,15 @@ def write(root: Path, name: str, text: str = "x\n") -> Path:
     return path
 
 
-def relation(source: str, target: str, kind: str = "doc-doc", why: str = "because") -> dict[str, object]:
-    return {"from": source, "to": target, "kind": kind, "why": why}
+def relation(changed: str, check: str, why: str = "because", **settings: object) -> tuple[str, dict[str, object]]:
+    """changed를 고치면 check를 확인하게 하는 관계 하나. settings에는 part, must, both를 적는다."""
+    return changed, {"check": check, "why": why, **settings}
 
 
-def config_data(*relations: dict[str, object], **extra: object) -> dict[str, object]:
-    data: dict[str, object] = {"version": 1, "pair_tags": ["ko"], "scan": ["*.md", "docs/**"],
-                               "relations": list(relations)}
+def config_data(*relations: tuple[str, dict[str, object]], **extra: object) -> dict[str, object]:
+    lists: dict[str, list[dict[str, object]]] = {}
+    for changed, check in relations:
+        lists.setdefault(changed, []).append(check)
+    data: dict[str, object] = {"version": 2, "pair_tags": ["ko"], "scan": ["*.md", "docs/**"], "relations": lists}
     data.update(extra)
     return data

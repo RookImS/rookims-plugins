@@ -21,9 +21,9 @@ class CliTest(unittest.TestCase):
         for name in ("AGENTS.md", "CLAUDE.md"):
             write(self.root, name)
         write(self.root, "docs/notes.md", "see AGENTS.md\n")
-        write(self.root, "docs/REFERENCES.md", "<!-- relations:doc-doc -->\n<!-- /relations:doc-doc -->\n")
+        write(self.root, "docs/REFERENCES.md", "<!-- relations -->\n<!-- /relations -->\n")
         write(self.root, "docs/relations.json", json.dumps(config_data(
-            relation("CLAUDE.md", "AGENTS.md", why="import"), relation("CLAUDE.md", "gone/*.md"))))
+            relation("AGENTS.md", "CLAUDE.md", why="import"), relation("AGENTS.md", "gone/*.md"))))
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -40,7 +40,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli("pending", "AGENTS.md").stdout, f"{path}\n  relation: `CLAUDE.md` — import\n")
         audit = self.cli("audit")
         self.assertEqual(audit.returncode, 1)
-        self.assertIn("relations[1].to `gone/*.md` matches no file", audit.stdout)
+        self.assertIn('relations["AGENTS.md"][1] `gone/*.md` matches no file', audit.stdout)
         self.assertIn("2 relations, 1 problems", audit.stdout)
         self.assertIn("REFERENCES.md: updated", self.cli("render", "--write").stdout)
         self.assertIn("REFERENCES.md: already up to date", self.cli("render", "--write").stdout)
@@ -60,7 +60,7 @@ class CliTest(unittest.TestCase):
         for name in ("a.md", "b.md"):
             write(inner, name)
         write(inner, "docs/relations.json", json.dumps(config_data(relation("a.md", "b.md", why="inner"))))
-        write(self.root, "docs/relations.json", json.dumps(config_data(relation("AGENTS.md", "plugins/x/a.md", why="outer"))))
+        write(self.root, "docs/relations.json", json.dumps(config_data(relation("plugins/x/a.md", "AGENTS.md", why="outer"))))
         path = inner.resolve() / "a.md"
         links = self.cli("links", "plugins/x/a.md").stdout
         self.assertIn(f"{path} (paths relative to {inner.resolve()})\n  relation: `b.md` — inner\n", links)

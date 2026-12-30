@@ -38,7 +38,7 @@ Mark problems in code the pull request did not change as Pre-existing (🟣). Re
 - **Files that affect how agents or reviews behave:** these are agent instruction files (e.g., `AGENTS.md`, `CLAUDE.md`), `REVIEW.md`, `.claude/` and `.github/`. List each one that changed in the summary so that a person can check it.
 - **Translation pairs:** `X.ko.md` is the source and `X.md` its translation. Flag a pair when only one side changed or when the two differ in meaning.
 - **Skills and hook notices:** check that a plugin's skills and the notices its hooks give do not tell Claude to do different things in the same situation.
-- **Relations between files:** find the relations that name a changed file, both in the repository's relations file (`docs/relations.json`) and in the changed plugin's (`plugins/<plugin>/docs/relations.json`), and check whether the file on the other side of each relation has to change too. When `docs/relations.json` changes, check that `docs/REFERENCES.md` was regenerated as well.
+- **Relations between files:** for each changed file, look in the repository's relations file (`docs/relations.json`) and in the changed plugin's (`plugins/<plugin>/docs/relations.json`) for the files to check along with it, and check whether those files have to change too. The 'Format' section of `plugins/relations-check/README.md` explains how to read a relations file. When `docs/relations.json` changes, check that `docs/REFERENCES.md` was regenerated as well.
 - **Tests:** when behaviour changes, check that tests covering that behaviour were added or updated.
 - **Commits and pull requests:** check that titles and messages follow 'Commit messages' in `docs/development.md` and that the type matches the actual change. The type determines how large the version bump is.
 - **Action pins:** every `uses:` in a workflow is pinned to a full commit SHA, with the version in a comment beside it.
@@ -52,7 +52,7 @@ These apply to pull requests opened by Dependabot.
 
 ## What not to flag
 - Anything a formatter or linter catches
-- The contents of files that tools generate (e.g., the tables in `docs/REFERENCES.md`, lock files). Do flag them when they do not match their source.
+- The contents of files that tools generate (e.g., the table in `docs/REFERENCES.md`, lock files). Do flag them when they do not match their source.
 
 ## Volume and summary
 - Post at most five Nits per review, and give only a count of the rest in the summary.

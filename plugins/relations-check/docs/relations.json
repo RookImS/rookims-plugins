@@ -1,29 +1,30 @@
 {
-  "$comment": "Links inside this plugin that a plain search would not find. Paths are relative to the plugin's directory. Format: https://github.com/RookImS/rookims-plugins/blob/main/plugins/relations-check/README.md, section 'The relations file'. Links that reach outside the plugin are in the docs/relations.json of the repository.",
-  "version": 1,
-  "pair_tags": ["ko"],
-  "scan": ["**"],
-  "ignore": ["**/__pycache__/**", "**/*.pyc", "**/.DS_Store"],
-  "relations": [
-    {
-      "from": "README.ko.md", "to": "bin/relations-check",
-      "from_part": "'명령'", "kind": "doc-code",
-      "why": "The README lists the subcommands, their output and exit codes; a changed command leaves the table wrong."
-    },
-    {
-      "from": "skills/relations/SKILL.ko.md", "to": "README.ko.md",
-      "from_part": "'관계를 적을 때'", "to_part": "'관계 파일'", "kind": "doc-doc",
-      "why": "The skill restates what to record and how to fill why and from_part/to_part from this section, and cites it only by a relative link. A rule or format change here leaves the skill teaching the old one."
-    },
-    {
-      "from": "templates/relations.template.json", "to": "scripts/relations.py",
-      "kind": "code-code",
-      "why": "The template must pass parse_config. Only the test that loads it notices when a format change leaves it invalid."
-    },
-    {
-      "from": "skills/relations/SKILL.ko.md", "to": "messages/notices.json",
-      "from_part": "'경고를 받았을 때', '관계를 적을 때'", "to_part": "`pending_tail`, `not_exhaustive`, `unmatched_tail`, `new_files`", "kind": "doc-code",
-      "why": "The hook notices tell Claude what to do on a warning and when to mention it in the reply (pending_tail), when to record a link the relations file lacks (not_exhaustive), when to look for a link of a new file (new_files), and what to do with a relation that points at no file (unmatched_tail); each must say what the skill says. Changing the rule on one side leaves the hook and the skill telling Claude different things."
-    }
-  ]
+  "$comment": "Relations between the files of this plugin: for each file that changes, the files to check. Paths are relative to the plugin's directory. Format: https://github.com/RookImS/rookims-plugins/blob/main/plugins/relations-check/README.md, section 'The relations file'. Relations that reach outside the plugin are in the docs/relations.json of the repository.",
+  "version": 2,
+  "pair_tags": [
+    "ko"
+  ],
+  "scan": [
+    "**"
+  ],
+  "ignore": [
+    "**/__pycache__/**",
+    "**/*.pyc",
+    "**/.DS_Store"
+  ],
+  "relations": {
+    "scripts/relations.py": [
+      {
+        "check": "templates/relations.template.json",
+        "why": "The template must pass parse_config. Only the test that loads it notices when a format change leaves it invalid."
+      }
+    ],
+    "skills/relations/SKILL.ko.md": [
+      {
+        "check": "messages/notices.json",
+        "both": true,
+        "why": "The notices tell Claude in a sentence each what the skill tells in full: what to do about a notice (must_tail, pending_tail, unopened_tail, unmatched_tail), when to mention it in the reply (reply_tail), and when to look for a relation to record (search_too, new_files). Changing the instruction on one side leaves the two telling Claude different things."
+      }
+    ]
+  }
 }
