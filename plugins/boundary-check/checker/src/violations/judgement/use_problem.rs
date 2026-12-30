@@ -1,0 +1,60 @@
+//! 코드가 실제로 쓰는 것에서 찾은 문제. 종류마다 알리는 글은 `violations/messages.json`에 있다.
+
+use serde::Serialize;
+
+use crate::project_files::project_path::ProjectPath;
+
+/// 파일의 한 곳에서 찾은 문제.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::violations) struct FoundUse {
+    pub(in crate::violations) file: ProjectPath,
+    pub(in crate::violations) line: Option<u32>,
+    pub(in crate::violations) problem: UseProblem,
+}
+
+/// 문제의 종류. 필드는 알리는 글을 채울 값이고, `thing`은 쓰는 이름과 파일을 함께 적은 글이다.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(strum::EnumIter))]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub(in crate::violations) enum UseProblem {
+    /// 상위에 속한 파일을 쓴다.
+    UsesAbove { thing: String, owner: String },
+    /// 다른 경계가 공개하지 않은 파일을 쓴다.
+    NotPublished { thing: String, owner: String },
+    /// 중간 경계가 재공개하지 않은 파일을 쓴다.
+    NotRepublished { thing: String, owner: String, by: String },
+    /// 쓸 수 있게 하는 관계가 선언되어 있지 않다.
+    NotDeclared { thing: String, owner: String, declare_in: String, relation: String },
+    /// 관계가 없고, 선언하면 순환이 된다.
+    NotDeclarable { thing: String, owner: String },
+    /// 공개 파일 안에서 언어의 관례로 숨긴 것을 쓴다.
+    HiddenNameUsed { thing: String, owner: String },
+    /// 테스트가 다른 경계의 비공개 파일을 쓴다.
+    TestUsesPrivate { thing: String, owner: String },
+    /// 일반 코드가 테스트를 쓴다.
+    UsesTest { thing: String },
+    /// 다른 코드가 실험용 코드를 쓴다.
+    UsesExperiment { thing: String },
+    /// 다른 경계의 전용 라이브러리를 쓴다.
+    PrivateLibraryUsed { library: String, owner: String },
+    /// 공개 파일에 드러난 타입을, 그 파일을 쓰는 쪽은 쓸 수 없다.
+    TypeNotUsable { name: String, defined_in: String, users: String },
+    /// 공개 파일에 언어의 관례로 숨긴 타입이 드러난다.
+    HiddenTypeExposed { name: String, defined_in: String, users: String },
+    /// 공개 파일에서 직접 내는 예외의 타입을, 그 파일을 쓰는 쪽은 쓸 수 없다. 안에서 잡는 예외일 수도 있다.
+    RaisedTypeNotUsable { name: String, what: String },
+    /// 공개 파일에 전용 라이브러리의 타입이 드러난다.
+    PrivateLibraryExposed { name: String, library: String, owner: String },
+    /// 공개 파일이 어느 타입인지 적지 않고 넘긴다.
+    UntypedExposed { name: String },
+    /// 어느 경계에도 속하지 않는 파일과 경계에 속한 파일 사이의 사용이라 판정할 수 없다.
+    OwnerUnknown { thing: String, unowned: String },
+    /// 무엇을 쓰는지 코드만 읽어서는 알 수 없다.
+    Unresolved { reason: String },
+    /// 코드가 쓰는 것을 보지 않았다.
+    UsesNotChecked {},
+    /// 목록에 적은 위반이 더는 없다.
+    ListedViolationGone { user: String, used: String },
+    /// 전용으로 적은 라이브러리를 아무도 쓰지 않는다.
+    PrivateLibraryUnused { library: String },
+}

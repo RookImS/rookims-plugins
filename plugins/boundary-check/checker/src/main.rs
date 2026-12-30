@@ -3,16 +3,18 @@
 mod command_output;
 
 use std::error::Error;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use boundary_check::actual_uses::use_list::uses::UseList;
 use boundary_check::declared_structure::declaration_files::settings::SETTINGS_FILE;
 use boundary_check::declared_structure::declaration_problem::DeclarationProblem;
 use boundary_check::declared_structure::declarations::{DeclarationError, Declarations};
 use boundary_check::declared_structure::overview::{structure_diagram, structure_record};
 use boundary_check::project_files::files::{ProjectFiles, find_project};
 use boundary_check::project_files::project_path::ProjectPath;
-use boundary_check::violations::check::declaration_findings;
+use boundary_check::violations::check::{CheckedUses, check, declaration_findings};
 use boundary_check::violations::finding::{Finding, FindingKind, MessageError};
 use clap::{Parser, Subcommand};
 
@@ -22,6 +24,8 @@ use crate::command_output::{Format, Output};
 const VIOLATIONS_FOUND: u8 = 1;
 /// 검사를 하지 못했을 때의 종료 코드. clap도 인자가 틀리면 이 값으로 끝낸다.
 const COULD_NOT_RUN: u8 = 2;
+/// 막을 것은 없고 판정하지 못한 곳만 남았을 때의 종료 코드.
+const LEFT_UNJUDGED: u8 = 3;
 
 #[derive(Parser)]
 #[command(about = "Checks that a codebase follows the directory boundary rules", version)]
@@ -36,8 +40,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    #[command(about = "Find where the declarations break the rules")]
-    Check,
+    #[command(about = "Find where the declarations and the code break the rules")]
+    Check {
+        #[arg(long, help = "JSON list of what the code uses, or `-` to read it from standard input")]
+        uses: Option<PathBuf>,
+        #[arg(long, conflicts_with = "uses", help = "Check only the interface files and the settings")]
+        declarations_only: bool,
+    },
     #[command(about = "Print the structure record made from the interface files")]
     Record {
         #[arg(long, help = "Save it to the top boundary instead of printing it")]
@@ -79,7 +88,7 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
         Err(DeclarationError::Settings(problems)) => return could_not_run(&output, &problems),
         Err(error) => return Err(error.into()),
     };
-    if !matches!(cli.command, Command::Check) {
+    if !matches!(cli.command, Command::Check { .. }) {
         // 구조를 다 알지 못한 채로 답하면, 틀린 답이 맞는 것처럼 보인다.
         let unreadable: Vec<DeclarationProblem> = declarations.unreadable().cloned().collect();
         if !unreadable.is_empty() {
@@ -91,8 +100,14 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
     }
     let structure = &declarations.structure;
     match &cli.command {
-        Command::Check => {
-            let findings = declaration_findings(&declarations.problems)?;
+        Command::Check { uses, declarations_only } => {
+            let list = uses.as_deref().map(read_uses).transpose()?;
+            let checked = match &list {
+                Some(list) => CheckedUses::Listed(list),
+                None if *declarations_only => CheckedUses::NotAsked,
+                None => CheckedUses::Missing,
+            };
+            let findings = check(&files, &declarations, checked)?;
             print!("{}", output.findings(&findings)?);
             return Ok(exit_code(&findings));
         }
@@ -126,9 +141,20 @@ fn locate(files: &ProjectFiles, file: &Path, output: &Output) -> Result<ProjectP
     files.locate(file).ok_or_else(|| output.no_file(file))
 }
 
+fn read_uses(place: &Path) -> Result<UseList, Box<dyn Error>> {
+    let mut text = String::new();
+    if place == Path::new("-") {
+        io::stdin().read_to_string(&mut text)?;
+    } else {
+        text = std::fs::read_to_string(place).map_err(|error| format!("{}: {error}", place.display()))?;
+    }
+    Ok(UseList::from_json(&text).map_err(|error| format!("{}: {error}", place.display()))?)
+}
+
 fn exit_code(findings: &[Finding]) -> ExitCode {
     match findings.iter().map(|finding| finding.kind).min() {
         Some(FindingKind::Violation) => ExitCode::from(VIOLATIONS_FOUND),
+        Some(FindingKind::Unjudged) => ExitCode::from(LEFT_UNJUDGED),
         Some(FindingKind::Notice) | None => ExitCode::SUCCESS,
     }
 }

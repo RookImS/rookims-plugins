@@ -48,6 +48,18 @@
         "part": "'항목마다 구현한 것'",
         "why": "The status says what each finding about the declarations stops and what is left. The test only compares the rows and the names of the findings, so changing what a finding covers leaves the text wrong."
       }
+    ],
+    "checker/src/violations/judgement/": [
+      {
+        "check": "docs/implementation-record.ko.md",
+        "part": "'판정에서 정한 것'",
+        "why": "The record gives the decisions behind judging exposed types, tests, experiments, listed violations, library names and uses that cannot be told. Judging one of them differently leaves the stated decision and its reason wrong."
+      },
+      {
+        "check": "docs/implementation-status.ko.md",
+        "part": "'항목마다 구현한 것'",
+        "why": "The status says what each finding stops and what is left. The test only compares the rows and the names of the findings, so changing what a finding covers leaves the text wrong."
+      }
     ]
   }
 }

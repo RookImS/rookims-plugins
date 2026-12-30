@@ -205,5 +205,125 @@
     "rule": "2.4",
     "message": "`{pattern}` in `{key}` matches no file.",
     "fix": "Correct the pattern, or remove it if the files are gone."
+  },
+  "uses_above": {
+    "kind": "violation",
+    "rule": "3.1",
+    "message": "Uses {thing}. The file belongs to `{owner}`, which contains this boundary, and a boundary never uses the code of a boundary above it.",
+    "fix": "Connect the two in a way rule 4.1 lists, starting with whether both files are in the boundary whose job they do. No relation can open a boundary above."
+  },
+  "not_published": {
+    "kind": "violation",
+    "rule": "3.1",
+    "message": "Uses {thing}, a private file of `{owner}`.",
+    "fix": "Connect the two in a way rule 4.1 lists, starting with whether both files are in the boundary whose job they do. Adding a function to a file `{owner}` already publishes needs only a report afterwards; publishing this file needs the user's approval first (rule 5.2)."
+  },
+  "not_republished": {
+    "kind": "violation",
+    "rule": "3.3",
+    "message": "Uses {thing}. `{owner}` published the file, but `{by}` in between has not republished it.",
+    "fix": "Go through a file `{by}` publishes, or connect the two in another way rule 4.1 lists. Republishing fits only when using the file directly skips nothing `{by}` does and shows nothing it hides, and it needs the user's approval (rule 5.2)."
+  },
+  "not_declared": {
+    "kind": "violation",
+    "rule": "3.2",
+    "message": "Uses {thing}. `{owner}` is open to others, but no relation lets this boundary use it.",
+    "fix": "Choose how to connect the two (rule 4.1). If that is a relation, ask the user to approve `\"{relation}\" = \"<reason>\"` under `[relations]` in `{declare_in}/_interface.toml` (rule 5.2)."
+  },
+  "not_declarable": {
+    "kind": "violation",
+    "rule": "3.5",
+    "message": "Uses {thing}. No relation lets this boundary use `{owner}`, and declaring one would make a cycle.",
+    "fix": "Connect the two in another way that rule 4.1 lists, one that does not need a relation in this direction."
+  },
+  "hidden_name_used": {
+    "kind": "violation",
+    "rule": "3.1",
+    "message": "Uses {thing}. The file is open, but `{owner}` keeps this name to itself by the convention of the language.",
+    "fix": "Use a name the file offers to others, or add one to it."
+  },
+  "test_uses_private": {
+    "kind": "violation",
+    "rule": "3.7",
+    "message": "This test uses {thing}, a private file of another boundary, `{owner}`.",
+    "fix": "Use the files `{owner}` publishes, or move the test into the boundary it checks. If the test checks a relation that code does not show, list it in `[hidden_relation_tests]` of boundary-check.toml."
+  },
+  "uses_test": {
+    "kind": "violation",
+    "rule": "3.7",
+    "message": "Uses {thing}, which is test code.",
+    "fix": "Move the code that is not only for tests out of the test file."
+  },
+  "uses_experiment": {
+    "kind": "violation",
+    "rule": "3.7",
+    "message": "Uses {thing}, which is experimental or archived code.",
+    "fix": "Adopt the code first: design where it belongs and ask the user (rule 5.2)."
+  },
+  "private_library_used": {
+    "kind": "violation",
+    "rule": "3.6",
+    "message": "Uses the library `{library}`, which only `{owner}` and the boundaries below it may use.",
+    "fix": "Use the files `{owner}` publishes. If this boundary cannot use them, follow rule 4.1."
+  },
+  "type_not_usable": {
+    "kind": "violation",
+    "rule": "3.4",
+    "message": "`{name}` shows a type defined in `{defined_in}`, which {users} cannot use although it can use this file.",
+    "fix": "Define a type with only the needed values here and convert to it, or open the type to them as rule 3.1 allows. Opening it needs the user's approval (rule 5.2), and is wrong when the type shows something its boundary hides."
+  },
+  "hidden_type_exposed": {
+    "kind": "violation",
+    "rule": "3.4",
+    "message": "`{name}` shows a type that `{defined_in}` hides by the convention of the language, so {users} cannot use it.",
+    "fix": "If others may know the type, give it a name that is not hidden. Otherwise define a type with only the needed values and convert to it."
+  },
+  "raised_type_not_usable": {
+    "kind": "unjudged",
+    "rule": "3.4",
+    "message": "`{name}` raises {what}, which not every user of this file can use. Whether the error leaves `{name}` cannot be told from the code.",
+    "fix": "If a user of this file can receive the error, raise a type they can use instead. If `{name}` always handles it, nothing needs fixing."
+  },
+  "private_library_exposed": {
+    "kind": "violation",
+    "rule": "3.6",
+    "message": "`{name}` shows a type of `{library}`, a private library of `{owner}`, to code outside that boundary.",
+    "fix": "Define a type with only the needed values and convert to it."
+  },
+  "untyped_exposed": {
+    "kind": "violation",
+    "rule": "3.4",
+    "message": "`{name}` passes a value without saying its type, so no one can tell which code it depends on.",
+    "fix": "Write the concrete type instead of `any` or an unstructured `dict`."
+  },
+  "owner_unknown": {
+    "kind": "unjudged",
+    "rule": "2.4",
+    "message": "Uses {thing}, but `{unowned}` belongs to no boundary, so this cannot be judged.",
+    "fix": "Say which boundary it belongs to in `[belongs_to]` of boundary-check.toml, or widen `top`."
+  },
+  "unresolved": {
+    "kind": "unjudged",
+    "rule": "10",
+    "message": "What this line uses cannot be told from the code: {reason}.",
+    "fix": "Read the line and judge it by the rules yourself."
+  },
+  "uses_not_checked": {
+    "kind": "unjudged",
+    "rule": "3.1",
+    "message": "Only the declarations were checked. What the code uses was not.",
+    "fix": "Pass the list of uses with `--uses`, or use `--declarations-only` when that is all you need."
+  },
+  "listed_violation_gone": {
+    "kind": "notice",
+    "rule": "9.2",
+    "message": "The listed violation, `{user}` using {used}, no longer exists.",
+    "fix": "Remove it from `[[violations]]`."
+  },
+  "private_library_unused": {
+    "kind": "notice",
+    "rule": "3.6",
+    "message": "No code uses the private library `{library}`.",
+    "fix": "The name may differ from the one the code imports. Correct it, or remove the entry if the library is gone."
   }
 }

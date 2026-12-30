@@ -44,6 +44,8 @@ pub enum Refusal {
     NotDeclared {
         /// 관계를 선언해야 하는 경계.
         declare_in: ProjectPath,
+        /// 그 관계로 열어야 하는 경계. 재공개한 파일이면, 파일이 속한 경계가 아니라 재공개한 경계다.
+        opens: ProjectPath,
         /// 거기에 적을 선언.
         relation: String,
     },
@@ -177,6 +179,12 @@ impl Structure {
         self.owner(file).is_some_and(|owner| self.exposes(owner, file))
     }
 
+    /// 파일을 연 경계들. 공개한 경계부터, 차례로 재공개한 상위까지 나온다. 공개하지 않았으면 없다.
+    pub fn opened_by<'a>(&'a self, file: &'a ProjectPath) -> impl Iterator<Item = &'a ProjectPath> {
+        let owner = self.owner(file).into_iter();
+        owner.flat_map(|owner| self.chain(owner)).take_while(|above| self.exposes(above, file))
+    }
+
     /// 파일이 진입점인지. 진입점으로 적은 디렉터리 아래의 파일도 진입점이다.
     #[must_use]
     pub fn is_entry_point(&self, file: &ProjectPath) -> bool {
@@ -219,7 +227,7 @@ impl Structure {
             return Some(Refusal::NotRepublished { by: by.clone() });
         }
         let relation = format!("{} -> {}", boundary.relative_to(declare_in)?, used.relative_to(declare_in)?);
-        Some(Refusal::NotDeclared { declare_in: declare_in.clone(), relation })
+        Some(Refusal::NotDeclared { declare_in: declare_in.clone(), opens: used.clone(), relation })
     }
 
     /// `boundary`에 속한 파일이 `file`을 쓸 수 있게 여는 선언들. 선언한 경계와 그 선언을 함께 돌려준다.
@@ -271,8 +279,7 @@ impl Structure {
     #[must_use]
     pub fn scope(&self, file: &ProjectPath) -> Option<Scope> {
         let owner = self.owner(file)?;
-        let highest = self.chain(owner).take_while(|above| self.exposes(above, file)).last();
-        Some(match highest {
+        Some(match self.opened_by(file).last() {
             None => Scope { boundary: owner.clone(), includes_descendants: false },
             Some(highest) => {
                 Scope { boundary: self.parent(highest).unwrap_or(highest).clone(), includes_descendants: true }

@@ -2,12 +2,13 @@
 
 디렉터리마다 밖에 공개하는 파일과 서로 쓸 수 있는 관계를 적어 두고, 코드가 이를 지키는지 확인하는 Claude Code 플러그인이다. 지킬 규칙은 [디렉터리 경계 규칙](docs/directory-boundary-rules.ko.md)에 있다.
 
-아직 만드는 중이라 마켓플레이스에서 설치할 수 없고, 검사기를 직접 빌드해 명령으로 실행해 볼 수만 있다. 지금 검사기는 적어 둔 구조만 확인하고, 코드가 그 구조를 지키는지는 아직 보지 못한다. Claude가 작업하는 동안 검사기를 실행하는 훅과, 구조를 설계하도록 이끄는 스킬도 아직 없다.
+아직 만드는 중이라 마켓플레이스에서 설치할 수 없고, 검사기를 직접 빌드해 명령으로 실행해 볼 수만 있다. 코드를 읽어 무엇을 쓰는지 알아내는 부분, Claude가 작업하는 동안 검사기를 실행하는 훅, 구조를 설계하도록 이끄는 스킬은 아직 없다.
 
 ## 무엇을 하나
 디렉터리에 인터페이스 파일 `_interface.toml`을 두면 그 디렉터리가 경계가 된다. 검사기는 인터페이스 파일과 검사 설정에 적은 구조를 읽어 다음 일을 한다.
 
 - **선언을 확인한다.** 인터페이스 파일과 검사 설정의 형식이 맞는지, 적은 파일과 경계가 실제로 있는지, 경계 사이에 순환이 없는지 본다.
+- **코드가 선언대로 쓰는지 확인한다.** 코드가 쓰는 파일과 외부 라이브러리, 공개 파일에 드러나는 타입을 선언한 구조와 비교한다. 코드가 무엇을 쓰는지는 아래의 '사용 목록'으로 받는다.
 - **구조를 보여 준다.** 모든 인터페이스 파일에서 구조 기록과 구조도를 만든다. 파일을 고치기 전에 읽을 인터페이스 파일과 쓸 수 있는 파일, 함수나 타입을 바꿀 때 영향을 받는 코드를 찾아볼 범위도 알려 준다.
 
 ## 적어 두는 파일
@@ -49,7 +50,7 @@ hides = "결제와 배송을 어떤 순서로 진행하는지"
 | [디렉터리 경계 규칙](docs/directory-boundary-rules.ko.md) | 경계를 나누고, 쓰고, 바꿀 때 지킬 규칙 |
 | [규칙마다 누가 확인할지](docs/who-checks.ko.md) | 규칙마다 확인할 것을 검사기, 훅, 스킬, Claude, 사용자 가운데 누가 맡고 어떻게 대응하는지. 이 플러그인을 만들 때의 기준이다 |
 | [언어별 참고서](docs/languages/README.ko.md) | 언어마다 코드를 읽는 방법과, 규칙과 부딪히는 곳 |
-| [개발 안내](docs/development.ko.md) | 이 플러그인을 고칠 때 따를 것 |
+| [개발 안내](docs/development.ko.md) | 이 플러그인을 고치거나 다른 언어의 분석을 더할 때 따를 것 |
 | [구현 현황](docs/implementation-status.ko.md) | 규칙마다 지금 구현한 것과 남은 것 |
 | [구현 기록](docs/implementation-record.ko.md) | 규칙을 어떻게 검토했고 무엇을 고려해 설계했는지 |
 
@@ -67,12 +68,12 @@ cargo build --release
 1. 프로젝트 디렉터리에 검사 설정 `boundary-check.toml`을 만들고, `top = "app"`처럼 최상위 경계로 볼 디렉터리를 적는다. 나머지는 규칙 문서의 2.4절에 있다.
 2. 규칙 문서의 6.2절과 9.1절에 따라 구조를 정하고, 경계로 만들 디렉터리마다 인터페이스 파일을 둔다. 하나도 두지 않으면 최상위 경계로 적은 디렉터리 전체가 경계 하나다.
 3. `boundary-check record --write`로 구조 기록을 만든다.
-4. `boundary-check check`로 선언을 확인한다.
+4. `boundary-check check --declarations-only`로 선언을 확인한다.
 
 ## 명령
 | 명령 | 하는 일 |
 |---|---|
-| `boundary-check check` | 인터페이스 파일과 검사 설정에서 규칙에 어긋난 곳을 찾는다 |
+| `boundary-check check` | 규칙에 어긋난 곳을 찾는다. `--uses 파일`로 사용 목록을 넘기면(`-`는 표준 입력) 코드가 쓰는 것까지 판정하고, `--declarations-only`를 붙이면 선언만 확인한다 |
 | `boundary-check record` | 구조 기록을 만들어 출력한다. `--write`를 붙이면 파일로 저장한다 |
 | `boundary-check diagram` | 구조도를 Mermaid 형식으로 출력한다 |
 | `boundary-check usable 파일` | 그 파일을 고치기 전에 읽을 인터페이스 파일과, 그 파일이 쓸 수 있는 다른 경계의 파일을 보여 준다 |
@@ -83,22 +84,49 @@ cargo build --release
 - `--format json`을 붙이면 다른 프로그램이 읽을 수 있게 JSON으로 출력한다.
 - 읽을 수 없는 인터페이스 파일이 있으면, `check`가 아닌 명령은 그 파일만 알리고 끝난다. 구조를 다 알지 못한 채로 답하면 틀린 답이 맞는 것처럼 보이기 때문이다.
 
-`check`는 찾은 것마다 파일, 규칙 문서의 절, 까닭, 푸는 방법을 알린다.
+`check`는 찾은 것마다 파일과 줄, 규칙 문서의 절, 까닭, 푸는 방법을 알린다.
 
 ```
-violation  app/_interface.toml  cycle (rule 3.5)
-  The declared relations make a cycle: app/order -> app/user -> app/order.
-  Fix: Remove one direction, and connect the two in another way that rule 4.1 lists.
+violation  app/order/order_service.py:4  uses_test (rule 3.7)
+  Uses `sample_order` in `tests/order/samples.py`, which is test code.
+  Fix: Move the code that is not only for tests out of the test file.
 ```
 
-찾은 것은 두 가지로 나뉜다. 둘 다 있으면 `violation`의 종료 코드로 끝난다.
+찾은 것은 세 가지로 나뉜다. 여러 가지를 함께 찾으면 표에서 가장 위에 있는 것의 종료 코드로 끝난다.
 
 | 찾은 것 | 뜻 | 종료 코드 |
 |---|---|---|
 | `violation` | 규칙에 어긋나 고쳐야 한다 | 1 |
+| `unjudged` | 검사기가 판정하지 못해, 규칙 문서를 보고 직접 판단해야 한다. 사용 목록 없이 실행했을 때도 코드가 쓰는 것을 보지 못했으므로 여기에 해당한다 | 3 |
 | `notice` | 어긋나지는 않았지만 살펴볼 것이다. 어느 파일에도 맞지 않는 패턴처럼 잘못 적었을 수 있는 것이 그 예다 | 0 |
 
 찾은 것이 없으면 0으로 끝난다. 검사 설정이 없거나 읽을 수 없을 때, 명령을 잘못 적었을 때처럼 명령을 실행하지 못했으면 2로 끝난다.
 
+## 사용 목록
+코드가 실제로 쓰는 것을 적은 JSON이다. 검사기가 직접 읽지 못하는 언어의 코드를 판정하려면, 이 목록을 만들어 `check --uses`로 넘긴다. 지금은 검사기가 직접 읽는 언어가 없으므로 언제나 이 목록이 필요하다.
+
+```json
+{
+  "version": 1,
+  "read_files": ["app/order/order_service.py", "app/order/payment/gateway/gateway_client.py"],
+  "uses": [
+    {"user": "app/order/order_service.py", "line": 4, "name": "calc_fee",
+     "used": "app/order/payment/fee_calculator.py", "hidden": false}
+  ],
+  "libraries": [
+    {"user": "app/order/payment/gateway/gateway_client.py", "line": 1, "library": "acme_pay"}
+  ],
+  "exposed_types": [
+    {"file": "app/order/order_service.py", "line": 12, "name": "place_order",
+     "defined": {"file": "app/order/payment/payment_result.py"}, "hidden": false, "raised": false}
+  ],
+  "unresolved": [
+    {"file": "app/order/order_service.py", "line": 20, "reason": "the module name is built at run time"}
+  ]
+}
+```
+
+각 필드에 무엇을 적는지는 [`uses.rs`](checker/src/actual_uses/use_list/uses.rs)에 있다. 목록에 없는 것은 쓰지 않는 것으로 보므로, 읽은 파일에서 무엇을 쓰는지 알아내지 못한 곳은 반드시 `unresolved`에 적는다.
+
 ## 개발
-이 플러그인을 고칠 때는 [개발 안내](docs/development.ko.md)를 따른다. 이 플러그인의 코드도 같은 규칙에 따라 경계로 나눴고, 적어 둔 구조가 규칙에 맞는지는 테스트가 확인한다.
+이 플러그인을 고칠 때는 [개발 안내](docs/development.ko.md)를 따른다. 이 플러그인의 코드도 같은 규칙에 따라 경계로 나눴고, 규칙을 지키는지는 테스트가 확인한다.

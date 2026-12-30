@@ -118,6 +118,7 @@ impl Output {
         for finding in findings {
             let kind = match finding.kind {
                 FindingKind::Violation => "violation",
+                FindingKind::Unjudged => "unjudged",
                 FindingKind::Notice => "notice",
             };
             let place =
@@ -137,7 +138,11 @@ impl Output {
         let count = |kind| findings.iter().filter(|finding| finding.kind == kind).count().to_string();
         text.push_str(&fill(
             &self.text.summary,
-            &[("violations", &count(FindingKind::Violation)), ("notices", &count(FindingKind::Notice))],
+            &[
+                ("violations", &count(FindingKind::Violation)),
+                ("unjudged", &count(FindingKind::Unjudged)),
+                ("notices", &count(FindingKind::Notice)),
+            ],
         ));
         Ok(text)
     }

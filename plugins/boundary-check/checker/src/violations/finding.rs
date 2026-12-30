@@ -12,6 +12,8 @@ use crate::project_files::project_path::ProjectPath;
 pub enum FindingKind {
     /// 규칙에 어긋난 것이 확실해 고쳐야 한다.
     Violation,
+    /// 규칙에 맞는지 도구가 정할 수 없어, 규칙 문서를 보고 판단해야 한다.
+    Unjudged,
     /// 어긋난 것은 아니지만 살펴볼 것이다.
     Notice,
 }
