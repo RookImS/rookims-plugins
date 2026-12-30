@@ -1,4 +1,4 @@
-"""command_roots.py의 테스트."""
+"""command_paths.py의 테스트."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import support  # pyright: ignore[reportUnusedImport]  scripts/를 import 경로에 넣으므로 아래 import보다 먼저 둔다
-from command_roots import command_paths
+from command_paths import command_paths
 
 
 class CommandPathsTest(unittest.TestCase):
