@@ -94,8 +94,13 @@ def includes(place: Path, item: Asked) -> bool:
 
 
 def names_file(command: str, item: Asked) -> bool:
-    """셸 명령에 item의 상대 파일 이름이 적혀 있는지. 상대가 여럿이면 그 파일들을 함께 담은 디렉터리의 이름도 본다."""
+    """셸 명령에 item의 상대 파일 이름이 적혀 있는지. 상대가 여럿이면 그 파일들을 함께 담은 디렉터리의 이름도 본다.
+
+    root의 이름은 보지 않는다. 그 안의 어느 파일을 다루든 명령에 적히는 이름이라, 상대를 열었다는 뜻이 되지 않는다.
+    """
     names = {Path(file).name for file in item.files}
     if len(item.files) > 1:
-        names.add(Path(os.path.commonpath(item.files)).name)
-    return any(re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", command) for name in names if name)
+        shared = Path(os.path.commonpath(item.files))
+        if shared != Path(item.root):
+            names.add(shared.name)
+    return any(re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", command) for name in names)

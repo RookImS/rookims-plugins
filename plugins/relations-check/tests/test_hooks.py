@@ -311,6 +311,15 @@ class MustHookTest(HookCase):
                 way()
                 self.assertEqual(self.again(), "")
 
+    def test_naming_the_root_in_a_command_opens_nothing(self) -> None:
+        """상대가 여러 디렉터리에 흩어져 있으면 함께 담은 디렉터리가 root다. 그 이름은 어느 상대도 가리키지 않는다."""
+        write(self.root, "docs/relations.json", json.dumps(config_data(relation("rules.md", "**/a.md", why="terms", must=True))))
+        write(self.root, "notes/a.md")
+        self.edit(write(self.root, "rules.md", "changed again\n"))
+        self.stop()
+        self.tool("call_end.py", {"command": f"cd {self.root} && ls"})
+        self.assertIn("have not been opened", self.again())
+
     def test_opening_before_the_block_does_not_count(self) -> None:
         self.tool("post_read.py", {"pattern": "x"})
         self.stop()
