@@ -1,0 +1,29 @@
+{
+  "$comment": "Links inside this plugin that a plain search would not find. Paths are relative to the plugin's directory. Format: https://github.com/RookImS/rookims-plugins/blob/main/plugins/relations-check/README.md, section 'The relations file'. Links that reach outside the plugin are in the docs/relations.json of the repository.",
+  "version": 1,
+  "pair_tags": ["ko"],
+  "scan": ["**"],
+  "ignore": ["**/target/**", "**/.DS_Store"],
+  "relations": [
+    {
+      "from": "README.ko.md", "to": "checker/src/main.rs",
+      "from_part": "'명령'", "kind": "doc-code",
+      "why": "The README lists the subcommands with their options and says which exit code each result ends with; a changed command or exit code leaves it wrong."
+    },
+    {
+      "from": "_structure.toml", "to": "**/_interface.toml",
+      "kind": "code-code",
+      "why": "The structure record is generated from every interface file by `boundary-check record --write`. After changing an interface file, generate it again instead of editing it by hand; until then the test that checks this plugin's own code fails."
+    },
+    {
+      "from": "docs/implementation-record.ko.md", "to": "checker/src/declared_structure/consistency/",
+      "from_part": "'판정에서 정한 것'", "kind": "doc-code",
+      "why": "The record says which declarations are stopped because the rules would silently not apply (misnamed or misplaced interface files, nested settings) and that a listed violation may not make a cycle. Changing these checks leaves the stated decision and its reason wrong."
+    },
+    {
+      "from": "docs/implementation-status.ko.md", "to": "checker/src/declared_structure/consistency/",
+      "from_part": "'항목마다 구현한 것'", "kind": "doc-code",
+      "why": "The status says what each finding about the declarations stops and what is left. The test only compares the rows and the names of the findings, so changing what a finding covers leaves the text wrong."
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "no_project": "no boundary-check.toml in this directory or any directory above it",
+  "no_file": "{file}: not a file of this project",
+  "declaration_problems": "the declarations have problems, so this result may be wrong; `boundary-check check` shows them",
+  "finding": "{kind}  {place}  {code} (rule {rule})\n  {message}\n  Fix: {fix}\n\n",
+  "summary": "violations: {violations}, notices: {notices}\n",
+  "no_owner": "`{file}` belongs to no boundary.\n",
+  "usable_head": "`{file}` belongs to `{boundary}`.\nRead these before editing it:\n",
+  "usable_files": "Files of other boundaries it may use:\n",
+  "none": "  (none)\n",
+  "line": "  {path}\n",
+  "line_with_note": "  {path}  ({note})\n",
+  "granted": "{relation}, declared in {boundary}",
+  "scope_public": "Files of `{boundary}` and of every boundary below it may use `{file}`. Look for its names there:\n",
+  "scope_private": "Only files of `{boundary}` itself may use `{file}`. Look for its names there:\n",
+  "scope_assigned": "belongs to {boundary}",
+  "scope_tests": "Tests of any boundary may use a public file too, so run the whole test suite.\n"
+}

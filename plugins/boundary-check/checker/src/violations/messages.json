@@ -1,0 +1,209 @@
+{
+  "$comment": "Text of the findings, read by message_templates.rs. In English because an agent reads it. The code fills in each {name}. `rule` is the section of docs/directory-boundary-rules.ko.md, and `settings_rule` replaces it when the problem is in boundary-check.toml. docs/who-checks.ko.md lists what the checker has to find.",
+  "toml_invalid": {
+    "kind": "violation",
+    "rule": "2.2",
+    "settings_rule": "2.4",
+    "message": "This file cannot be read as TOML: {reason}.",
+    "fix": "Fix the syntax. Nothing else in the file is checked until it can be read."
+  },
+  "key_unknown": {
+    "kind": "violation",
+    "rule": "2.2",
+    "settings_rule": "2.4",
+    "message": "`{key}` is not a key this file can have.",
+    "fix": "Correct the spelling, or remove the key."
+  },
+  "key_missing": {
+    "kind": "violation",
+    "rule": "2.2",
+    "settings_rule": "2.4",
+    "message": "`{key}` is missing.",
+    "fix": "Write it. An interface file needs `role`, and boundary-check.toml needs `top`. Each listed violation needs `user`, `reason` and `fix_when`."
+  },
+  "value_not_text": {
+    "kind": "violation",
+    "rule": "2.2",
+    "settings_rule": "2.4",
+    "message": "`{key}` needs a text value, and it is empty or not text.",
+    "fix": "Write the description or the reason as a string."
+  },
+  "table_expected": {
+    "kind": "violation",
+    "rule": "2.2",
+    "settings_rule": "2.4",
+    "message": "`{key}` must be a table.",
+    "fix": "Write `[{key}]` and put one `\"path or name\" = \"description or reason\"` on each line below it. A list of violations is written as `[[violations]]`."
+  },
+  "path_invalid": {
+    "kind": "violation",
+    "rule": "2.2",
+    "settings_rule": "2.4",
+    "message": "`{entry}` in `{key}` cannot be used as a path: {reason}.",
+    "fix": "Write the path from the directory of the interface file, or, in the settings, from the project directory."
+  },
+  "wildcard_not_allowed": {
+    "kind": "violation",
+    "rule": "2.2",
+    "message": "`{entry}` in `{key}` names several files at once.",
+    "fix": "List each file on its own line, so that a new file does not become public by itself."
+  },
+  "listed_twice": {
+    "kind": "violation",
+    "rule": "2.2",
+    "settings_rule": "2.4",
+    "message": "`{path}` is listed in both `{first}` and `{second}`.",
+    "fix": "Keep the one entry that is true. A directory that is listed already lists the files below it."
+  },
+  "relation_invalid": {
+    "kind": "violation",
+    "rule": "3.2",
+    "message": "`{entry}` is not a relation.",
+    "fix": "Write `user -> used`, with spaces around the arrow. The user side is `order`, `order/shipping`, `order/**` or `*`; the used side is one direct child boundary."
+  },
+  "hidden_relation_invalid": {
+    "kind": "violation",
+    "rule": "8",
+    "message": "`{entry}` is not a hidden relation.",
+    "fix": "Write `shipping <-> payment`, with spaces around the arrow. Write a boundary of another repository as `repository:path/of/boundary`; at least one side must be in this project."
+  },
+  "file_missing": {
+    "kind": "violation",
+    "rule": "2.2",
+    "message": "`{entry}` in `{key}` does not exist.",
+    "fix": "If your change moved or deleted the file, correct the entry. If the file was already missing, do not delete the entry: tell the user, because the file may have been deleted by mistake (rule 5.2). A file that is not written yet belongs in `[public.planned]`."
+  },
+  "directory_not_allowed": {
+    "kind": "violation",
+    "rule": "2.2",
+    "message": "`{entry}` in `{key}` is a directory.",
+    "fix": "List the files one by one. Only an entry point, in `[public.entry_points]` or still in `[public.planned]`, can name a directory."
+  },
+  "file_of_other_boundary": {
+    "kind": "violation",
+    "rule": "2.2",
+    "message": "`{entry}` in `{key}` belongs to `{owner}`, not to this boundary.",
+    "fix": "A boundary lists only its own files here. To open a file of a child boundary, list it in `[republished]` (rule 3.3). If the file does this boundary's work but lies outside its directory, say so in `[belongs_to]` of boundary-check.toml (rule 2.4)."
+  },
+  "file_of_no_boundary": {
+    "kind": "violation",
+    "rule": "2.4",
+    "message": "`{entry}` in `{key}` belongs to no boundary.",
+    "fix": "Say in `[belongs_to]` of boundary-check.toml that the file belongs to this boundary."
+  },
+  "boundary_unknown": {
+    "kind": "violation",
+    "rule": "3.2",
+    "settings_rule": "2.4",
+    "message": "`{entry}` in `{key}` names `{boundary}`, which is not a boundary.",
+    "fix": "Correct the path. A directory is a boundary only when it has an `_interface.toml`."
+  },
+  "relation_target_not_child": {
+    "kind": "violation",
+    "rule": "3.2",
+    "message": "`{entry}` opens `{used}`, which is not a direct child of this boundary.",
+    "fix": "Declare the relation in the interface file of the boundary that directly contains `{used}`. If the user side is outside that boundary, open the direct child here and let each boundary in between republish the file (rule 3.3)."
+  },
+  "relation_user_misplaced": {
+    "kind": "violation",
+    "rule": "3.2",
+    "message": "`{entry}` names `{user}` as the user side, but the user side must be below this boundary and outside the boundary it uses.",
+    "fix": "Declare the relation in the closest boundary that contains both sides. A boundary never uses the files of a boundary that contains it (rule 3.1)."
+  },
+  "hidden_relation_nested": {
+    "kind": "violation",
+    "rule": "8",
+    "message": "In `{entry}`, one side contains the other.",
+    "fix": "The outer boundary can use the public files of the inner one, so make the relation visible in code: define the shared name or format in a public file of the inner boundary."
+  },
+  "hidden_relation_misplaced": {
+    "kind": "violation",
+    "rule": "8",
+    "message": "`{entry}` is not written in the closest boundary that contains both sides.",
+    "fix": "Move it to `{belongs_in}/_interface.toml`, where someone changing either side reads it."
+  },
+  "republished_not_exposed": {
+    "kind": "violation",
+    "rule": "3.3",
+    "message": "`{entry}` cannot be republished: no direct child has published or republished it.",
+    "fix": "Correct the path, or let the boundaries below open the file first, one level at a time."
+  },
+  "cycle": {
+    "kind": "violation",
+    "rule": "3.5",
+    "message": "The declared relations make a cycle: {path}.",
+    "fix": "Remove one direction, and connect the two in another way that rule 4.1 lists."
+  },
+  "owned_twice": {
+    "kind": "violation",
+    "rule": "2.3",
+    "message": "`{name}` in `{key}` is already claimed by `{other}`.",
+    "fix": "Only one boundary can own it. Decide which one and remove the other entry."
+  },
+  "interface_name_wrong": {
+    "kind": "violation",
+    "rule": "2.2",
+    "message": "This looks like an interface file, but its name is not `{expected}`, so the directory is not a boundary.",
+    "fix": "Rename it to `{expected}` and write it as TOML."
+  },
+  "interface_outside_top": {
+    "kind": "violation",
+    "rule": "2.4",
+    "message": "This interface file is outside the top boundary `{top}`, so it is not used.",
+    "fix": "Set `top` in boundary-check.toml to a directory that contains every boundary, or remove this file."
+  },
+  "nested_settings": {
+    "kind": "violation",
+    "rule": "2.4",
+    "message": "A project has one boundary-check.toml, but there is another one inside the top boundary `{top}`. The files in this directory are not checked.",
+    "fix": "Move what it says into the project's boundary-check.toml and remove it."
+  },
+  "path_missing": {
+    "kind": "violation",
+    "rule": "2.4",
+    "message": "`{entry}` in `{key}` does not exist.",
+    "fix": "Correct the path, or remove the entry if the files are gone."
+  },
+  "boundary_assigned": {
+    "kind": "violation",
+    "rule": "2.4",
+    "message": "`{entry}` is a boundary itself, so `[belongs_to]` has no effect on it.",
+    "fix": "Remove the entry. To merge the two boundaries, remove the interface file instead, with the user's approval (rule 5.2)."
+  },
+  "violation_target_unclear": {
+    "kind": "violation",
+    "rule": "9.2",
+    "message": "Entry {number} of `[[violations]]` must have either `used` or `library`.",
+    "fix": "Write the used file in `used`, or the external library in `library`, not both."
+  },
+  "listed_violation_cycle": {
+    "kind": "violation",
+    "rule": "3.5",
+    "message": "The listed violation `{user}` -> `{used}` makes a cycle between boundaries. A cycle is not allowed even when it is listed.",
+    "fix": "Remove the cycle first: connect the two in another way (rule 4.1), or keep them as one boundary until they can be separated (rule 9.1)."
+  },
+  "record_missing": {
+    "kind": "violation",
+    "rule": "2.3",
+    "message": "The structure record does not exist.",
+    "fix": "Run `boundary-check record --write`."
+  },
+  "record_stale": {
+    "kind": "violation",
+    "rule": "2.3",
+    "message": "The structure record does not match the interface files.",
+    "fix": "Run `boundary-check record --write` and save the result together with the interface files. Do not edit the record by hand."
+  },
+  "planned_file_exists": {
+    "kind": "notice",
+    "rule": "2.2",
+    "message": "`{entry}` is planned, and it exists.",
+    "fix": "If it is implemented, move the entry to the list it belongs in (`[public]`, `[public.entry_points]` or `[public.contracts]`) and report it. If it only has the shape of its functions and types, leave it."
+  },
+  "pattern_unmatched": {
+    "kind": "notice",
+    "rule": "2.4",
+    "message": "`{pattern}` in `{key}` matches no file.",
+    "fix": "Correct the pattern, or remove it if the files are gone."
+  }
+}

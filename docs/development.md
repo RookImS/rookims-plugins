@@ -97,7 +97,7 @@ Where a relation is recorded depends on how far it reaches. If the two files it 
 Each plugin decides its own internal layout, except that hook entry points (the scripts `hooks.json` runs) go in the plugin's `hooks/`, beside `hooks.json`. The hook configuration and the files that run as hooks then sit in one place, so the directory alone shows which files run as hooks.
 
 ## Checks
-Before merging into `release`, validate the marketplace and the changed plugins, type-check the Python code, and run the changed plugins' tests.
+Before merging into `release`, validate the marketplace and the changed plugins, type-check the Python code, check the changed Rust code, and run the changed plugins' tests.
 
 ```
 claude plugin validate .
@@ -107,7 +107,9 @@ pyright
 
 - Type-check from the repository root with `pyright`; its settings in `pyrightconfig.json` use the strictest level, `strict`. A hook that fails does nothing and ends without blocking work, so a type error rarely shows while the plugin is in use; this check catches it before anything runs. `pyright` is an npm package: install it with `npm install -g pyright`.
 - pyright does not find Python files without an extension on its own (such as the command-line tool under `bin/`). When you add one, list its path under `include` in `pyrightconfig.json`.
+- Check Rust code with `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` in the directory that holds its `Cargo.toml`. The enabled lints are listed under `[lints]` in `Cargo.toml`. Install Rust with [rustup](https://rustup.rs).
 
 | Plugin | Tests |
 |---|---|
 | `relations-check` | Run `python3 -m unittest discover -s tests` in `plugins/relations-check`. Run it with Python 3.9, the lowest supported version, as well to confirm the floor |
+| `boundary-check` | Run `cargo test` in `plugins/boundary-check/checker`. If you changed an interface file (`_interface.toml`), first regenerate the structure record (`_structure.toml`) with `cargo run -- --project .. record --write`. You must also check the plugin, item by item, against its rules and criteria documents; the [plugin's development guide](../plugins/boundary-check/docs/development.ko.md) (in Korean) explains how |

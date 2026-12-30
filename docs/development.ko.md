@@ -96,7 +96,7 @@ claude plugin install relations-check@rookims-plugins
 플러그인 안의 구조는 플러그인마다 정한다. 다만 훅 진입점(`hooks.json`이 실행하는 스크립트)은 `hooks.json`과 함께 그 플러그인의 `hooks/`에 둔다. 훅 설정과 훅으로 실행되는 파일이 한곳에 모여, 어느 파일이 훅으로 실행되는지 디렉터리만 보고 알 수 있다.
 
 ## 검사
-`release`에 병합하기 전에 마켓플레이스와 바뀐 플러그인의 형식, Python 코드의 타입을 검사하고, 바뀐 플러그인의 테스트를 실행한다.
+`release`에 병합하기 전에 마켓플레이스와 바뀐 플러그인의 형식, Python 코드의 타입, 바뀐 Rust 코드를 검사하고, 바뀐 플러그인의 테스트를 실행한다.
 
 ```
 claude plugin validate .
@@ -106,7 +106,9 @@ pyright
 
 - 타입 검사는 저장소 루트에서 `pyright`로 하고, 설정 파일 `pyrightconfig.json`은 가장 엄격한 `strict` 단계로 검사하게 한다. 훅은 실패해도 아무것도 하지 않고 끝날 뿐 작업을 막지 않아서, 플러그인을 쓰는 동안에는 타입 오류가 있어도 잘 드러나지 않는다. 그래서 실행하기 전에 타입 검사로 잡는다. `pyright`는 npm 패키지라 `npm install -g pyright`로 설치한다.
 - 확장자가 없는 Python 파일(`bin/` 아래 명령줄 도구 등)은 pyright가 스스로 찾지 못한다. 그런 파일을 더하면 `pyrightconfig.json`의 `include`에 경로를 적는다.
+- Rust 코드는 `Cargo.toml`이 있는 디렉터리에서 `cargo fmt --check`와 `cargo clippy --all-targets -- -D warnings`로 검사한다. 어떤 검사를 켰는지는 `Cargo.toml`의 `[lints]`에 있다. Rust는 [rustup](https://rustup.rs)으로 설치한다.
 
 | 플러그인 | 테스트 |
 |---|---|
 | `relations-check` | `plugins/relations-check`에서 `python3 -m unittest discover -s tests`를 실행한다. 지원하는 가장 낮은 버전인 Python 3.9로도 실행해 하한을 확인한다 |
+| `boundary-check` | `plugins/boundary-check/checker`에서 `cargo test`를 실행한다. 인터페이스 파일(`_interface.toml`)을 고쳤으면 먼저 `cargo run -- --project .. record --write`로 구조 기록(`_structure.toml`)을 다시 만든다. 규칙 문서, 기준 문서와 한 항목씩 대조하는 일도 반드시 거치며, 방법은 [플러그인의 개발 안내](../plugins/boundary-check/docs/development.ko.md)에 있다 |
