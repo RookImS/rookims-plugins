@@ -1,13 +1,13 @@
 ---
 name: relations
-description: Record and maintain, in a project's relations file (docs/relations.json), which files to check when a file changes, and act on the notices of the relations-check hooks. Use when a relations-check hook names files to check or reports that a relation points at no file or that a new file was created, when the user says they edited a file themselves or a file turns out to have changed outside the session, when adding, changing or removing a relation, when renaming, moving or deleting a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신", "직접 고쳤어", "내가 수정했어". Not for links that a search already finds and that only sometimes need a matching change, such as most imports.
+description: Maintain a project's relations file (docs/relations.json), which lists the files to check when a given file changes, and act on the notices of the relations-check hooks. Use when a relations-check hook names files to check or reports that a relation points at no file or that a new file was created, when the user says they edited a file themselves or a file turns out to have changed outside the session, when adding, changing or removing a relation, when renaming, moving or deleting a file the relations file names, when regenerating docs/REFERENCES.md, or when bringing a relations file into a project — trigger phrases: "add a relation", "relations.json", "regenerate REFERENCES.md", "관계 파일", "관계 추가", "관계 파일 만들어줘", "REFERENCES.md 갱신", "직접 고쳤어", "내가 수정했어". Not for links that a search already finds and that only sometimes need a matching change, such as most imports.
 ---
 
 <!-- Translation of SKILL.ko.md. If the two differ, SKILL.ko.md wins. Edit SKILL.ko.md first, then retranslate only the changed items here. The frontmatter above lives only in this file. -->
 
 # relations
 
-Records and maintains in the relations file `docs/relations.json` which files to check when a file changes, and acts on the notices of the relations-check hooks.
+Maintains the relations file `docs/relations.json`, which lists the files to check when a given file changes, and acts on the notices of the relations-check hooks.
 
 ## When this applies
 
@@ -21,7 +21,7 @@ Records and maintains in the relations file `docs/relations.json` which files to
 ## Acting on a notice
 
 1. Read the files the notice names. Where this change made something there wrong, fix it in the same piece of work.
-2. For a must-follow relation (marked `has to follow` in the notice), reopen the file that must follow even if you edited it too. For each thing you changed, find where that file covers it and check that it agrees with the change. When both files are edited together, it is easy to leave out part of the change.
+2. For a must-follow relation (marked `has to follow` in the notice), reopen the listed file even if you edited it too. For each thing you changed, find where that file covers it and check that it agrees with the change. When both files are edited together, it is easy to leave out part of the change.
 3. Where nothing needs fixing, leave it out of your reply. Mention the check only when it led you to change a file or the relations file, or left something for the user to decide.
 4. Notices come only from the relations file and name pairs. Also search for the names and values you changed to find other places.
 5. Where a relation no longer meets the criteria in 'Recording a relation', fix or remove it.
@@ -45,15 +45,15 @@ Decide whether to record a relation by working through these questions in order.
 
 1. Does changing one side make the other side wrong? Consider each direction separately, and record only the directions in which it does.
 2. Does changing one side almost always mean changing the other, and would neither the compiler nor the tests report it if that change were left out? If so, record it as a must-follow relation (`must`).
-3. Does a search starting from the changed side turn up the other side? Do not guess: actually search for the changed side's path, its file name, and the names or values inside it. If the other side does not turn up, record it as a hidden relation.
+3. Does a search starting from the changed side turn up the other side? Do not guess: actually search for the changed side's path, its file name, and the names or values inside it. If the other side does not turn up, record the relation as hidden, without `must`.
 
-Do not record a relation that fits neither 2 nor 3. Recording those too adds irrelevant notices, and the ones that matter start to be skipped unread. Do not record translations and explanation documents either; the plugin ties them by name.
+Do not record a relation that fits neither 2 nor 3. Recording those too adds irrelevant notices, and Claude then starts skipping even the ones that matter. Do not record translations and explanation documents either; the plugin ties them by name.
 
 How to record:
 
-- Add the file to check to the list whose key is the changed file. When the contents of the two files have to agree with each other, so that a change to either one calls for checking the other, use `both`.
+- In the list under the changed file's key, add the file to check. When the contents of the two files have to agree with each other, so that a change to either one calls for checking the other, use `both`.
 - When more than one directory that contains both files has a relations file, record the relation in the relations file of the innermost directory (see "Several relations files" in the plugin README).
-- In `why`, write what goes wrong in the file to check when the changed file changes, not that a relation exists. Whoever gets the notice judges from this text whether the change at hand matters. The hook passes it to Claude verbatim, so write it in English.
+- In `why`, write what goes wrong in the file to check when the changed file is edited, not just that a relation exists. Whoever gets the notice judges from this text whether the change at hand matters. The hook passes it to Claude verbatim, so write it in English.
 - When only part of the file to check is involved, name the section or function in `part`.
 - The other keys and path patterns (`{name}`, `*`, `**`, a trailing `/`) follow the section "The relations file" in the plugin README, `${CLAUDE_SKILL_DIR}/../../README.md`.
 - Afterwards run `relations-check audit <root>` and confirm 0 problems, and where `<root>/docs/REFERENCES.md` exists, regenerate it with `relations-check render <root> --write`. `<root>` is the directory whose `docs/` holds the relations file you recorded the relation in.

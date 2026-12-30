@@ -6,7 +6,7 @@
     {
       "name": "relations-check",
       "source": "./plugins/relations-check",
-      "description": "Records which files to check when a file changes, and has Claude check them before it ends a response."
+      "description": "Records which files to check when a given file changes, and has Claude check them before it ends a response."
     }
   ]
 }

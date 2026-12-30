@@ -8,7 +8,7 @@ A marketplace of Claude Code plugins. Register this repository with Claude Code 
 ## Plugins
 | Plugin | What it does |
 |---|---|
-| [`relations-check`](plugins/relations-check/README.md) | Records in a relations file which files to check when a file changes, and has Claude check them before it ends a response |
+| [`relations-check`](plugins/relations-check/README.md) | Uses a relations file to record which files to check when a given file changes, and has Claude check them before it ends a response |
 
 Each plugin's README covers how to use it and what it needs.
 

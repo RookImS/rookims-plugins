@@ -1,6 +1,6 @@
 {
   "name": "relations-check",
-  "description": "Records in docs/relations.json which files to check when a file changes, and has Claude check them before it ends a response.",
+  "description": "Uses docs/relations.json to record which files to check when a given file changes, and has Claude check them before it ends a response.",
   "author": {"name": "RookImS"},
   "license": "MIT"
 }
