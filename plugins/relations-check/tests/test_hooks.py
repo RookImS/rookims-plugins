@@ -335,6 +335,60 @@ class MustHookTest(HookCase):
         self.assertIn("have to follow the change", self.stop())
 
 
+class ElsewhereTest(HookCase):
+    """세션의 프로젝트와 작업 디렉터리 밖에 있는 저장소를 셸 명령이 고칠 때."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.elsewhere = self.root.with_name("elsewhere")
+        self.elsewhere.mkdir()
+        self.env["CLAUDE_PROJECT_DIR"] = str(self.elsewhere)
+        self.make(self.root)
+
+    def make(self, root: Path) -> None:
+        for name in ("rules.md", "checks.md"):
+            write(root, name)
+        write(root, "docs/relations.json", json.dumps(config_data(relation("rules.md", "checks.md", why="rows"))))
+
+    def shell(self, text: str, change: Callable[[], object], call: str) -> str:
+        payload: dict[str, object] = {"cwd": str(self.elsewhere), "tool_name": "Bash", "tool_use_id": call, "tool_input": {"command": text}}
+        self.hook("call_start.py", {"hook_event_name": "PreToolUse", **payload})
+        time.sleep(0.02)
+        change()
+        return self.hook("call_end.py", {"hook_event_name": "PostToolUse", **payload})
+
+    def finish(self) -> str:
+        return self.hook("stop.py", {"cwd": str(self.elsewhere), "stop_hook_active": False})
+
+    def test_a_repository_the_command_names_is_watched(self) -> None:
+        notice = self.shell(f"cd {self.root} && ./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1")
+        self.assertIn("`checks.md`: rows", notice)
+        self.assertIn("`checks.md`: rows", self.finish())
+
+    def test_a_repository_an_earlier_command_named_stays_watched(self) -> None:
+        self.shell(f"ls {self.root}", lambda: None, "b1")
+        self.assertIn("`checks.md`: rows", self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b2"))
+        self.assertIn("`checks.md`: rows", self.finish())
+
+    def test_a_repository_nothing_named_is_not_watched(self) -> None:
+        self.assertEqual(self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1"), "")
+        self.assertEqual(self.finish(), "")
+
+    def test_a_repository_the_command_makes_does_not_count_as_changed(self) -> None:
+        copy = self.root.with_name("copy")
+        self.assertEqual(self.shell(f"git worktree add {copy}", lambda: self.make(copy), "b1"), "")
+        self.shell(f"ls {copy}", lambda: None, "b2")
+        self.assertEqual(self.finish(), "")
+        self.assertIn("`checks.md`: rows", self.shell("./edit", lambda: write(copy, "rules.md", "changed\n"), "b3"))
+
+    def test_a_relation_cut_off_in_a_repository_only_looked_at_is_not_reported(self) -> None:
+        (self.root / "checks.md").unlink()
+        self.shell(f"ls {self.root}", lambda: None, "b1")
+        self.assertEqual(self.finish(), "")
+        self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b2")
+        self.assertIn("point at no file", self.finish())
+
+
 class NestedHookTest(HookCase):
     """저장소 전체의 관계 파일과 그 안의 디렉터리(plugins/x)의 관계 파일이 함께 있을 때."""
 

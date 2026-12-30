@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import sys
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from asked import Asked, unopened, write_asked  # noqa: E402
 from calls import (RETENTION_SECONDS, Ledger, ledger_dir, prune_ledger, read_ledger, scan_shell_changes,  # noqa: E402
                    without_other_sessions)
+from command_roots import read_command_roots  # noqa: E402
 from links import Link, Pending, Unmatched, scan_pending, unmatched_sides  # noqa: E402
 from messages import messages_dir  # noqa: E402
 from notices import read_notice_text, stop_reason, unopened_reason  # noqa: E402
@@ -34,19 +35,42 @@ from session import (HookInput, emit, python_ok, read_hook_input, read_state, ro
                      with_pass_settled, with_warning, write_state)
 
 
-def scan_judged_scopes(ledger: Ledger, hook_input: HookInput) -> list[Scope]:
-    """바뀐 파일과 끊긴 관계를 찾을 범위: 고친 파일들과, 세션 프로젝트·작업 디렉터리·Claude 설정 디렉터리에서 찾은 관계 파일."""
-    return scan_scopes([Path(edit.path) for edit in ledger.edits] + root_starts(hook_input))
+@dataclass(frozen=True)
+class Watch:
+    """바뀐 파일을 찾을 관계 파일 하나. since가 있으면 셸 명령에 나와서 보는 곳이고, 그때부터 시작한 명령만 본다."""
+
+    scope: Scope
+    since: float | None = None
 
 
-def scan_changed(scopes: list[Scope], ledger: Ledger) -> set[Path]:
+def scan_watches(ledger: Ledger, hook_input: HookInput) -> list[Watch]:
+    """고친 파일들과 세션의 기본 위치(session.root_starts), 그리고 이 세션의 셸 명령에 나온 root에서 찾은 관계 파일.
+
+    셸 명령에 나온 root는 처음 나온 명령부터 본다. 그 앞의 명령이 만든 저장소의 파일을 고친 것으로 보지 않기 위해서다
+    (command_roots.py).
+    """
+    watches = [Watch(scope) for scope in scan_scopes([Path(edit.path) for edit in ledger.edits] + root_starts(hook_input))]
+    for found in read_command_roots(hook_input):
+        seen = {watch.scope.config.root for watch in watches}
+        if found.root not in seen:
+            watches += [Watch(scope, found.since) for scope in scan_scopes([found.root]) if scope.config.root not in seen]
+    return watches
+
+
+def scan_changed(watches: list[Watch], ledger: Ledger) -> set[Path]:
     """이 세션이 판단 범위 안에 바꾼 파일들(절대 경로)을 찾는다."""
     changed = {Path(edit.path) for edit in ledger.edits}
-    for scope in scopes:
-        shell = scan_shell_changes(scope.config.root, scope.related, ledger.spans)
-        changed.update(scope.config.root / change.name
-                       for change in without_other_sessions(scope.config.root, shell, ledger.others))
+    for watch in watches:
+        root = watch.scope.config.root
+        spans = [span for span in ledger.spans if watch.since is None or span.start >= watch.since]
+        shell = scan_shell_changes(root, watch.scope.related, spans)
+        changed.update(root / change.name for change in without_other_sessions(root, shell, ledger.others))
     return changed
+
+
+def has_work(watch: Watch, changed: set[Path]) -> bool:
+    """이 세션이 일하는 곳인지. 셸 명령에 나오기만 하고 고친 파일이 없는 곳의 끊긴 관계는 알리지 않는다."""
+    return watch.since is None or any(path.is_relative_to(watch.scope.config.root) for path in changed)
 
 
 def signature(item: Pending, link: Link) -> str:
@@ -83,9 +107,9 @@ def main() -> int:
     now = time.time()
     directory = ledger_dir()
     ledger = read_ledger(directory, hook_input.session_id, frozenset(state.judged))
-    scopes = scan_judged_scopes(ledger, hook_input)
+    watches = scan_watches(ledger, hook_input)
     pending: list[Pending] = []
-    changed = scan_changed(scopes, ledger)
+    changed = scan_changed(watches, ledger)
     for item in scan_pending(read_valid_configs(find_roots(changed)), changed):
         links = tuple(link for link in item.links if signature(item, link) not in state.warned)
         if links:
@@ -93,7 +117,7 @@ def main() -> int:
         for link in links:
             state = with_warning(state, signature(item, link))
     unmatched: list[tuple[str, Unmatched]] = []
-    for scope in scopes:
+    for scope in (watch.scope for watch in watches if has_work(watch, changed)):
         for side in unmatched_sides(scope.config, scope.sides):
             # 끊긴 관계는 세션마다 한 번 알린다. 같은 패턴을 쓰는 관계가 여럿일 수 있어 적힌 자리까지 서명에 넣는다.
             mark = f"{scope.config.root}::unmatched::{side.place}::{side.pattern}"
