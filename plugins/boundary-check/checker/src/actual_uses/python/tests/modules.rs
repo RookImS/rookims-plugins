@@ -76,19 +76,29 @@ fn a_file_is_taken_before_a_folder_of_the_same_name() {
 fn code_named_after_the_library_it_wraps_uses_that_library() {
     let listed = ("requirements.txt", "stripe");
     let client = ("app/stripe/client.py", "import stripe\nfrom stripe import Charge");
-    // `app/`이 패키지로 쓰이는 것은 다음 가운데 하나로 알 수 있다.
+    // `app/`이 패키지로 쓰이는 것은 다음 가운데 하나로 알 수 있다. 감싸는 폴더에 `__init__.py`가 있어도 없어도 같다.
     for shown in [
         ("app/__init__.py", ""),
         ("main.py", "from app.stripe.client import Charge"),
         ("main.py", "from app import stripe"),
         ("app/main.py", "from .stripe import client"),
     ] {
-        let list = found(&[listed, client, shown]);
-        assert_eq!(unresolved(&list), Vec::<String>::new(), "{shown:?}");
-        assert_eq!(libraries_of(&list, "app/stripe/client.py"), ["stripe", "stripe.Charge"], "{shown:?}");
+        for package in [None, Some(("app/stripe/__init__.py", ""))] {
+            let list = found(&[listed, client, shown].into_iter().chain(package).collect::<Vec<_>>());
+            assert_eq!(unresolved(&list), Vec::<String>::new(), "{shown:?} {package:?}");
+            assert_eq!(
+                libraries_of(&list, "app/stripe/client.py"),
+                ["stripe", "stripe.Charge"],
+                "{shown:?} {package:?}"
+            );
+        }
     }
     let list = found(&[listed, ("clients/stripe.py", "import stripe")]);
     assert_eq!(libraries_of(&list, "clients/stripe.py"), ["stripe"]);
+    // 점으로 시작하는 임포트가 지나는 폴더도 패키지다.
+    let user = ("app/main.py", "from .clients.stripe import pay");
+    let files = [listed, user, ("app/clients/stripe.py", "def pay(): ..."), ("app/clients/refund.py", "import stripe")];
+    assert_eq!(libraries_of(&found(&files), "app/clients/refund.py"), ["stripe"]);
     // 감싸는 쪽의 파일이 라이브러리의 모듈과 이름이 같을 때도 있다.
     let client = ("app/stripe/client.py", "from app.stripe.types import Card\nfrom stripe.types import Charge");
     let list = found(&[listed, client, ("app/stripe/types.py", "class Card: ...")]);
@@ -120,9 +130,88 @@ fn a_project_finds_its_own_code_though_the_name_is_listed() {
 }
 
 #[test]
+fn a_missing_part_of_our_package_is_not_taken_for_a_library() {
+    let code = "from app.generated.api import Client\nfrom app.order import f\nimport app.paymnet";
+    let files = [
+        (".gitignore", "app/generated/"),
+        ("app/generated/api.py", "class Client: ..."),
+        ("app/order.py", "def f(): ..."),
+        ("app/main.py", code),
+    ];
+    // 프로젝트의 패키지 이름은 의존 목록 파일의 다른 설정에도 나온다.
+    for setting in ["known-first-party = ['app']", "packages = [{ include = 'app' }]", "shop = 'app.main:run'"] {
+        for package in [Some(("app/__init__.py", "")), None] {
+            let listed = [Some(("pyproject.toml", setting)), package].into_iter().flatten();
+            let list = found(&files.into_iter().chain(listed).collect::<Vec<_>>());
+            assert_eq!(used_by(&list, "app/main.py"), ["1 app/generated/api.py Client", "2 app/order.py f"]);
+            assert_eq!(libraries_of(&list, "app/main.py"), Vec::<String>::new(), "{setting}");
+            assert_eq!(unresolved(&list), ["app/main.py:3 the module `app.paymnet` is not in the project"]);
+        }
+    }
+    // 그 패키지를 쓰는 다른 곳이 없어도, 디스크에 있는 파일이면 그 파일이다.
+    let alone =
+        [files[0], files[1], ("pyproject.toml", "shop = 'app.main:run'"), ("app/main.py", "import app.generated.api")];
+    assert_eq!(used_by(&found(&alone), "app/main.py"), ["1 app/generated/api.py"]);
+    // 표준 라이브러리와 이름이 같은 패키지에서도 같다.
+    let named =
+        [("app/logging/__init__.py", ""), ("app/user.py", ""), ("app/main.py", "import logging.setup\nimport user")];
+    assert_eq!(unresolved(&found(&named)), ["app/main.py:1 the module `logging.setup` is not in the project"]);
+}
+
+#[test]
+fn a_library_is_taken_before_a_folder_of_the_same_name() {
+    let listed = ("requirements.txt", "alembic\nacme-cloud-core");
+    let list = found(&[listed, ("alembic/env.py", "from alembic import context"), ("tools/up.py", "import alembic")]);
+    assert_eq!(unresolved(&list), Vec::<String>::new());
+    assert_eq!(libraries_of(&list, "alembic/env.py"), ["alembic", "alembic.context"]);
+    assert_eq!(libraries_of(&list, "tools/up.py"), ["alembic"]);
+    // `__init__.py`가 없는 패키지는 프로젝트와 라이브러리에 나눠 둘 수 있다.
+    let cart = ("src/acme/cloud/cart.py", "def f(): ...");
+    let main = "src/acme/cloud/main.py";
+    for code in [
+        "from acme.cloud.core.db import g",
+        "from acme.cloud import core\ncore.db.g",
+        "import acme.cloud.core\nacme.cloud.core.db.g",
+    ] {
+        let list = found(&[listed, cart, (main, &format!("from acme.cloud.cart import f\n{code}"))]);
+        assert_eq!(unresolved(&list), Vec::<String>::new(), "{code}");
+        assert_eq!(used_by(&list, main), ["1 src/acme/cloud/cart.py f"], "{code}");
+        let libraries = ["acme", "acme.cloud", "acme.cloud.core", "acme.cloud.core.db", "acme.cloud.core.db.g"];
+        assert_eq!(libraries_of(&list, main), libraries, "{code}");
+    }
+    let code = "import acme.cloud.cart\nimport acme.cloud.missing\nfrom acme.cloud import missing";
+    let list = found(&[listed, cart, (main, code)]);
+    assert_eq!(libraries_of(&list, main), Vec::<String>::new());
+    let missing =
+        ["2 the module `acme.cloud.missing` is not in the project", "3 `missing` is not defined in `src/acme/cloud`"];
+    assert_eq!(unresolved(&list), missing.map(|one| format!("{main}:{one}")));
+}
+
+#[test]
+fn types_written_for_a_library_are_not_our_code() {
+    let list = found(&[
+        ("requirements.txt", "stripe\npyyaml\nopencv-python"),
+        ("stripe.pyi", "class Charge: ..."),
+        ("typings/yaml/nodes.pyi", "class Node: ..."),
+        ("typings/cv2/__init__.pyi", ""),
+        ("app/pay.py", "from stripe import Charge\nfrom yaml.nodes import Node\nimport cv2"),
+    ]);
+    assert_eq!(used_by(&list, "app/pay.py"), Vec::<String>::new());
+    assert_eq!(libraries_of(&list, "app/pay.py"), ["stripe", "stripe.Charge", "yaml", "yaml.nodes", "yaml.nodes.Node"]);
+    // 의존 목록에서 찾지 못한 이름이면 타입을 적어 두었어도 알린다.
+    let [unlisted] = &unresolved(&list)[..] else { panic!("{:?}", unresolved(&list)) };
+    assert!(unlisted.starts_with("app/pay.py:3 `cv2` is not in the project"), "{unlisted}");
+}
+
+#[test]
 fn a_file_does_not_import_itself() {
     let list = found(&[("app/clients/redis.py", "import redis")]);
     assert_eq!(list.unresolved.len(), 1);
+    // 같은 디렉터리의 다른 파일이 그 파일을 불러와도 그렇다.
+    let files = [("requirements.txt", "redis"), ("jobs/cache.py", "import redis"), ("jobs/redis.py", "import redis")];
+    let list = found(&files);
+    assert_eq!(used_by(&list, "jobs/cache.py"), ["1 jobs/redis.py"]);
+    assert_eq!(libraries_of(&list, "jobs/redis.py"), ["redis"]);
 }
 
 #[test]
@@ -130,10 +219,12 @@ fn code_stands_for_the_stub_beside_it() {
     let list = found(&[
         ("app/a.py", "def f(): ..."),
         ("app/a.pyi", "def f() -> int: ..."),
+        // 다른 언어로 만든 모듈은 타입만 적은 파일로 나타난다.
         ("app/b.pyi", "def g() -> int: ..."),
-        ("app/main.py", "from app.a import f\nfrom app.b import g"),
+        ("native.pyi", "def h() -> int: ..."),
+        ("app/main.py", "from app.a import f\nfrom app.b import g\nfrom native import h"),
     ]);
-    assert_eq!(used_by(&list, "app/main.py"), ["1 app/a.py f", "2 app/b.pyi g"]);
+    assert_eq!(used_by(&list, "app/main.py"), ["1 app/a.py f", "2 app/b.pyi g", "3 native.pyi h"]);
 }
 
 #[test]
@@ -162,5 +253,10 @@ fn code_that_is_not_ours_is_not_read() {
     assert_eq!(unresolved(&list), Vec::<String>::new());
     assert_eq!(list.read_files.iter().map(ToString::to_string).collect::<Vec<_>>(), ["main.py"]);
     assert_eq!(used_by(&list, "main.py"), ["2 generated/api.py Client"]);
+    assert_eq!(libraries_of(&list, "main.py"), ["requests"]);
+    // 라이브러리를 코드 옆에 설치해 두고 버전 관리에서 뺐을 때.
+    let installed = [(".gitignore", "requests/"), ("requests/__init__.py", ""), ("requirements.txt", "requests")];
+    let list = found(&[&installed[..], &[("main.py", "import requests")]].concat());
+    assert_eq!(used_by(&list, "main.py"), Vec::<String>::new());
     assert_eq!(libraries_of(&list, "main.py"), ["requests"]);
 }

@@ -50,15 +50,18 @@ impl KnownLibraries {
         path.first().is_some_and(|first| is_standard(first)) || self.lists(path)
     }
 
-    /// 의존 목록에 있는지. 배포하는 이름은 `google-cloud-storage`와 `google.cloud`, `psycopg2-binary`와 `psycopg2`처럼 불러오는
-    /// 이름보다 길 때가 많으므로, 앞부분이 맞으면 같은 것으로 본다.
+    /// `path`나 그 앞부분이 의존 목록에 있는지.
     pub(in crate::actual_uses::python) fn lists(&self, path: &[String]) -> bool {
-        (1..=path.len()).any(|length| {
-            let name = normalized(&path[..length].join("."));
-            let longer = format!("{name}-");
-            self.listed.contains(&name)
-                || self.listed.range(longer.clone()..).next().is_some_and(|word| word.starts_with(&longer))
-        })
+        (1..=path.len()).any(|length| self.lists_whole(&path[..length]))
+    }
+
+    /// `path`가 통째로 의존 목록에 있는지. 배포하는 이름은 `google-cloud-storage`와 `google.cloud`, `psycopg2-binary`와 `psycopg2`처럼
+    /// 불러오는 이름보다 길 때가 많으므로, 앞부분이 맞으면 같은 것으로 본다.
+    pub(in crate::actual_uses::python) fn lists_whole(&self, path: &[String]) -> bool {
+        let name = normalized(&path.join("."));
+        let longer = format!("{name}-");
+        self.listed.contains(&name)
+            || self.listed.range(longer.clone()..).next().is_some_and(|word| word.starts_with(&longer))
     }
 }
 

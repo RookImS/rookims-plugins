@@ -74,8 +74,11 @@ impl ModuleFiles {
                 siblings.insert(module_name(file).to_owned(), Module::File(file.clone()));
             }
         }
+        // 타입만 적은 파일뿐인 디렉터리(예: `typings/`)는 라이브러리의 타입을 적어 둔 곳이라, 거기를 기준으로 불러오지 않는다.
+        let with_code: HashSet<ProjectPath> =
+            own.iter().filter(|file| !is_stub(file)).flat_map(ProjectPath::ancestors).collect();
         let mut holders: HashMap<String, Vec<Holder>> = HashMap::new();
-        for (directory, modules) in &children {
+        for (directory, modules) in children.iter().filter(|(directory, _)| with_code.contains(directory)) {
             let is_package = own.contains(&directory.file(PACKAGE_FILES[0]));
             for (name, module) in modules {
                 let is_regular = matches!(module, Module::File(_));
@@ -103,10 +106,15 @@ impl ModuleFiles {
             if !seen.insert((importer.parent(), name)) {
                 continue;
             }
-            // 점으로 시작하는 이름은 패키지 안에서만 쓸 수 있다.
-            packages.extend(importer.ancestors().take(usize::try_from(name.level).unwrap_or(usize::MAX)));
-            let first = name.path.first().filter(|_| name.level == 0);
-            let Some(holders) = first.and_then(|first| self.holders.get(first)) else { continue };
+            // 점으로 시작하는 이름은 패키지 안에서만 쓸 수 있고, 어디에서 찾을지도 정해져 있다.
+            if name.level > 0 {
+                let level = usize::try_from(name.level).unwrap_or(usize::MAX);
+                let above: Vec<ProjectPath> = importer.ancestors().take(level).collect();
+                let passed = above.last().and_then(|directory| self.packages_through(directory, &name.path));
+                packages.extend(above.into_iter().chain(passed.into_iter().flatten()));
+                continue;
+            }
+            let Some(holders) = name.path.first().and_then(|first| self.holders.get(first)) else { continue };
             // 한 낱말짜리 이름은 우연히 이름만 같은 폴더와도 맞는다.
             if name.path.len() > 1 && followed.insert(&name.path) {
                 let passed = holders.iter().filter_map(|holder| self.packages_through(&holder.directory, &name.path));
@@ -172,11 +180,23 @@ impl ModuleFiles {
         self.closest(importer, path, |_| true).1
     }
 
-    /// 의존 목록에도 있는 이름의 모듈. 감싸는 라이브러리의 이름을 붙인 파일이나 폴더일 때가 많으므로, 패키지의 안에 있으면 그곳을
-    /// 기준으로 다른 이름도 불러올 때만 프로젝트의 것이다.
+    /// 의존 목록에도 있는 이름의 모듈. 라이브러리의 이름을 붙인 파일이나 폴더일 때가 많으므로, 프로젝트의 것으로 볼 근거가 있을 때만
+    /// 찾는다.
+    ///
+    /// - 패키지의 안에 있으면, 그곳을 기준으로 다른 이름도 불러와야 한다.
+    /// - `__init__.py`가 없는 폴더이면, 그 안의 모듈을 불러오는 곳이 있어야 한다. Python은 그런 폴더보다 설치한 라이브러리를 먼저 고른다.
+    /// - 타입만 적은 파일이면 라이브러리의 타입을 적어 둔 것이다. Python은 그런 파일을 불러오지 않는다.
     pub(in crate::actual_uses::python) fn beside_library(&self, importer: &ProjectPath, path: &[String]) -> Found {
-        let is_package = |holder: &Holder| holder.is_package || self.packages.contains(&holder.directory);
-        self.closest(importer, path, |holder| !is_package(holder) || self.bases_in_use.contains(&holder.directory)).1
+        let is_base = |holder: &Holder| {
+            let is_package = holder.is_package || self.packages.contains(&holder.directory);
+            !is_package || self.bases_in_use.contains(&holder.directory)
+        };
+        let is_ours = |holder: &Holder| match path.first().and_then(|first| self.child(&holder.directory, first)) {
+            Some(Module::Folder(folder)) => self.packages.contains(&folder),
+            Some(Module::File(file)) => !is_stub(&file),
+            None => false,
+        };
+        self.closest(importer, path, |holder| is_base(holder) && is_ours(holder)).1
     }
 
     /// 표준 라이브러리와 이름이 같은 모듈. 다른 이름도 그 디렉터리를 기준으로 불러오는 곳이 있을 때만 프로젝트의 것이다.
@@ -224,6 +244,11 @@ pub(in crate::actual_uses::python) fn submodules(module: &Module) -> Option<Proj
         Module::File(file) => file.parent().filter(|_| is_package_file(file)),
         Module::Folder(folder) => Some(folder.clone()),
     }
+}
+
+/// 타입만 적은 파일인지. Python은 이런 파일을 불러오지 않으므로, 실행할 코드는 라이브러리나 다른 언어로 만든 모듈에 있다.
+fn is_stub(file: &ProjectPath) -> bool {
+    file.extension() == Some("pyi")
 }
 
 fn is_python(file: &ProjectPath) -> bool {

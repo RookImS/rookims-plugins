@@ -39,7 +39,8 @@ pub(in crate::actual_uses::python) struct Definitions<'a> {
     modules: &'a ModuleFiles,
     libraries: KnownLibraries,
     names: HashMap<ProjectPath, BoundNames>,
-    /// (불러오는 파일의 디렉터리, 점 없이 적은 이름)마다 찾은 것. 같은 디렉터리의 파일에서는 같은 것을 가리키므로 한 번만 찾는다.
+    /// (불러오는 파일의 디렉터리, 점 없이 적은 이름)마다 찾은 것. 같은 디렉터리의 파일에서는 같은 것을 가리키므로 한 번만 찾는다. 다만
+    /// 자기 이름을 불러오는 파일은 자기를 빼고 찾으므로, 디렉터리 대신 그 파일로 적는다.
     found: RefCell<HashMap<(ProjectPath, String), Target>>,
     /// 디렉터리마다 디스크에 있는 이름. 파일마다 디스크를 다시 읽지 않게 한다.
     on_disk: RefCell<HashMap<ProjectPath, BTreeSet<String>>>,
@@ -70,10 +71,9 @@ impl<'a> Definitions<'a> {
             return found.map_or_else(|| not_in_project(&format!("{dots}{text}")), Target::Module);
         }
         let Some(first) = name.path.first() else { return not_in_project(&text) };
-        if is_standard(first) {
-            return self.own_module(importer, &name.path).map_or(Target::Library(text), Target::Module);
-        }
-        let key = (importer.parent().unwrap_or_default(), text);
+        let names_itself = importer.file_name().split_once('.').is_some_and(|(stem, _)| stem == text);
+        let from = if names_itself { importer.clone() } else { importer.parent().unwrap_or_default() };
+        let key = (from, text);
         if let Some(found) = self.found.borrow().get(&key) {
             return found.clone();
         }
@@ -84,38 +84,61 @@ impl<'a> Definitions<'a> {
 
     /// 점 없이 적은 이름 `path`가 가리키는 프로젝트의 모듈. 하나로 정할 수 없으면 `None`.
     pub(in crate::actual_uses::python) fn own_module(&self, importer: &ProjectPath, path: &[String]) -> Option<Module> {
-        let found = if is_standard(path.first()?) {
-            self.modules.shadowing(importer, path)
-        } else {
-            self.in_project(importer, path)
-        };
-        match found {
+        match self.in_project(importer, path) {
             Found::One(module) => Some(module),
             Found::Several(_) | Found::OnlyBeginning | Found::Nowhere => None,
         }
     }
 
-    /// 표준 라이브러리에 없는 이름으로 프로젝트에서 찾은 것.
+    /// 점 없이 적은 이름으로 프로젝트에서 찾은 것. 라이브러리의 이름이기도 하면, 프로젝트의 것으로 볼 근거가 있을 때만 찾는다.
     fn in_project(&self, importer: &ProjectPath, path: &[String]) -> Found {
-        if self.libraries.may_be(path) {
+        if path.first().is_some_and(|first| is_standard(first)) {
+            self.modules.shadowing(importer, path)
+        } else if self.libraries.lists(path) {
             self.modules.beside_library(importer, path)
         } else {
             self.modules.absolute(importer, path)
         }
     }
 
-    /// 표준 라이브러리에 없고 점 없이 적은 이름이 가리키는 것. `text`는 `path`를 점으로 이은 글, `first`는 그 첫 이름이다.
+    /// 점 없이 적은 이름이 가리키는 것. `text`는 `path`를 점으로 이은 글, `first`는 그 첫 이름이다.
     fn absolute(&self, importer: &ProjectPath, path: &[String], first: &str, text: &str) -> Target {
         match self.in_project(importer, path) {
             Found::One(module) => Target::Module(module),
             Found::Several(modules) => unknown(format!("`{text}` can be any of {}", listed(&modules))),
-            _ if self.libraries.lists(path) => Target::Library(text.to_owned()),
-            unfound => match (self.left_out(importer, path, first), unfound) {
-                (Some(module), _) => Target::Module(module),
-                (None, Found::OnlyBeginning) => not_in_project(text),
-                (None, _) => Target::Unlisted(first.to_owned()),
+            Found::OnlyBeginning => match self.left_out(importer, path, first) {
+                Some(module) => Target::Module(module),
+                None if self.rest_is_library(importer, path) => Target::Library(text.to_owned()),
+                None => not_in_project(text),
             },
+            // 라이브러리를 프로젝트 안에 설치해 두기도 하므로(예: `pip install --target`), 디스크보다 의존 목록을 먼저 본다.
+            Found::Nowhere if self.libraries.may_be(path) => Target::Library(text.to_owned()),
+            Found::Nowhere => {
+                self.left_out(importer, path, first).map_or_else(|| Target::Unlisted(first.to_owned()), Target::Module)
+            }
         }
+    }
+
+    /// 앞부분만 프로젝트에 있는 `path`가 라이브러리의 것인지.
+    ///
+    /// Python은 앞부분을 찾은 패키지 안에서만 나머지를 찾으므로, 앞부분이 프로젝트의 것이면 라이브러리일 수 없다. 다만 `__init__.py`가
+    /// 없는 패키지는 라이브러리와 나눠 쓰는 것일 수 있다.
+    fn rest_is_library(&self, importer: &ProjectPath, path: &[String]) -> bool {
+        let beginnings = (1..path.len()).rev().map(|length| (length, self.in_project(importer, &path[..length])));
+        match beginnings.into_iter().find(|(_, found)| matches!(found, Found::One(_) | Found::Several(_))) {
+            Some((length, Found::One(Module::Folder(folder)))) => self.library_part(&folder, &path[length]).is_some(),
+            Some(_) => false,
+            None => self.libraries.may_be(path),
+        }
+    }
+
+    /// `folder`에 없는 `name`이 라이브러리의 것이면, 그것을 불러오는 이름. `__init__.py`가 없는 패키지는 여러 곳에 나눠 둘 수 있어,
+    /// 프로젝트에 없는 부분이 의존 목록에 나오면 라이브러리다. 불러오는 이름이 경로의 어디부터인지는 정해져 있지 않으므로 차례로 본다.
+    fn library_part(&self, folder: &ProjectPath, name: &str) -> Option<String> {
+        let place = folder.join(name).ok()?.to_string();
+        let path: Vec<String> = place.split('/').map(str::to_owned).collect();
+        let names = (0..path.len().saturating_sub(1)).rev().map(|start| &path[start..]);
+        names.into_iter().find(|names| self.libraries.lists_whole(names)).map(|names| names.join("."))
     }
 
     /// `module`의 `name`이 가리키는 것. 조건에 따라 다르게 묶는 이름이면 여럿이다.
@@ -149,8 +172,12 @@ impl<'a> Definitions<'a> {
         }
         let child =
             || submodules(module).and_then(|directory| self.modules.child(&directory, name)).map(Target::Module);
-        let Module::File(file) = module else {
-            return [child().unwrap_or_else(|| undefined(name, module))].into();
+        let file = match module {
+            Module::File(file) => file,
+            Module::Folder(folder) => {
+                let library = || self.library_part(folder, name).map(Target::Library);
+                return [child().or_else(library).unwrap_or_else(|| undefined(name, module))].into();
+            }
         };
         let Some(names) = self.names.get(file) else {
             return [self.in_unread_file(file, name)].into();
