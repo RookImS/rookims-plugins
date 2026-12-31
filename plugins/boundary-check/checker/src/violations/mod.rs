@@ -2,6 +2,7 @@
 
 pub mod check;
 pub mod finding;
+mod judgement;
 mod message_templates;
 
 #[cfg(test)]

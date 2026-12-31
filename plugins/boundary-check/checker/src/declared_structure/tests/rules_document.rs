@@ -183,8 +183,12 @@ fn a_refusal_names_what_is_missing() {
     assert_eq!(refusal("app/order", "fee_calculator"), Some(Refusal::NotPublished));
     let by = path("app/order/payment");
     assert_eq!(refusal("app/order", "gateway_client"), Some(Refusal::NotRepublished { by }));
-    let (declare_in, relation) = (path("app"), "order/shipping -> user".to_owned());
-    assert_eq!(refusal("app/order/shipping", "user_profile"), Some(Refusal::NotDeclared { declare_in, relation }));
+    let not_declared = |opens: &str, relation: &str| {
+        Some(Refusal::NotDeclared { declare_in: path("app"), opens: path(opens), relation: relation.to_owned() })
+    };
+    assert_eq!(refusal("app/order/shipping", "user_profile"), not_declared("app/user", "order/shipping -> user"));
+    // 재공개한 파일은 재공개한 경계로 가는 관계로 연다.
+    assert_eq!(refusal("app/user", "payment_result"), not_declared("app/order", "user -> order"));
     assert_eq!(refusal("app/order/refund", "payment_cancel"), None);
 }
 

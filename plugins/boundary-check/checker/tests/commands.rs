@@ -43,22 +43,43 @@ fn output(directory: &Path, arguments: &[&str], input: &str) -> Output {
     child.wait_with_output().unwrap()
 }
 
+/// `app/main.py`가 `used`를 쓰는 목록.
+fn list(used: &str, unresolved: &str) -> String {
+    format!(
+        r#"{{"version": 1, "read_files": ["app/main.py", "app/user/profile.py", "app/user/password.py", "tests/user/test_profile.py"],
+        "uses": [{{"user": "app/main.py", "line": 7, "used": "{used}", "item": {{"name": "find", "hidden": false}}}}],
+        "libraries": [], "exposed_types": [], "states": [], "unresolved": [{unresolved}]}}"#
+    )
+}
+
 #[test]
 fn the_exit_code_tells_whether_to_stop() {
     let project = project();
     let at = project.path();
-    let (code, text) = run(at, &["check"], "");
+    let (code, text) = run(at, &["check", "--declarations-only"], "");
     assert_eq!(code, 1);
     assert!(text.contains("record_missing"), "{text}");
+
     assert_eq!(run(at, &["record", "--write"], ""), (0, "app/_structure.toml\n".to_owned()));
-    assert_eq!(run(at, &["check"], "").0, 0);
+    assert_eq!(run(at, &["check", "--declarations-only"], "").0, 0);
+    assert_eq!(run(at, &["check"], "").0, 3, "코드를 보지 않았으면 통과가 아니다");
+
+    assert_eq!(run(at, &["check", "--uses", "-"], &list("app/user/profile.py", "")).0, 0);
+    let (code, text) = run(at, &["check", "--uses", "-"], &list("app/user/password.py", ""));
+    assert_eq!(code, 1);
+    assert!(text.starts_with("violation  app/main.py:7  not_published (rule 3.1)\n"), "{text}");
+    let unresolved = r#"{"file": "app/main.py", "line": 9, "reason": "built at run time"}"#;
+    assert_eq!(run(at, &["check", "--uses", "-"], &list("app/user/profile.py", unresolved)).0, 3);
 }
 
 #[test]
 fn what_cannot_run_is_not_a_pass() {
     let project = project();
     let at = project.path();
+    assert_eq!(run(at, &["check", "--uses", "missing.json"], "").0, 2);
+    assert_eq!(run(at, &["check", "--uses", "-"], "{}").0, 2);
     assert_eq!(run(at, &["usable", "app/none.py"], "").0, 2);
+    assert_eq!(run(at, &["check", "--uses", "-", "--declarations-only"], "").0, 2);
     std::fs::write(at.join("boundary-check.toml"), "").unwrap();
     let (code, text) = run(at, &["check"], "");
     assert_eq!(code, 2);
@@ -145,7 +166,7 @@ fn files_are_shown_with_what_opens_them() {
     std::fs::remove_file(at.join("app/_interface.toml")).unwrap();
     assert_eq!(json(&["usable", "app/main.py"])["read_first"], serde_json::json!([]), "없는 파일은 읽을 수 없다");
 
-    let findings = json(&["check"]);
+    let findings = json(&["check", "--declarations-only"]);
     assert_eq!(findings[0]["code"], "record_missing");
     assert!(run(at, &["diagram"], "").1.contains("subgraph b0[\"app\"]"));
 }

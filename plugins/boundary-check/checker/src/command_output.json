@@ -1,9 +1,9 @@
 {
   "no_project": "no boundary-check.toml in this directory or any directory above it",
   "no_file": "{file}: not a file of this project",
-  "declaration_problems": "the declarations have problems, so this result may be wrong; `boundary-check check` shows them",
+  "declaration_problems": "the declarations have problems, so this result may be wrong; `boundary-check check --declarations-only` shows them",
   "finding": "{kind}  {place}  {code} (rule {rule})\n  {message}\n  Fix: {fix}\n\n",
-  "summary": "violations: {violations}, notices: {notices}\n",
+  "summary": "violations: {violations}, not judged: {unjudged}, notices: {notices}\n",
   "no_owner": "`{file}` belongs to no boundary.\n",
   "usable_head": "`{file}` belongs to `{boundary}`.\nRead these before editing it:\n",
   "usable_files": "Files of other boundaries it may use:\n",

@@ -75,9 +75,12 @@ dependencies = [
  "fastrand",
  "globset",
  "ignore",
+ "proc-macro2",
+ "quote",
  "serde",
  "serde_json",
  "strum",
+ "syn 3.0.12",
  "tempfile",
  "toml",
 ]

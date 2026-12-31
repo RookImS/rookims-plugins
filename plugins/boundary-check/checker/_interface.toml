@@ -6,5 +6,7 @@ hides = "어떤 언어와 분석기로 만들었고, 어떤 차례로 판정하�
 
 [relations]
 "src/declared_structure -> src/project_files" = "인터페이스 파일과 검사 설정을 읽는다"
+"src/actual_uses/** -> src/project_files" = "코드 파일을 읽고, 쓰는 파일을 경로로 가리킨다"
 "src/violations -> src/project_files" = "어긋난 곳을 경로로 가리킨다"
-"src/violations -> src/declared_structure" = "선언에서 찾은 문제를 받는다"
+"src/violations -> src/declared_structure" = "무엇을 써도 되는지 묻는다"
+"src/violations -> src/actual_uses" = "실제로 무엇을 쓰는지 본다"

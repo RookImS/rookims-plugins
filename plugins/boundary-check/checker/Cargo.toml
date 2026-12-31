@@ -29,5 +29,8 @@ toml = "1.2.3"
 
 [dev-dependencies]
 fastrand = "2.5.0"
+proc-macro2 = { version = "1.0.113", features = ["span-locations"] }
+quote = "1.0.42"
 strum = { version = "0.28.0", features = ["derive"] }
+syn = { version = "3.0.12", features = ["full", "visit"] }
 tempfile = "3.27.0"

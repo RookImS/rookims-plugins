@@ -50,6 +50,14 @@ pub fn find_project(start: &Path, project_marker: &str) -> Option<PathBuf> {
     start.ancestors().find(|directory| directory.join(project_marker).is_file()).map(Path::to_owned)
 }
 
+/// 명령줄에 적은 위치의 글을 읽는다. 프로젝트의 파일이 아니어도 된다.
+///
+/// # Errors
+/// 파일이 없거나 UTF-8 글이 아니면 알린다.
+pub fn read_text_at(place: &Path) -> Result<String, FileError> {
+    fs::read_to_string(place).map_err(|source| FileError::Disk { path: place.to_owned(), source })
+}
+
 impl ProjectFiles {
     /// `project` 디렉터리를 훑는다. 아래쪽 디렉터리에 이름이 `project_marker`인 파일이 있으면 별도의 프로젝트로 보고,
     /// 그 디렉터리의 파일은 목록에 넣지 않는다.
@@ -114,8 +122,7 @@ impl ProjectFiles {
     /// # Errors
     /// 파일이 없거나 UTF-8 글이 아니면 알린다.
     pub fn read_text(&self, path: &ProjectPath) -> Result<String, FileError> {
-        let place = path.on_disk(&self.project);
-        fs::read_to_string(&place).map_err(|source| FileError::Disk { path: place, source })
+        read_text_at(&path.on_disk(&self.project))
     }
 
     /// 파일의 글을 새로 쓴다. 있던 파일이면 덮어쓴다.
