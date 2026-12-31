@@ -6,8 +6,8 @@ use std::num::NonZeroU32;
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
 use ruff_python_ast::{
-    Comprehension, Expr, FStringPartRef, InterpolatedStringElement, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef,
-    TypeParam,
+    Comprehension, ElifElseClause, Expr, FStringPartRef, InterpolatedStringElement, MatchCase, Stmt, StmtAssign,
+    StmtClassDef, StmtFunctionDef, TypeParam, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextSize};
 
@@ -15,12 +15,10 @@ use crate::actual_uses::python::names::definitions::{Definitions, Target};
 use crate::actual_uses::python::names::module_files::{Module, ModuleFiles};
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin, dotted};
 use crate::actual_uses::python::source::source_file::SourceFile;
+use crate::actual_uses::python::usage::places::Place;
 use crate::actual_uses::python::usage::recorder::{FileFindings, Recorder};
 use crate::actual_uses::python::usage::state_names::StateNames;
-use crate::actual_uses::python::usage::type_texts::Place;
 
-/// 픽스처를 함께 쓰려고 pytest가 스스로 불러오는 파일.
-const SHARED_FIXTURES: &str = "conftest.py";
 /// 다른 이름을 대입한 이름을 따라가는 깊이. `x = x.y`처럼 자기를 가리키는 것에서 멈추게 한다.
 pub(super) const ALIAS_DEPTH: usize = 8;
 
@@ -191,15 +189,7 @@ impl CodeWalk<'_> {
         if let Some(parameters) = &function.type_params {
             self.visit_type_params(parameters);
         }
-        let is_fixture = function.decorator_list.iter().any(|one| {
-            let called = one.expression.as_call_expr().map_or(&one.expression, |call| &*call.func);
-            dotted(called).is_some_and(|names| names.last().is_some_and(|last| last == "fixture"))
-        });
-        if is_fixture || function.name.starts_with("test") {
-            for parameter in &*function.parameters {
-                self.fixture(parameter.name(), self.line(parameter.start()));
-            }
-        }
+        self.requested_fixtures(function);
         self.inside(BoundNames::of_function(Some(&function.parameters), &function.body), false, |walk| {
             walk.visit_body(&function.body);
         });
@@ -224,14 +214,6 @@ impl CodeWalk<'_> {
         if in_class || !assign.targets.iter().all(Expr::is_name_expr) { None } else { self.named(&assign.value) }
     }
 
-    /// 부르거나 비교하는 것처럼, 그 자리에서만 쓰고 다른 곳에 넘기지 않는 식.
-    fn visit_in_place(&mut self, expr: &Expr) {
-        match self.named(expr) {
-            Some(named) => self.name(named, self.line(expr.start())),
-            None => self.visit_expr(expr),
-        }
-    }
-
     fn comprehension(&mut self, generators: &[Comprehension], expr: &Expr) {
         // 첫 대상은 바깥에서 계산한다.
         if let Some(first) = generators.first() {
@@ -244,24 +226,6 @@ impl CodeWalk<'_> {
         self.scopes.push(Scope { names: Cow::Owned(names), is_class });
         walk(self);
         self.scopes.pop();
-    }
-
-    /// 테스트나 픽스처의 인자로 받는 픽스처. 이 파일에 없으면, 위쪽 디렉터리의 `conftest.py` 가운데 가장 가까운 것에서 온다.
-    pub(super) fn fixture(&mut self, name: &str, line: NonZeroU32) {
-        let in_file = self.definitions.names(&self.source.path);
-        if in_file.is_some_and(|names| names.fixture(name).is_some() || names.get(name).is_some()) {
-            return;
-        }
-        for directory in self.source.path.ancestors() {
-            let file = directory.file(SHARED_FIXTURES);
-            let Some(names) = self.definitions.names(&file) else { continue };
-            let defined = names.fixture(name).map_or(name, |function| function);
-            if names.get(defined).is_some() {
-                let targets = self.definitions.member(&Module::File(file), defined).into_iter();
-                let targets = targets.filter(|target| matches!(target, Target::Defined { .. })).collect();
-                return self.record(line, targets);
-            }
-        }
     }
 }
 
@@ -307,8 +271,23 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
                 self.visit_annotation(&assign.annotation);
                 assign.value.iter().for_each(|value| self.visit_in(Place::Type, value));
             }
+            Stmt::If(one) => {
+                self.visit_in(Place::Inspected, &one.test);
+                self.visit_body(&one.body);
+                one.elif_else_clauses.iter().for_each(|clause| self.visit_elif_else_clause(clause));
+            }
+            Stmt::While(one) => {
+                self.visit_in(Place::Inspected, &one.test);
+                self.visit_body(&one.body);
+                self.visit_body(&one.orelse);
+            }
+            Stmt::Assert(one) => {
+                self.visit_in(Place::Inspected, &one.test);
+                one.msg.iter().for_each(|message| self.visit_expr(message));
+            }
             // 문자열만 있는 문장은 설명이라 아무것도 쓰지 않는다.
             Stmt::Expr(one) if one.value.is_string_literal_expr() => {}
+            Stmt::Expr(one) => self.visit_in(Place::Inspected, &one.value),
             _ => walk_stmt(self, stmt),
         }
     }
@@ -318,18 +297,38 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
     }
 
     fn visit_type_param(&mut self, parameter: &'ast TypeParam) {
-        let before = std::mem::replace(&mut self.place, Place::Type);
-        walk_type_param(self, parameter);
-        self.place = before;
+        self.placed(Place::Type, |walk| walk_type_param(walk, parameter));
+    }
+
+    fn visit_elif_else_clause(&mut self, clause: &'ast ElifElseClause) {
+        clause.test.iter().for_each(|test| self.visit_in(Place::Inspected, test));
+        self.visit_body(&clause.body);
+    }
+
+    fn visit_match_case(&mut self, case: &'ast MatchCase) {
+        // 패턴은 같은 값인지, 어떤 타입인지만 본다.
+        self.placed(Place::Inspected, |walk| walk.visit_pattern(&case.pattern));
+        case.guard.iter().for_each(|guard| self.visit_in(Place::Inspected, guard));
+        self.visit_body(&case.body);
+    }
+
+    fn visit_comprehension(&mut self, one: &'ast Comprehension) {
+        self.visit_expr(&one.iter);
+        self.visit_expr(&one.target);
+        one.ifs.iter().for_each(|test| self.visit_in(Place::Inspected, test));
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         let line = self.line(expr.start());
         if let Some(named) = self.named(expr) {
-            if self.place != Place::Type && is_read(expr) {
+            if matches!(self.place, Place::Value | Place::PerhapsType) && is_read(expr) {
                 self.loader_as_value(&named, line);
             }
             return self.name(named, line);
+        }
+        let inside = self.place.inside(expr);
+        if inside != self.place {
+            return self.visit_in(inside, expr);
         }
         match expr {
             Expr::StringLiteral(text) => self.string(text.value.to_str(), line),
@@ -339,7 +338,7 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
                     FStringPartRef::FString(one) => with_gaps(&one.elements),
                 });
                 self.recorder.text(line, &parts.collect::<String>());
-                walk_expr(self, expr);
+                self.placed(Place::Inspected, |walk| walk_expr(walk, expr));
             }
             Expr::TString(text) => {
                 let parts = text.value.iter().map(|one| with_gaps(&one.elements));
@@ -350,16 +349,23 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
             Expr::Call(call) => {
                 let function = self.named(&call.func);
                 let types = function.as_ref().and_then(Named::type_arguments);
+                let mut place = Place::Value;
                 match function {
                     Some(function) => {
-                        self.call(call, &function);
+                        place = self.call(call, &function);
                         self.name(function, line);
                     }
                     None => self.visit_expr(&call.func),
                 }
-                self.arguments(&call.arguments, types);
+                self.arguments(&call.arguments, types, place);
             }
-            Expr::Compare(comparison) => comparison.operands.iter().for_each(|one| self.visit_in_place(one)),
+            Expr::Compare(one) => one.operands.iter().for_each(|one| self.visit_in(Place::Inspected, one)),
+            Expr::UnaryOp(one) if one.op == UnaryOp::Not => self.visit_in(Place::Inspected, &one.operand),
+            Expr::If(one) => {
+                self.visit_in(Place::Inspected, &one.test);
+                self.visit_expr(&one.body);
+                self.visit_expr(&one.orelse);
+            }
             Expr::Lambda(lambda) => {
                 self.inside(BoundNames::of_function(lambda.parameters.as_deref(), &[]), false, |walk| {
                     walk_expr(walk, expr);

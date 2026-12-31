@@ -71,6 +71,14 @@ fn what_loads_code_without_naming_it_is_reported() {
         ("actions = {'eval': eval}", "eval"),
         ("class Loader(importlib.abc.Loader): ...", "importlib.abc.Loader"),
         ("class Plugins:\n  load = importlib.import_module", "importlib.import_module"),
+        // 비교하거나 조건으로 보는 식 안에서도, 함수에 넘기거나 이름을 붙이거나 고른 것은 다른 곳에서 부를 수 있다.
+        ("setattr(value, 'load', importlib.import_module)", "importlib.import_module"),
+        ("mock.patch.multiple(value, load=importlib.import_module)", "importlib.import_module"),
+        ("make(importlib.import_module) == value", "importlib.import_module"),
+        ("if (load := importlib.import_module): ...", "importlib.import_module"),
+        ("isinstance(make(importlib.import_module), str)", "importlib.import_module"),
+        ("actions[importlib.import_module if value else None]()", "importlib.import_module"),
+        ("def loaders():\n  yield importlib.import_module", "importlib.import_module"),
     ] {
         let line = if code.contains('\n') { 4 } else { 3 };
         let what = "is passed on instead of being called, so what it loads is not named here";
@@ -89,9 +97,42 @@ fn what_loads_no_code_is_not_reported() {
         "mock.patch.dict(os.environ, {'A': 'b'})",
         "mock.patch.stopall()",
         "run(importlib)",
-        "load = importlib.import_module\nif load is None: ...",
         // 타입으로 적은 것은 부르지 않는다.
         "def f(loader: importlib.abc.Loader) -> 'importlib.machinery.SourceFileLoader': ...",
+    ] {
+        assert_eq!(main_uses(code), (Vec::new(), Vec::new()), "{code}");
+    }
+}
+
+#[test]
+fn a_loader_that_is_only_looked_at_is_not_passed_on() {
+    let loader = "importlib.machinery.SourceFileLoader";
+    for code in [
+        // 비교
+        "value is importlib.import_module",
+        "value in (importlib.import_module, importlib.util.find_spec)",
+        "value not in [importlib.import_module]",
+        "value in {importlib.import_module, *[importlib.util.find_spec]}",
+        // 타입을 확인하는 것
+        &format!("isinstance(value, {loader})"),
+        &format!("isinstance(value, ({loader}, zipimport.zipimporter))"),
+        &format!("isinstance(value, {loader} | zipimport.zipimporter)"),
+        "issubclass(value, importlib.abc.Loader)",
+        &format!("match value:\n  case {loader}(): ..."),
+        &format!("match value:\n  case {{'loader': {loader}()}} | [{loader}()]: ..."),
+        // 참인지만 보는 것
+        "if importlib.import_module: ...",
+        "if value: ...\nelif importlib.import_module: ...",
+        "while importlib.import_module and value: ...",
+        "while importlib.import_module if value else importlib.util.find_spec: ...",
+        "assert importlib.import_module, value",
+        "found = 1 if importlib.import_module else 2",
+        "found = not importlib.import_module",
+        "found = [one for one in value if importlib.import_module]",
+        "match value:\n  case _ if importlib.import_module: ...",
+        // 글로 바꾸거나 값을 버리는 것
+        "print(importlib.import_module, f'{importlib.import_module}')",
+        "importlib.import_module",
     ] {
         assert_eq!(main_uses(code), (Vec::new(), Vec::new()), "{code}");
     }

@@ -10,32 +10,17 @@ use ruff_text_size::Ranged;
 use crate::actual_uses::python::names::definitions::Target;
 use crate::actual_uses::python::source::bound_names::dotted;
 use crate::actual_uses::python::usage::code_walk::{CodeWalk, Named};
+use crate::actual_uses::python::usage::places::Place;
 use crate::actual_uses::python::usage::type_arguments::{TypeArguments, type_arguments};
 
 /// 타입에 쓰는 것을 담은 모듈. 뒤의 것은 새로 생긴 것을 옛 버전에서도 쓰게 하는 라이브러리라, 담은 것의 이름이 같다.
 const TYPING_MODULES: [&str; 2] = ["typing", "typing_extensions"];
 
-/// 식이 놓인 자리. 그 자리에 적은 글을 무엇으로 읽을지 정한다.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Place {
-    Value,
-    Type,
-    /// 값을 적는 자리에 있는 `X[…]`의 안. `X`가 제네릭 클래스이면 타입이고, 목록이나 표이면 값이다.
-    PerhapsType,
-}
-
 impl CodeWalk<'_> {
-    /// `place`에 놓인 식을 본다.
-    pub(super) fn visit_in(&mut self, place: Place, expr: &Expr) {
-        let before = std::mem::replace(&mut self.place, place);
-        self.visit_expr(expr);
-        self.place = before;
-    }
-
     /// 따옴표 안에 적은 글.
     pub(super) fn string(&mut self, text: &str, line: NonZeroU32) {
         match self.place {
-            Place::Value => self.text(text, line),
+            Place::Value | Place::Inspected => self.text(text, line),
             Place::Type => self.type_text(text, line),
             Place::PerhapsType => {
                 self.text(text, line);
@@ -91,18 +76,18 @@ impl CodeWalk<'_> {
         }
     }
 
-    /// 함수를 부르는 식의 인자. `types`에 있는 것만 타입이고, 나머지는 값이다.
-    pub(super) fn arguments(&mut self, arguments: &Arguments, types: Option<&TypeArguments>) {
+    /// 함수를 부르는 식의 인자. `types`에 있는 것은 타입이고, 나머지는 `others`에 놓인 것이다.
+    pub(super) fn arguments(&mut self, arguments: &Arguments, types: Option<&TypeArguments>, others: Place) {
         for (at, argument) in arguments.args.iter().enumerate() {
             match types {
                 Some(types) if types.holds_fields(at) => self.fields(argument),
                 Some(types) if types.holds(at) => self.visit_in(Place::Type, argument),
-                _ => self.visit_in(Place::Value, argument),
+                _ => self.visit_in(others, argument),
             }
         }
         for keyword in &arguments.keywords {
             let is_type = types.zip(keyword.arg.as_ref()).is_some_and(|(types, name)| types.holds_named(name));
-            self.visit_in(if is_type { Place::Type } else { Place::Value }, &keyword.value);
+            self.visit_in(if is_type { Place::Type } else { others }, &keyword.value);
         }
     }
 

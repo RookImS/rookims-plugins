@@ -12,11 +12,12 @@ use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::source::bound_names::ModuleName;
 use crate::actual_uses::python::usage::code_walk::{CodeWalk, Named};
 use crate::actual_uses::python::usage::known_functions::{Effect, effect};
+use crate::actual_uses::python::usage::places::Place;
 
 impl CodeWalk<'_> {
-    /// 어떤 코드를 불러올지 정하는 함수를 부르는 곳.
-    pub(super) fn call(&mut self, call: &ExprCall, function: &Named) {
-        let Some((function, effect)) = self.effect_of(function) else { return };
+    /// 어떤 코드를 불러올지 정하는 함수를 부르는 곳. 인자가 놓이는 자리를 돌려준다.
+    pub(super) fn call(&mut self, call: &ExprCall, function: &Named) -> Place {
+        let Some((function, effect)) = self.effect_of(function) else { return Place::Value };
         let line = self.line(call.start());
         let arguments = &call.arguments;
         let text = |argument: Option<&'_ Expr>| argument?.as_string_literal_expr().map(|one| one.value.to_string());
@@ -38,7 +39,7 @@ impl CodeWalk<'_> {
                 let object = arguments.find_argument_value(object, 0).and_then(|object| self.named(object));
                 let is_module = |target: &Target| matches!(target, Target::Module(_));
                 let Some(Named { names, .. }) = object.filter(|object| object.targets.iter().any(is_module)) else {
-                    return;
+                    return Place::Value;
                 };
                 if let Some(name) = text(arguments.find_argument_value(attribute, 1)) {
                     let attribute = self.find(names.into_iter().chain([name]).collect());
@@ -53,7 +54,9 @@ impl CodeWalk<'_> {
                     self.fixture(&name, line);
                 }
             }
+            Effect::Inspects => return Place::Inspected,
         }
+        Place::Value
     }
 
     /// 코드를 불러오는 함수를 부르지 않고 값으로 적은 곳(예: `map(importlib.import_module, names)`). 무엇을 불러올지는 나중에 정해진다.

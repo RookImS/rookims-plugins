@@ -52,6 +52,51 @@ fn an_import_uses_the_file_where_the_name_is_defined() {
     }
 }
 
+/// 문장과 식의 자리마다 `USE`가 한 줄에 하나씩 있다.
+const EVERY_PLACE: &str = "from app import service
+if USE:
+    USE
+elif USE:
+    USE
+else:
+    USE
+while USE:
+    USE
+else:
+    USE
+assert USE, (
+    USE
+)
+match USE:
+    case USE if (
+        USE
+    ):
+        USE
+found = [
+    USE
+    for one in USE
+    if USE
+    for two in USE
+    if USE
+]
+found = (
+    USE
+    if USE
+    else USE
+)
+";
+
+#[test]
+fn a_use_is_found_in_every_part_of_a_statement() {
+    let named = |(at, line): (usize, &str)| line.replace("USE", &format!("service.on_{}", at + 1));
+    let code: Vec<String> = EVERY_PLACE.lines().enumerate().map(named).collect();
+    let used: Vec<usize> = (1..=code.len()).filter(|at| code[at - 1].contains("service.on_")).collect();
+    let service: Vec<String> = used.iter().map(|at| format!("on_{at} = 1")).collect();
+    let list = found(&[("app/service.py", &service.join("\n")), ("app/main.py", &code.join("\n"))]);
+    let expected: Vec<String> = used.iter().map(|at| format!("{at} app/service.py on_{at}")).collect();
+    assert_eq!(used_by(&list, "app/main.py"), expected);
+}
+
 #[test]
 fn a_module_that_only_leads_to_other_files_is_not_used_itself() {
     let package = ("app/payment/__init__.py", "from .service import pay\n");
@@ -186,10 +231,12 @@ fn a_fixture_is_used_from_the_closest_shared_file() {
         ("tests/conftest.py", conftest),
         ("tests/shop/conftest.py", "import pytest\n@pytest.fixture\ndef order(): ...\n"),
         ("tests/shop/test_pay.py", "def test_pay(order, user, tmp_path): ...\ndef helper(order): ...\n"),
+        ("tests/shop/samples.py", "import pytest\n@pytest.fixture\ndef paid(order): ...\n"),
         ("requirements.txt", "pytest"),
     ]);
     assert_eq!(
         used_by(&list, "tests/shop/test_pay.py"),
         ["1 tests/conftest.py make_user", "1 tests/shop/conftest.py order"]
     );
+    assert_eq!(used_by(&list, "tests/shop/samples.py"), ["3 tests/shop/conftest.py order"]);
 }

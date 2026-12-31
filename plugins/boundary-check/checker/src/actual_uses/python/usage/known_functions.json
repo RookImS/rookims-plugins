@@ -1,5 +1,5 @@
 {
-  "$comment": "Functions that decide which code is loaded, by the name they are imported by. `builtins` holds the names that need no import. In `load_by_name`, `parameter` is the first parameter, which holds the name of the code. `may_be_absent` marks a function that is also asked whether there is such code at all, and `or_object` one that takes the object itself as well. In `name_attribute`, the first parameter holds an object and the second the name of its attribute. `import_machinery` holds the modules that exist to load code (the chapter 'Importing Modules' of the Python library reference): what is neither named above nor in `loads_nothing` counts as loading code that is not named where it is used.",
+  "$comment": "Functions that decide which code is loaded, by the name they are imported by. `builtins` holds the names that need no import. In `load_by_name`, `parameter` is the first parameter, which holds the name of the code. `may_be_absent` marks a function that is also asked whether there is such code at all, and `or_object` one that takes the object itself as well. In `name_attribute`, the first parameter holds an object and the second the name of its attribute. `inspects` holds the built-in functions that only look at what they are given: they neither call it, nor keep it, nor return it. `import_machinery` holds the modules that exist to load code (the chapter 'Importing Modules' of the Python library reference): what is neither named above nor in `loads_nothing` counts as loading code that is not named where it is used.",
   "load_by_name": {
     "builtins.__import__": {"parameter": "name"},
     "django.utils.module_loading.import_string": {"parameter": "dotted_path"},
@@ -35,6 +35,21 @@
     "unittest.mock.patch.object": ["target", "attribute"]
   },
   "name_fixtures": ["pytest.mark.usefixtures"],
+  "inspects": [
+    "builtins.ascii",
+    "builtins.bool",
+    "builtins.callable",
+    "builtins.dir",
+    "builtins.format",
+    "builtins.hash",
+    "builtins.help",
+    "builtins.id",
+    "builtins.isinstance",
+    "builtins.issubclass",
+    "builtins.print",
+    "builtins.repr",
+    "builtins.str"
+  ],
   "import_machinery": {
     "modules": [
       "imp",

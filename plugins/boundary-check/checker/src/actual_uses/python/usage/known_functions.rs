@@ -16,6 +16,8 @@ pub(super) enum Effect {
     NameAttribute(&'static [String; 2]),
     /// 인자에 글로 적은 이름의 픽스처를 쓴다.
     NameFixtures,
+    /// 받은 것을 살펴보기만 한다.
+    Inspects,
 }
 
 /// 불러올 코드의 이름을 받는 방법.
@@ -37,6 +39,7 @@ struct KnownFunctions {
     cannot_tell: BTreeSet<String>,
     name_attribute: BTreeMap<String, [String; 2]>,
     name_fixtures: BTreeSet<String>,
+    inspects: BTreeSet<String>,
     import_machinery: ImportMachinery,
 }
 
@@ -74,6 +77,9 @@ pub(super) fn effect(function: &str) -> Option<Effect> {
     }
     if known.name_fixtures.contains(function) {
         return Some(Effect::NameFixtures);
+    }
+    if known.inspects.contains(function) {
+        return Some(Effect::Inspects);
     }
     let loads = known.cannot_tell.contains(function) || known.import_machinery.loads(function);
     loads.then_some(Effect::CannotTell)
