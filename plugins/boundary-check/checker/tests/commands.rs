@@ -4,6 +4,11 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+use sample_project::SampleProject;
+
+#[path = "../src/project_files/tests/sample_project.rs"]
+mod sample_project;
+
 const FILES: [(&str, &str); 7] = [
     ("boundary-check.toml", "top = 'app'\n[belongs_to]\n'tests/user/' = 'app/user'\n[tests]\n'tests/' = 'pytest'\n"),
     ("app/_interface.toml", "role = 'shop'\n"),
@@ -13,16 +18,6 @@ const FILES: [(&str, &str); 7] = [
     ("app/user/password.py", ""),
     ("tests/user/test_profile.py", ""),
 ];
-
-fn project() -> tempfile::TempDir {
-    let directory = tempfile::tempdir().unwrap();
-    for (file, text) in FILES {
-        let place = directory.path().join(file);
-        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
-        std::fs::write(place, text).unwrap();
-    }
-    directory
-}
 
 /// `directory`에서 명령을 실행하고 (종료 코드, 표준 출력)을 돌려준다.
 fn run(directory: &Path, arguments: &[&str], input: &str) -> (i32, String) {
@@ -54,7 +49,7 @@ fn list(used: &str, unresolved: &str) -> String {
 
 #[test]
 fn the_exit_code_tells_whether_to_stop() {
-    let project = project();
+    let project = SampleProject::new(&FILES);
     let at = project.path();
     let (code, text) = run(at, &["check", "--declarations-only"], "");
     assert_eq!(code, 1);
@@ -74,25 +69,25 @@ fn the_exit_code_tells_whether_to_stop() {
 
 #[test]
 fn what_cannot_run_is_not_a_pass() {
-    let project = project();
+    let project = SampleProject::new(&FILES);
     let at = project.path();
     assert_eq!(run(at, &["check", "--uses", "missing.json"], "").0, 2);
     assert_eq!(run(at, &["check", "--uses", "-"], "{}").0, 2);
     assert_eq!(run(at, &["usable", "app/none.py"], "").0, 2);
     assert_eq!(run(at, &["check", "--uses", "-", "--declarations-only"], "").0, 2);
-    std::fs::write(at.join("boundary-check.toml"), "").unwrap();
+    project.write("boundary-check.toml", "");
     let (code, text) = run(at, &["check"], "");
     assert_eq!(code, 2);
     assert!(text.contains("key_missing"), "{text}");
-    std::fs::remove_file(at.join("boundary-check.toml")).unwrap();
+    project.remove("boundary-check.toml");
     assert_eq!(run(at, &["check"], "").0, 2);
 }
 
 #[test]
 fn the_structure_is_not_shown_while_a_part_of_it_is_unknown() {
-    let project = project();
+    let project = SampleProject::new(&FILES);
     let at = project.path();
-    std::fs::write(at.join("app/user/_interface.toml"), "role = 'members").unwrap();
+    project.write("app/user/_interface.toml", "role = 'members");
     for arguments in
         [&["record", "--write"][..], &["diagram"], &["usable", "app/main.py"], &["scope", "app/user/profile.py"]]
     {
@@ -105,11 +100,11 @@ fn the_structure_is_not_shown_while_a_part_of_it_is_unknown() {
 
 #[test]
 fn problems_in_the_declarations_are_mentioned_beside_the_structure() {
-    let project = project();
+    let project = SampleProject::new(&FILES);
     let at = project.path();
     let mentioned = || !output(at, &["usable", "app/main.py"], "").stderr.is_empty();
     assert!(!mentioned(), "구조 기록이 없는 것은 답을 틀리게 하지 않는다");
-    std::fs::write(at.join("app/_interface.toml"), "role = 'shop'\n[relations]\n'user->order' = 'r'\n").unwrap();
+    project.write("app/_interface.toml", "role = 'shop'\n[relations]\n'user->order' = 'r'\n");
     assert!(mentioned());
 }
 
@@ -124,7 +119,7 @@ fn help_does_not_show_comments_of_the_code() {
 
 #[test]
 fn the_project_is_found_from_any_directory_inside_it() {
-    let project = project();
+    let project = SampleProject::new(&FILES);
     let inside = project.path().join("app/user");
     let (_, here) = run(&inside, &["record"], "");
     let (_, named) = run(Path::new("/"), &["--project", project.path().to_str().unwrap(), "record"], "");
@@ -134,7 +129,7 @@ fn the_project_is_found_from_any_directory_inside_it() {
 
 #[test]
 fn files_are_shown_with_what_opens_them() {
-    let project = project();
+    let project = SampleProject::new(&FILES);
     let at = project.path();
     let json = |arguments: &[&str]| -> serde_json::Value {
         serde_json::from_str(&run(at, &[&["--format", "json"], arguments].concat(), "").1).unwrap()
@@ -144,9 +139,8 @@ fn files_are_shown_with_what_opens_them() {
     assert_eq!(usable["files"], serde_json::json!([{"file": "app/user/profile.py", "relations": []}]));
 
     let folder = "role = 'members'\n[public]\n'profile.py' = 'd'\n[public.entry_points]\n'pages/' = 'd'\n";
-    std::fs::write(at.join("app/user/_interface.toml"), folder).unwrap();
-    std::fs::create_dir_all(at.join("app/user/pages/me")).unwrap();
-    std::fs::write(at.join("app/user/pages/me/page.py"), "").unwrap();
+    project.write("app/user/_interface.toml", folder);
+    project.write("app/user/pages/me/page.py", "");
     let opened = json(&["usable", "app/main.py"]);
     let names: Vec<&str> =
         opened["files"].as_array().unwrap().iter().map(|one| one["file"].as_str().unwrap()).collect();
@@ -163,7 +157,7 @@ fn files_are_shown_with_what_opens_them() {
     let private = json(&["scope", "app/user/password.py"]);
     assert_eq!((&private["boundary"], &private["includes_descendants"]), (&"app/user".into(), &false.into()));
 
-    std::fs::remove_file(at.join("app/_interface.toml")).unwrap();
+    project.remove("app/_interface.toml");
     assert_eq!(json(&["usable", "app/main.py"])["read_first"], serde_json::json!([]), "없는 파일은 읽을 수 없다");
 
     let findings = json(&["check", "--declarations-only"]);
