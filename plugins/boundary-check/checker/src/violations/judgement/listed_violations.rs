@@ -40,10 +40,13 @@ impl<'a> ListedViolations<'a> {
         }
     }
 
+    /// 목록에 맞는 항목이 있는지. 같은 위반을 두 번 적었을 수 있으므로, 맞는 항목은 모두 실제로 있는 것으로 적어 둔다.
     fn covers(&mut self, user: &ProjectPath, is_used: impl Fn(&UsedThing) -> bool) -> bool {
-        let found = self.listed.iter().position(|one| one.user == *user && is_used(&one.used));
-        self.seen.extend(found);
-        found.is_some()
+        let same = |one: &KnownViolation| one.user == *user && is_used(&one.used);
+        let found: Vec<usize> =
+            self.listed.iter().enumerate().filter(|(_, one)| same(one)).map(|(index, _)| index).collect();
+        self.seen.extend(&found);
+        !found.is_empty()
     }
 
     /// 목록에 있지만 더는 없는 위반. 쓰는 파일을 읽지 않았으면 없어졌는지 알 수 없으므로 알리지 않는다. 없는 파일을 적은 것은

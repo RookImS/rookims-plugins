@@ -346,6 +346,7 @@ fn a_listed_violation_passes_until_it_is_gone() {
     let by_file = listed(&format!("used = '{fee}'"));
     let using = UseList { uses: vec![file_use(order, 1, Some("calc_fee"), fee)], ..sound() };
     assert_eq!(findings(&using, &by_file), []);
+    assert_eq!(findings(&using, &by_file.repeat(2)), [], "같은 위반을 두 번 적었어도 없어진 것이 아니다");
     assert_eq!(codes(&findings(&sound(), &by_file)), ["listed_violation_gone"]);
 
     let other = UseList { uses: vec![file_use("app/app_main.py", 1, Some("calc_fee"), fee)], ..sound() };
