@@ -5,7 +5,6 @@ mod fixtures;
 mod known_functions;
 mod places;
 mod recorder;
-pub(super) mod state_names;
 mod text_names;
 mod type_arguments;
 mod type_texts;

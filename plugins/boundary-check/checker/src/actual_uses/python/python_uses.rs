@@ -11,7 +11,7 @@ use crate::actual_uses::python::names::module_files::ModuleFiles;
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, imported_modules};
 use crate::actual_uses::python::source::source_file::{SourceFile, Unreadable};
 use crate::actual_uses::python::usage::code_walk::findings;
-use crate::actual_uses::python::usage::state_names::StateNames;
+use crate::actual_uses::state_names::named_states::StateNames;
 use crate::actual_uses::use_list::uses::{Unresolved, UseList};
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;

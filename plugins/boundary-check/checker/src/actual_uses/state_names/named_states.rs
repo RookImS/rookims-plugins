@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 
 /// 인터페이스 파일에 소유한다고 적은 상태와, 코드에서 찾을 이름. `table: orders`이면 `orders`를 찾는다.
-pub(in crate::actual_uses::python) struct StateNames<'a> {
+pub struct StateNames<'a> {
     states: Vec<(&'a str, &'a str)>,
     sql: SqlKeywords,
 }
@@ -17,7 +17,7 @@ struct SqlKeywords {
 }
 
 impl<'a> StateNames<'a> {
-    pub(in crate::actual_uses::python) fn new(states: &'a BTreeSet<String>) -> Self {
+    pub fn new(states: &'a BTreeSet<String>) -> Self {
         let name = |state: &'a String| state.split_once(": ").map_or(state.as_str(), |(_, name)| name).trim();
         Self {
             states: states.iter().map(|state| (state.as_str(), name(state))).collect(),
@@ -26,13 +26,13 @@ impl<'a> StateNames<'a> {
     }
 
     /// 코드의 이름 `name`이 가리키는 상태.
-    pub(super) fn named(&self, name: &str) -> impl Iterator<Item = &'a str> {
+    pub fn named(&self, name: &str) -> impl Iterator<Item = &'a str> {
         self.states.iter().filter(move |(_, one)| *one == name).map(|(state, _)| *state)
     }
 
     /// 문자열 `text`에 이름이 나오는 상태. `orders`처럼 보통 낱말이기도 한 이름은 화면에 보여 주는 문장에도 나오므로, 문장이 아닌
     /// 글에서만 찾는다.
-    pub(super) fn written_in(&self, text: &str) -> impl Iterator<Item = &'a str> {
+    pub fn written_in(&self, text: &str) -> impl Iterator<Item = &'a str> {
         self.states
             .iter()
             .filter(move |(_, name)| {

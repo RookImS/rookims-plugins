@@ -50,11 +50,16 @@
         "why": "The reference says how the checker reads each shape of Python code, how it finds the file or the library behind a name, and why. Reading one of them differently leaves the stated way and its reason wrong."
       }
     ],
-    "checker/src/actual_uses/python/usage/state_names.rs": [
+    "checker/src/actual_uses/state_names/": [
       {
         "check": "docs/implementation-record.ko.md",
         "part": "'판정에서 정한 것'",
         "why": "The record says in which texts the name of a state is looked for and why. Looking for it elsewhere leaves the stated decision and its reason wrong."
+      },
+      {
+        "check": "docs/languages/python.ko.md",
+        "part": "the row on the names of owned states in '검사기가 코드를 보는 방법'",
+        "why": "The row says in which code and texts the names of states are looked for. Looking for them elsewhere leaves it wrong."
       }
     ],
     "**/_interface.toml": [

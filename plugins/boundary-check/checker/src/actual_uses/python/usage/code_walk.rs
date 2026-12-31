@@ -17,7 +17,7 @@ use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Or
 use crate::actual_uses::python::source::source_file::SourceFile;
 use crate::actual_uses::python::usage::places::Place;
 use crate::actual_uses::python::usage::recorder::{FileFindings, Recorder};
-use crate::actual_uses::python::usage::state_names::StateNames;
+use crate::actual_uses::state_names::named_states::StateNames;
 
 /// 다른 이름을 대입한 이름을 따라가는 깊이. `x = x.y`처럼 자기를 가리키는 것에서 멈추게 한다.
 pub(super) const ALIAS_DEPTH: usize = 8;
