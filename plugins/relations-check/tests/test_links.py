@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from support import config_data, relation, write  # scripts/를 import 경로에 넣으므로 아래 import보다 먼저 둔다
-from links import (Unmatched, is_related, pair_names, scan_links, scan_mentions_of, scan_pending, scan_related,
-                   scan_sides, scan_tied, unmatched_sides)
+from links import (Unmatched, is_related, pair_names, scan_links, scan_matching_files, scan_mentions_of,
+                   scan_pending, scan_related, scan_sides, scan_tied, unmatched_sides)
+from patterns import match
 from relations import Config, parse_config
 
 
@@ -24,6 +27,58 @@ class PairTest(unittest.TestCase):
         self.assertEqual(pair_names("a.py", ("ko",)), [])
         self.assertEqual(pair_names("AGENTS.ko.copy.md", ("ko",)),
                          ["AGENTS.ko.copy.ko.md", "AGENTS.ko.copy.guide.ko.md"])
+
+
+class MatchingFilesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name).resolve()
+
+    def config(self, *ignore: str) -> Config:
+        return parse_config(self.root, config_data(ignore=list(ignore)))
+
+    def test_a_pattern_finds_every_file_it_matches(self) -> None:
+        names = ("a.md", ".b.md", "docs/a.md", "docs/deep/er/a.md", "docs/deep/b.txt", "src/x/run.py", "src/x/y/run.py")
+        for name in names:
+            write(self.root, name)
+        for pattern in ("*.md", "**", "docs/**", "**/a.md", "docs/**/a.md", "src/*/run.py", "src/**/*.py", "docs/d**", "a.md", "none/**"):
+            with self.subTest(pattern):
+                self.assertEqual(scan_matching_files(self.config(), pattern),
+                                 tuple(sorted(name for name in names if match(pattern, name) is not None)))
+
+    def test_a_directory_that_is_ignored_whole_is_not_entered(self) -> None:
+        for name in ("src/a.py", "src/target/debug/a.py", "build/a.py", "docs/a.pyc", "docs/a.py"):
+            write(self.root, name)
+        entered: list[str] = []
+        real = os.scandir
+
+        def recording(directory: Path) -> object:
+            entered.append(Path(directory).relative_to(self.root).as_posix())
+            return real(directory)
+
+        with mock.patch("links.os.scandir", recording):
+            found = scan_matching_files(self.config("**/target/**", "build/", "**/*.pyc"), "**")
+        self.assertEqual(found, ("docs/a.py", "src/a.py"))
+        self.assertEqual(set(entered), {".", "docs", "src"})
+
+    def test_a_linked_directory_is_entered_by_every_part_but_the_double_star(self) -> None:
+        write(self.root, "skills/own/docs/a.md")
+        write(self.root, "store/docs/b.md")
+        (self.root / "skills" / "linked").symlink_to(self.root / "store", target_is_directory=True)
+        (self.root / "skills" / "own" / "back").symlink_to(self.root, target_is_directory=True)
+        for pattern, found in {"skills/*/docs/*.md": ("skills/linked/docs/b.md", "skills/own/docs/a.md"),
+                               "skills/*/docs/**": ("skills/linked/docs/b.md", "skills/own/docs/a.md"),
+                               "**/linked/**": ("skills/linked/docs/b.md",),
+                               "skills/**": ("skills/own/docs/a.md",)}.items():
+            with self.subTest(pattern):
+                self.assertEqual(scan_matching_files(self.config(), pattern), found)
+
+    def test_a_link_that_leads_nowhere_is_passed_over(self) -> None:
+        write(self.root, "docs/a.md")
+        (self.root / "docs" / "self").symlink_to(self.root / "docs" / "self")
+        (self.root / "docs" / "gone").symlink_to(self.root / "gone")
+        self.assertEqual(scan_matching_files(self.config(), "docs/**"), ("docs/a.md",))
 
 
 class LinkTest(unittest.TestCase):

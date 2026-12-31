@@ -6,12 +6,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, Iterator, Sequence
 
-from patterns import expand, file_pattern, has_wildcard, match
+from patterns import covers_directory, expand, file_pattern, has_wildcard, match
 from relations import Config
 
 PAIR_WHY = ("Same document in another language or its guide (name pair); "
@@ -115,27 +116,72 @@ def display(pattern: str, part: str) -> str:
     return f"`{pattern}`" + (f" {part}" if part else "")
 
 
-def _glob_pattern(pattern: str) -> str:
-    # Python 3.12까지 끝이 '**'인 glob은 디렉터리만 돌려준다. 파일까지 얻으려고 '/*'를 붙인다.
-    return pattern + "/*" if pattern.endswith("**") else pattern
-
-
-def scan_files(root: Path, pattern: str) -> tuple[str, ...]:
-    """pattern이 가리키는 root 아래 실제 파일들(상대 경로, 정렬)을 찾는다. ignore는 보지 않는다."""
-    if not has_wildcard(pattern):
-        return (pattern,) if (root / pattern).is_file() else ()
-    return tuple(sorted(p.relative_to(root).as_posix()
-                        for p in root.glob(_glob_pattern(pattern)) if p.is_file()))
-
-
 def is_ignored(config: Config, rel_path: str) -> bool:
     """rel_path가 ignore 패턴 가운데 하나에 맞는지 본다. 맞는 파일은 플러그인이 보는 어떤 목록에도 넣지 않는다."""
     return any(match(pattern, rel_path) is not None for pattern in config.ignore)
 
 
+def _scan_entries(config: Config, rel_dir: str) -> Iterator[tuple[str, os.DirEntry[str]]]:
+    """rel_dir 바로 아래에 있는 것들을 root 기준 상대 경로와 함께 찾는다. 열 수 없는 것(예: 자기 자신을 가리키는 링크)은 뺀다.
+
+    ignore에 통째로 맞는 디렉터리도 뺀다. 빌드 결과처럼 파일이 많은 곳을 훑느라 셸 명령마다 도는 훅이 느려지지 않게 하기
+    위해서다.
+    """
+    try:
+        with os.scandir(config.root / rel_dir) as listing:
+            entries = list(listing)
+    except OSError:
+        return
+    for entry in entries:
+        name = f"{rel_dir}/{entry.name}" if rel_dir else entry.name
+        try:
+            skipped = entry.is_dir() and any(covers_directory(pattern, name) for pattern in config.ignore)
+        except OSError:
+            continue
+        if not skipped:
+            yield name, entry
+
+
+def _scan_directories(config: Config, rel_dir: str) -> Iterator[str]:
+    """rel_dir과 그 아래의 모든 디렉터리. 심볼릭 링크로 이어진 디렉터리는 되돌아올 수 있어 넣지 않는다."""
+    yield rel_dir
+    for name, entry in _scan_entries(config, rel_dir):
+        if entry.is_dir(follow_symlinks=False):
+            yield from _scan_directories(config, name)
+
+
+def _scan_along(config: Config, rel_dir: str, parts: Sequence[str]) -> Iterator[str]:
+    """rel_dir에서 패턴의 칸 parts를 차례로 따라가 닿는 파일들의 root 기준 상대 경로. 같은 파일이 여러 번 나올 수 있다.
+
+    심볼릭 링크로 이어진 디렉터리에는 `**` 칸으로는 들어가지 않고, 다른 칸으로는 들어간다(pathlib의 glob과 같다).
+    칸의 일부만 `**`이면(예: `docs/a**`) 그 아래를 모두 찾으므로, 패턴에 맞는지는 부르는 쪽이 다시 본다.
+    """
+    part, rest = parts[0], parts[1:]
+    if "**" in part:
+        for directory in _scan_directories(config, rel_dir):
+            yield from _scan_along(config, directory, rest or ["*"])
+        return
+    for name, entry in _scan_entries(config, rel_dir):
+        if match(part, entry.name) is None:
+            continue
+        if rest and entry.is_dir():
+            yield from _scan_along(config, name, rest)
+        elif not rest and entry.is_file():
+            yield name
+
+
 def scan_matching_files(config: Config, pattern: str) -> tuple[str, ...]:
-    """pattern이 가리키는 root 아래 실제 파일 가운데 ignore에 맞지 않는 것들을 찾는다."""
-    return tuple(f for f in scan_files(config.root, pattern) if not is_ignored(config, f))
+    """pattern이 가리키는 root 아래 실제 파일(상대 경로, 정렬) 가운데 ignore에 맞지 않는 것들을 찾는다."""
+    if has_wildcard(pattern):
+        parts = pattern.split("/")
+        fixed = next(index for index, part in enumerate(parts) if has_wildcard(part))
+        scanned = _scan_along(config, "/".join(parts[:fixed]), parts[fixed:])
+        found = {name for name in scanned if match(pattern, name) is not None}
+    elif (config.root / pattern).is_file():
+        found = {pattern}
+    else:
+        return ()
+    return tuple(sorted(name for name in found if not is_ignored(config, name)))
 
 
 def scan_links(config: Config, rel_path: str) -> list[Link]:

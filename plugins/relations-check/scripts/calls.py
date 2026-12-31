@@ -227,12 +227,16 @@ def prune_ledger(directory: Path, before: float) -> None:
             continue  # 다른 세션의 Stop 훅이 먼저 지웠다
 
 
-def scan_shell_changes(root: Path, names: Iterable[str], spans: Sequence[Span]) -> list[Change]:
-    """names(root 기준 상대 경로) 가운데 셸 명령 구간 spans 안에 바뀐 파일을 찾는다.
+def changed_at(status: os.stat_result) -> float:
+    """파일이 바뀐 때. 수정 시각과 상태 변경 시각(ctime) 가운데 늦은 쪽으로 본다.
 
-    바뀐 때는 수정 시각과 상태 변경 시각(ctime) 가운데 늦은 쪽으로 본다. 수정 시각을 그대로 옮기는
-    복사·이동(cp -p, rsync -a, mv)도 상태 변경 시각은 그때로 바뀌기 때문이다.
+    수정 시각을 그대로 옮기는 복사·이동(cp -p, rsync -a, mv)도 상태 변경 시각은 그때로 바뀌기 때문이다.
     """
+    return max(status.st_mtime, status.st_ctime)
+
+
+def scan_shell_changes(root: Path, names: Iterable[str], spans: Sequence[Span]) -> list[Change]:
+    """names(root 기준 상대 경로) 가운데 셸 명령 구간 spans 안에 바뀐 파일을 찾는다."""
     found: list[Change] = []
     if not spans:
         return found
@@ -241,8 +245,7 @@ def scan_shell_changes(root: Path, names: Iterable[str], spans: Sequence[Span]) 
             status = (root / name).stat()
         except OSError:
             continue
-        changed_at = max(status.st_mtime, status.st_ctime)
-        if any(span.start <= changed_at <= span.end for span in spans):
+        if any(span.start <= changed_at(status) <= span.end for span in spans):
             found.append(Change(name, status.st_mtime))
     return found
 

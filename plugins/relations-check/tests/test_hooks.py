@@ -147,6 +147,13 @@ class HookTest(HookCase):
         self.assertEqual((self.root / "CLAUDE.md").stat().st_mtime, 1000.0)
         self.assertIn("`CLAUDE.md`", json.loads(self.stop())["reason"])
 
+    def test_a_relation_added_after_the_command_counts(self) -> None:
+        # 명령이 고칠 때는 어느 관계에도 없던 파일이다. 관계 파일을 고친 시각이 명령보다 늦어도 그 명령까지 본다.
+        write(self.root, "app.toml", "a\n")
+        self.command("b1", lambda: write(self.root, "app.toml", "b\n"))
+        self.edit(write(self.root, "docs/relations.json", json.dumps(config_data(relation("app.toml", "CLAUDE.md", why="added later")))))
+        self.assertIn("`CLAUDE.md`: added later", json.loads(self.stop())["reason"])
+
     def test_a_change_outside_a_finished_command_does_not_count(self) -> None:
         # 사람이나 다른 세션이 도구 호출 밖에서 고친 파일, 끝이 기록되지 않은 호출 동안 바뀐 파일
         write(self.root, "CLAUDE.md", "edited by a person\n")
@@ -333,6 +340,78 @@ class MustHookTest(HookCase):
         self.assertEqual(self.stop(), "")
         self.edit(write(self.root, "rules.md", "changed again\n"))
         self.assertIn("have to follow the change", self.stop())
+
+
+class ElsewhereTest(HookCase):
+    """세션의 프로젝트와 작업 디렉터리 밖에 있는 저장소를 셸 명령이 고칠 때."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.elsewhere = self.root.with_name("elsewhere")
+        self.elsewhere.mkdir()
+        self.env["CLAUDE_PROJECT_DIR"] = str(self.elsewhere)
+        self.make(self.root)
+
+    def make(self, root: Path) -> None:
+        for name in ("rules.md", "checks.md"):
+            write(root, name)
+        write(root, "docs/relations.json", json.dumps(config_data(relation("rules.md", "checks.md", why="rows"))))
+
+    def shell(self, text: str, change: Callable[[], object], call: str, ends_in: Path | None = None) -> str:
+        """Bash 호출 하나. ends_in은 명령이 `cd`로 옮겨 간 작업 디렉터리다."""
+        payload: dict[str, object] = {"cwd": str(self.elsewhere), "tool_name": "Bash", "tool_use_id": call, "tool_input": {"command": text}}
+        self.hook("call_start.py", {"hook_event_name": "PreToolUse", **payload})
+        time.sleep(0.02)
+        change()
+        return self.hook("call_end.py", {"hook_event_name": "PostToolUse", **payload, "cwd": str(ends_in or self.elsewhere)})
+
+    def finish(self, cwd: Path | None = None) -> str:
+        return self.hook("stop.py", {"cwd": str(cwd or self.elsewhere), "stop_hook_active": False})
+
+    def test_a_repository_the_command_names_is_watched(self) -> None:
+        notice = self.shell(f"cd {self.root} && ./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1")
+        self.assertIn("`checks.md`: rows", notice)
+        self.assertIn("`checks.md`: rows", self.finish())
+
+    def test_a_repository_an_earlier_command_named_stays_watched(self) -> None:
+        self.shell(f"ls {self.root}", lambda: None, "b1")
+        self.assertIn("`checks.md`: rows", self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b2"))
+        self.assertIn("`checks.md`: rows", self.finish())
+
+    def test_a_repository_nothing_named_is_not_watched(self) -> None:
+        self.assertEqual(self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1"), "")
+        self.assertEqual(self.finish(), "")
+
+    def test_a_repository_the_command_makes_does_not_count_as_changed(self) -> None:
+        copy = self.root.with_name("copy")
+        self.assertEqual(self.shell(f"git worktree add {copy}", lambda: self.make(copy), "b1"), "")
+        self.shell(f"ls {copy}", lambda: None, "b2")
+        self.assertEqual(self.finish(), "")
+        self.assertIn("`checks.md`: rows", self.shell("./edit", lambda: write(copy, "rules.md", "changed\n"), "b3"))
+
+    def test_files_made_with_the_repository_are_not_changed_together_with_a_later_change(self) -> None:
+        copy = self.root.with_name("copy")
+        self.shell(f"git worktree add {copy}", lambda: self.make(copy), "b1")
+        self.shell(f"./edit {copy}", lambda: write(copy, "rules.md", "changed\n"), "b2")
+        self.assertIn("`checks.md`: rows", self.finish())
+
+    def test_a_repository_the_command_makes_and_enters_does_not_count_as_changed(self) -> None:
+        copy = self.root.with_name("copy")
+        self.assertEqual(self.shell(f"git worktree add {copy} && cd {copy}", lambda: self.make(copy), "b1", ends_in=copy), "")
+        self.edit(write(copy, "rules.md", "changed\n"))
+        self.assertIn("`checks.md`: rows", self.finish(cwd=copy))
+
+    def test_a_change_made_before_the_repository_was_named_counts(self) -> None:
+        self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1")
+        self.shell(f"ls {self.root}", lambda: None, "b2")
+        self.assertIn("`checks.md`: rows", self.finish())
+
+    def test_a_relation_cut_off_in_a_repository_only_looked_at_is_not_reported(self) -> None:
+        (self.root / "checks.md").unlink()
+        self.shell(f"ls {self.root}", lambda: None, "b1")
+        self.assertEqual(self.finish(), "")
+        self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b2")
+        self.assertIn("point at no file", self.finish())
 
 
 class NestedHookTest(HookCase):

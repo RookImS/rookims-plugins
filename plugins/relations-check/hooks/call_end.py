@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
+from typing import Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
@@ -26,18 +27,25 @@ from relations import find_roots, read_valid_configs  # noqa: E402
 from scopes import scan_scopes  # noqa: E402
 from session import (HookInput, claim_notice, emit, python_ok, read_hook_input, root_starts,  # noqa: E402
                      take_names)
+from watched_roots import read_watched_roots, watch_start  # noqa: E402
 
 
-def shell_changes(hook_input: HookInput, directory: Path, span: Span) -> list[tuple[Path, str, float]]:
+def shell_changes(hook_input: HookInput, directory: Path, span: Span, roots_before: Iterable[Path]) -> list[tuple[Path, str, float]]:
     """명령 구간 span 동안 바뀐 파일들을 (root, root 기준 상대 경로, 수정 시각)으로 찾는다.
+
+    세션의 기본 위치와, 명령을 시작할 때 보던 root(roots_before, 이 세션의 셸 명령에 나온 root를 포함한다)에서 찾는다.
+    이 명령이 새로 만든 저장소는 보지 않는다(watched_roots.py).
 
     안쪽 root가 먼저 오고, 여러 root가 함께 보는 파일은 root마다 하나씩 나온다. 다른 세션의 Edit·Write 내역은 바뀐
     파일이 있을 때만 읽는다. 명령 대부분은 파일을 바꾸지 않기 때문이다.
     """
     found: list[tuple[Path, str, float]] = []
     others: frozenset[tuple[str, float]] | None = None
-    for scope in scan_scopes(root_starts(hook_input)):
+    watched = read_watched_roots(hook_input)
+    for scope in scan_scopes([*root_starts(hook_input), *roots_before]):
         root = scope.config.root
+        if span.start < watch_start(root, watched):
+            continue
         changes = scan_shell_changes(root, scope.related, (span,))
         if not changes:
             continue
@@ -90,7 +98,7 @@ def main() -> int:
     start = read_call_start(directory, hook_input.session_id, hook_input.tool_use_id)
     if start is None:
         return 0
-    changes = shell_changes(hook_input, directory, Span(start, end))
+    changes = shell_changes(hook_input, directory, Span(start, end), names_before)
     mtimes = {str(root / name): mtime for root, name, mtime in changes}
     record_shell_changes(directory, hook_input.session_id, hook_input.tool_use_id,
                          [Edit(path, mtime, end) for path, mtime in mtimes.items()])
