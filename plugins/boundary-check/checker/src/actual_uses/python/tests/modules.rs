@@ -235,7 +235,7 @@ fn a_name_that_is_nowhere_is_not_taken_for_a_library() {
     assert_eq!(
         unresolved(&list),
         ["app/a.py:1 `shared` is not in the project, the standard library or a list of dependencies such as \
-             `pyproject.toml` (a library installed under another name can be named there in a comment)"]
+             `pyproject.toml` (a library installed under another name can be named in a comment on its line)"]
     );
     assert_eq!(libraries_of(&list, "app/b.py"), ["numpy", "yaml"]);
 }
@@ -253,10 +253,5 @@ fn code_that_is_not_ours_is_not_read() {
     assert_eq!(unresolved(&list), Vec::<String>::new());
     assert_eq!(list.read_files.iter().map(ToString::to_string).collect::<Vec<_>>(), ["main.py"]);
     assert_eq!(used_by(&list, "main.py"), ["2 generated/api.py Client"]);
-    assert_eq!(libraries_of(&list, "main.py"), ["requests"]);
-    // 라이브러리를 코드 옆에 설치해 두고 버전 관리에서 뺐을 때.
-    let installed = [(".gitignore", "requests/"), ("requests/__init__.py", ""), ("requirements.txt", "requests")];
-    let list = found(&[&installed[..], &[("main.py", "import requests")]].concat());
-    assert_eq!(used_by(&list, "main.py"), Vec::<String>::new());
     assert_eq!(libraries_of(&list, "main.py"), ["requests"]);
 }

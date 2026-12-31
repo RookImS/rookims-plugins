@@ -138,6 +138,11 @@ impl ModuleFiles {
         Some(passed)
     }
 
+    /// 패키지인 디렉터리인지. `__init__.py`가 없어도 패키지로 쓰이면 패키지다. 패키지의 안은 보통 기준이 아니다.
+    pub(in crate::actual_uses::python) fn is_package(&self, directory: &ProjectPath) -> bool {
+        self.packages.contains(directory) || self.files.contains(&directory.file(PACKAGE_FILES[0]))
+    }
+
     /// 이름이 `first`인 모듈을 담은 디렉터리가 하나라도 있는지.
     pub(in crate::actual_uses::python) fn has_top(&self, first: &str) -> bool {
         self.holders.contains_key(first)
@@ -187,10 +192,8 @@ impl ModuleFiles {
     /// - `__init__.py`가 없는 폴더이면, 그 안의 모듈을 불러오는 곳이 있어야 한다. Python은 그런 폴더보다 설치한 라이브러리를 먼저 고른다.
     /// - 타입만 적은 파일이면 라이브러리의 타입을 적어 둔 것이다. Python은 그런 파일을 불러오지 않는다.
     pub(in crate::actual_uses::python) fn beside_library(&self, importer: &ProjectPath, path: &[String]) -> Found {
-        let is_base = |holder: &Holder| {
-            let is_package = holder.is_package || self.packages.contains(&holder.directory);
-            !is_package || self.bases_in_use.contains(&holder.directory)
-        };
+        let is_base =
+            |holder: &Holder| !self.is_package(&holder.directory) || self.bases_in_use.contains(&holder.directory);
         let is_ours = |holder: &Holder| match path.first().and_then(|first| self.child(&holder.directory, first)) {
             Some(Module::Folder(folder)) => self.packages.contains(&folder),
             Some(Module::File(file)) => !is_stub(&file),

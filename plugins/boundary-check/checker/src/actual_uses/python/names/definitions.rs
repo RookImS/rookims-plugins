@@ -9,6 +9,9 @@ use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Or
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
 
+/// 설치 도구가 라이브러리의 옆에 남기는 기록의 이름이 끝나는 글. `*.egg-info`는 프로젝트 자신을 설치할 때도 생기므로 넣지 않는다.
+const INSTALL_RECORD: &str = ".dist-info";
+
 /// 이름이 가리키는 것.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::actual_uses::python) enum Target {
@@ -103,23 +106,20 @@ impl<'a> Definitions<'a> {
 
     /// 점 없이 적은 이름이 가리키는 것. `text`는 `path`를 점으로 이은 글, `first`는 그 첫 이름이다.
     fn absolute(&self, importer: &ProjectPath, path: &[String], first: &str, text: &str) -> Target {
-        match self.in_project(importer, path) {
+        let found = self.in_project(importer, path);
+        match found {
             Found::One(module) => Target::Module(module),
             Found::Several(modules) => unknown(format!("`{text}` can be any of {}", listed(&modules))),
-            Found::OnlyBeginning => match self.left_out(importer, path, first) {
+            Found::OnlyBeginning | Found::Nowhere => match self.left_out(importer, path, first) {
                 Some(module) => Target::Module(module),
                 None if self.rest_is_library(importer, path) => Target::Library(text.to_owned()),
+                None if found == Found::Nowhere => Target::Unlisted(first.to_owned()),
                 None => not_in_project(text),
             },
-            // 라이브러리를 프로젝트 안에 설치해 두기도 하므로(예: `pip install --target`), 디스크보다 의존 목록을 먼저 본다.
-            Found::Nowhere if self.libraries.may_be(path) => Target::Library(text.to_owned()),
-            Found::Nowhere => {
-                self.left_out(importer, path, first).map_or_else(|| Target::Unlisted(first.to_owned()), Target::Module)
-            }
         }
     }
 
-    /// 앞부분만 프로젝트에 있는 `path`가 라이브러리의 것인지.
+    /// 프로젝트에 통째로는 없는 `path`가 라이브러리의 것인지.
     ///
     /// Python은 앞부분을 찾은 패키지 안에서만 나머지를 찾으므로, 앞부분이 프로젝트의 것이면 라이브러리일 수 없다. 다만 `__init__.py`가
     /// 없는 패키지는 라이브러리와 나눠 쓰는 것일 수 있다.
@@ -273,13 +273,23 @@ impl<'a> Definitions<'a> {
         }
     }
 
-    /// 버전 관리에서 뺀 파일(예: 생성한 코드)은 목록에 없지만 디스크에 있을 수 있다. 위쪽 디렉터리를 기준으로 찾아본다.
+    /// 버전 관리에서 뺀 파일(예: 생성한 코드)은 목록에 없지만 디스크에 있을 수 있다. 위쪽 디렉터리를 기준으로, 패키지가
+    /// 아닌 곳부터 찾아본다.
+    ///
+    /// 라이브러리를 코드 옆에 설치해 두고 버전 관리에서 빼기도 한다(예: `pip install --target`). 의존 목록에 있는 이름이고 그 디렉터리에
+    /// 설치한 기록이 있으면 그런 것이므로 찾지 않는다. 표준 라이브러리의 이름도 찾지 않는다.
     fn left_out(&self, importer: &ProjectPath, path: &[String], first: &str) -> Option<Module> {
+        if is_standard(first) {
+            return None;
+        }
+        let is_listed = self.libraries.lists(path);
         let (path, as_file) = (path.join("/"), format!("{first}.py"));
         let mut on_disk = self.on_disk.borrow_mut();
-        let bases = importer.ancestors().filter(|base| {
+        let (packages, others): (Vec<_>, Vec<_>) = importer.ancestors().partition(|base| self.modules.is_package(base));
+        let bases = others.into_iter().chain(packages).filter(|base| {
             let names = on_disk.entry(base.clone()).or_insert_with(|| self.files.names_in(base));
-            names.contains(first) || names.contains(&as_file)
+            let is_there = names.contains(first) || names.contains(&as_file);
+            is_there && !(is_listed && names.iter().any(|name| name.ends_with(INSTALL_RECORD)))
         });
         let places = bases.flat_map(|base| {
             [format!("{path}.py"), format!("{path}/__init__.py")]

@@ -1,10 +1,11 @@
 //! 프로젝트에 없는 이름이 라이브러리인지 가린다. 의존 목록을 적는 방법은 `known_libraries.json`에 있다.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ruff_python_stdlib::sys::is_known_standard_library;
 use serde::Deserialize;
 
+use crate::actual_uses::python::names::dependency_lines::dependency_lines;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
 
@@ -12,18 +13,21 @@ use crate::project_files::project_path::ProjectPath;
 const MINOR_VERSIONS: std::ops::RangeInclusive<u8> = 7..=15;
 /// 의존 목록을 나눠 적을 때 파일이나 디렉터리의 이름에 넣는 말.
 const REQUIREMENTS: &str = "requirements";
+/// 의존을 적는 자리를 따로 찾지 않고 파일의 모든 줄을 읽게 하는 빈 목록.
+static WHOLE_FILE: BTreeSet<String> = BTreeSet::new();
 
 /// 형식이 틀리면 비어 있게 되는데, 그러지 않는지는 의존 목록을 읽는 테스트가 본다.
 #[derive(Default, Deserialize)]
 struct ListingStyle {
-    dependency_files: BTreeSet<String>,
+    dependency_files: BTreeMap<String, BTreeSet<String>>,
     self_describing_files: BTreeSet<String>,
     requirements_extensions: BTreeSet<String>,
     language_prefixes: BTreeSet<String>,
     language_suffixes: BTreeSet<String>,
 }
 
-/// 의존 목록에 나오는 이름. 목록의 형식은 도구마다 다르므로, 형식을 읽지 않고 낱말만 모은다. 프로젝트 자신의 이름은 뺀다.
+/// 의존 목록에 나오는 이름. 목록의 형식은 도구마다 다르므로, 형식을 읽지 않고 의존을 적는 자리의 낱말만 모은다. 프로젝트 자신의 이름은
+/// 뺀다.
 pub(in crate::actual_uses::python) struct KnownLibraries {
     listed: BTreeSet<String>,
 }
@@ -31,10 +35,15 @@ pub(in crate::actual_uses::python) struct KnownLibraries {
 impl KnownLibraries {
     pub(in crate::actual_uses::python) fn read(files: &ProjectFiles) -> Self {
         let style: ListingStyle = serde_json::from_str(include_str!("known_libraries.json")).unwrap_or_default();
-        let lists = files.iter().filter(|file| style.lists_dependencies(file));
+        let lists = files.iter().filter_map(|file| Some((file, style.marks_in(file)?)));
         let (mut listed, mut own) = (BTreeSet::new(), BTreeSet::new());
-        for (file, text) in lists.filter_map(|file| Some((file, files.read_text(file).ok()?))) {
-            listed.extend(words(&text).map(normalized).filter(|word| !word.is_empty()));
+        for (file, marks, text) in lists.filter_map(|(file, marks)| Some((file, marks, files.read_text(file).ok()?))) {
+            let mut add = |line| listed.extend(listed_words(line).map(normalized).filter(|word| !word.is_empty()));
+            if marks.is_empty() {
+                text.lines().for_each(&mut add);
+            } else {
+                dependency_lines(&text, marks).for_each(&mut add);
+            }
             if style.self_describing_files.contains(file.file_name()) {
                 own.extend(names_given(&text).map(normalized));
             }
@@ -66,11 +75,12 @@ impl KnownLibraries {
 }
 
 impl ListingStyle {
-    fn lists_dependencies(&self, file: &ProjectPath) -> bool {
+    /// `file`이 의존 목록이면, 의존을 적는 자리의 이름에 들어가는 말.
+    fn marks_in(&self, file: &ProjectPath) -> Option<&BTreeSet<String>> {
         let is_part = file.extension().is_some_and(|extension| self.requirements_extensions.contains(extension));
         let in_requirements = file.parent().is_some_and(|directory| directory.file_name().contains(REQUIREMENTS));
-        self.dependency_files.contains(file.file_name())
-            || is_part && (file.file_name().contains(REQUIREMENTS) || in_requirements)
+        let is_requirements = is_part && (file.file_name().contains(REQUIREMENTS) || in_requirements);
+        self.dependency_files.get(file.file_name()).or_else(|| is_requirements.then_some(&WHOLE_FILE))
     }
 
     /// `word`에서 Python임을 밝히는 말을 뗀 이름.
@@ -81,15 +91,28 @@ impl ListingStyle {
     }
 }
 
+/// 의존을 적은 `line`의 낱말. 주석은 의존의 옆에 이름만 적은 것(예: `opencv-python  # cv2`)일 때만 본다. 문장으로 쓴 주석에는 라이브러리의
+/// 이름이 아닌 낱말도 나오기 때문이다.
+fn listed_words(line: &str) -> impl Iterator<Item = &str> {
+    let (listing, comment) = line.split_once('#').unwrap_or((line, ""));
+    let only_names = comment.split(',').all(|name| name.split_whitespace().count() <= 1);
+    words(listing).chain(words(if only_names && !listing.trim().is_empty() { comment } else { "" }))
+}
+
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|one: char| !(one.is_ascii_alphanumeric() || "-_.".contains(one)))
 }
 
-/// `text`에서 `name = "shop"`이나 `module-name = "shop"`처럼 붙인 이름.
+/// `text`에서 `name = "shop"`이나 `module-name = "shop"`처럼 붙인 이름. 표 안에 적은 이름(예: `{ name = "build" }`)과 여러 낱말로 된
+/// 이름은 도구의 설정에 나오는 것이다.
 fn names_given(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("name").filter_map(|(at, key)| {
+        let before = text[..at].rsplit('\n').next()?;
         let value = text[at + key.len()..].trim_start().strip_prefix('=')?;
-        words(value.trim_start_matches([' ', '"', '\''])).next()
+        let value = value.trim_start_matches([' ', '"', '\'']).split(['"', '\'', ',', ')', '\n']).next()?;
+        let is_own = !before.contains('{') && !before.ends_with(char::is_alphanumeric);
+        let mut names = words(value);
+        names.next().filter(|_| is_own && names.next().is_none())
     })
 }
 
