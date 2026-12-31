@@ -6,7 +6,9 @@ use std::num::NonZeroU32;
 use crate::actual_uses::python::names::definitions::{Definitions, Target};
 use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::usage::state_names::StateNames;
-use crate::actual_uses::use_list::uses::{FileUse, LibraryUse, StateMention, Unresolved, UseList, UsedItem};
+use crate::actual_uses::use_list::uses::{
+    FileMention, FileUse, LibraryUse, StateMention, Unresolved, UseList, UsedItem,
+};
 use crate::project_files::project_path::ProjectPath;
 
 pub(super) struct Recorder<'a> {
@@ -21,6 +23,8 @@ pub(super) struct Recorder<'a> {
     imported: BTreeMap<ProjectPath, NonZeroU32>,
     /// 그 안의 이름을 쓰려고 거쳐 간 모듈의 파일.
     passed: BTreeSet<ProjectPath>,
+    /// 글로 이름만 적은 모듈의 파일마다 처음 나오는 줄.
+    mentioned: BTreeMap<ProjectPath, NonZeroU32>,
     libraries: BTreeMap<String, NonZeroU32>,
     /// 이름이 나온 상태마다 처음 나오는 줄.
     states: BTreeMap<String, NonZeroU32>,
@@ -49,6 +53,7 @@ impl<'a> Recorder<'a> {
             whole: BTreeMap::new(),
             imported: BTreeMap::new(),
             passed: BTreeSet::new(),
+            mentioned: BTreeMap::new(),
             libraries: BTreeMap::new(),
             states: BTreeMap::new(),
             unlisted: BTreeMap::new(),
@@ -67,6 +72,15 @@ impl<'a> Recorder<'a> {
     /// `file`의 모듈을 거쳐 그 안의 이름을 쓴다고 적는다.
     pub(super) fn pass(&mut self, file: ProjectPath) {
         self.passed.insert(file);
+    }
+
+    /// `line`에 모듈 `module`의 이름을 글로 적었다고 적는다.
+    pub(super) fn mention(&mut self, line: NonZeroU32, module: Module) {
+        match module {
+            Module::File(file) => first(&mut self.mentioned, file, line),
+            // 불러와도 실행되는 파일이 없다.
+            Module::Folder(_) => {}
+        }
     }
 
     /// `line`에서 `target`을 쓴다고 적는다.
@@ -133,6 +147,9 @@ impl<'a> Recorder<'a> {
             }
         }
         list.uses.retain(|one| one.used != *user);
+        let mentioned = self.mentioned.into_iter().filter(|(mentioned, _)| mentioned != user);
+        list.mentioned_files =
+            mentioned.map(|(mentioned, line)| FileMention { file: user.clone(), line, mentioned }).collect();
         list.libraries = self
             .libraries
             .into_iter()

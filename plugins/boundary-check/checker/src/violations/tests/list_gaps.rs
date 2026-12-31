@@ -7,7 +7,7 @@ use crate::declared_structure::overview::structure_record;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::tests::sample_project::SampleProject;
 use crate::violations::check::check;
-use crate::violations::tests::example_project::{codes, findings, path, sound, unresolved};
+use crate::violations::tests::example_project::{codes, file_mention, findings, path, sound, unresolved};
 
 #[test]
 fn what_cannot_be_judged_is_never_passed_silently() {
@@ -22,6 +22,15 @@ fn what_cannot_be_judged_is_never_passed_silently() {
     broken.unresolved.insert(unresolved("app/app_main.py", 0));
     let found = findings(&broken, "");
     assert_eq!((codes(&found), found[0].line), (vec!["unresolved"], None));
+}
+
+#[test]
+fn a_file_the_list_only_mentions_must_be_in_the_project_too() {
+    let (order, gone) = ("app/order/order_service.py", "app/order/gone.py");
+    for (file, mentioned) in [(order, gone), (gone, order)] {
+        let list = UseList { mentioned_files: [file_mention(file, 1, mentioned)].into(), ..sound() };
+        assert_eq!(codes(&findings(&list, "")), ["listed_files_missing"], "{file} {mentioned}");
+    }
 }
 
 /// 경계 하나에 `files`가 있는데 목록은 `read`만 읽었을 때, 찾은 것의 코드와 처음 것의 글. 규칙을 적용하지 않는 실험용 파일도 하나

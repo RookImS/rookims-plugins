@@ -216,6 +216,7 @@ fn what_cannot_be_judged_is_not_a_pass() {
         ("app/order/order_service.py", "\nimport acme_paid", "unresolved"),
         ("scripts/run.py", "\nfrom app.order.order_service import place_order", "owner_unknown"),
         ("app/order/refund/refund_service.py", "\nrun('DELETE FROM orders')", "state_named_elsewhere"),
+        ("app/order/order_service.py", "\ninclude('app.order.payment.fee_calculator')", "named_file_not_usable"),
     ] {
         assert_eq!(after_adding(file, code), (3, vec![format!("{expected} {file}:2")]), "{file}: {code}");
     }

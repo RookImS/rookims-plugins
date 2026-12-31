@@ -27,6 +27,12 @@ pub(super) fn used_by(list: &UseList, user: &str) -> Vec<String> {
     .collect()
 }
 
+/// `file`에 이름이 나오는 파일을 `줄 파일`로 줄인 것.
+pub(super) fn mentioned_by(list: &UseList, file: &str) -> Vec<String> {
+    let own = list.mentioned_files.iter().filter(|one| one.file.to_string() == file);
+    own.map(|one| format!("{} {}", one.line, one.mentioned)).collect()
+}
+
 /// `user`가 쓰는 라이브러리의 이름.
 pub(super) fn libraries_of(list: &UseList, user: &str) -> Vec<String> {
     list.libraries.iter().filter(|one| one.user.to_string() == user).map(|one| one.library.clone()).collect()

@@ -260,6 +260,12 @@
     "message": "Uses {thing}, which is experimental or archived code.",
     "fix": "Adopt the code first: design where it belongs and ask the user (rule 5.2)."
   },
+  "named_file_not_usable": {
+    "kind": "unjudged",
+    "rule": "3",
+    "message": "The text here names `{named}`. Whether the program loads that file by the name cannot be told from the code. If it does, see rule {rule}: {problem}",
+    "fix": "Find out what the text is for. If it is only a name, such as the name of a logger, nothing needs fixing. If the program loads the file by it: {fix}"
+  },
   "private_library_used": {
     "kind": "violation",
     "rule": "3.6",

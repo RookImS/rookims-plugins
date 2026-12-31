@@ -3,9 +3,10 @@
 use super::uses::{TypeSource, UseList};
 
 const LIST: &str = r#"{
-  "version": 1,
+  "version": 2,
   "read_files": ["app/a.py"],
   "uses": [{"user": "app/a.py", "line": 3, "used": "app/x/b.py", "item": {"name": "run", "hidden": false}}],
+  "mentioned_files": [{"file": "app/a.py", "line": 4, "mentioned": "app/x/c.py"}],
   "libraries": [{"user": "app/a.py", "line": 1, "library": "requests"}],
   "exposed_types": [
     {"file": "app/a.py", "line": 5, "name": "load", "defined": {"file": {"path": "app/x/b.py", "hidden": false}}, "raised": true},
@@ -47,8 +48,8 @@ fn the_order_and_the_repeats_of_a_list_mean_nothing() {
 #[test]
 fn a_list_in_another_form_is_refused() {
     for (from, to) in [
-        ("\"version\": 1", "\"version\": 2"),
-        ("\"version\": 1,", ""),
+        ("\"version\": 2", "\"version\": 1"),
+        ("\"version\": 2,", ""),
         ("\"line\": 3", "\"lines\": 3"),
         // 줄은 1부터 센다. 0부터 세는 도구의 값을 그대로 적으면 첫 줄에서 드러난다.
         ("\"line\": 3", "\"line\": 0"),

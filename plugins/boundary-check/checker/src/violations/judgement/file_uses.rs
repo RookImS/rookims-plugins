@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::actual_uses::use_list::uses::FileUse;
+use crate::actual_uses::use_list::uses::{FileMention, FileUse, UseList};
 use crate::declared_structure::access::structure::{Refusal, Structure};
 use crate::declared_structure::declaration_files::settings::Settings;
 use crate::project_files::project_path::ProjectPath;
@@ -32,6 +32,20 @@ pub(in crate::violations) fn problems(
             let problem = pair.problem(settings, structure)?;
             let line = pair.places.iter().map(|place| place.line.get()).min();
             Some((pair.used.clone(), FoundUse { file: pair.user.clone(), line, problem }))
+        })
+        .collect()
+}
+
+/// 글로 이름만 적은 파일을, 그 글로 통째로 불러오는 것으로 친 사용. 같은 두 파일 사이에 확실한 사용이 있으면 그것으로 판정하므로 뺀다.
+pub(in crate::violations) fn if_loaded(uses: &UseList) -> BTreeSet<FileUse> {
+    let certain: BTreeSet<_> = uses.uses.iter().map(|one| (&one.user, &one.used)).collect();
+    let only_named = uses.mentioned_files.iter().filter(|one| !certain.contains(&(&one.file, &one.mentioned)));
+    only_named
+        .map(|FileMention { file, line, mentioned }| FileUse {
+            user: file.clone(),
+            line: *line,
+            used: mentioned.clone(),
+            item: None,
         })
         .collect()
 }

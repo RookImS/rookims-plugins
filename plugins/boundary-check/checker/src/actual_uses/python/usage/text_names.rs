@@ -11,7 +11,7 @@ use crate::actual_uses::python::names::definitions::Target;
 use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::source::bound_names::ModuleName;
 use crate::actual_uses::python::usage::code_walk::{CodeWalk, Named};
-use crate::actual_uses::python::usage::known_functions::{Effect, effect};
+use crate::actual_uses::python::usage::known_functions::{Effect, effect, method_effect};
 use crate::actual_uses::python::usage::places::Place;
 
 impl CodeWalk<'_> {
@@ -85,7 +85,11 @@ impl CodeWalk<'_> {
         let is_builtin = names.len() == 1 && !self.is_bound(&names[0]);
         let builtin = is_builtin.then(|| format!("builtins.{}", names[0]));
         let mut functions = targets.iter().filter_map(library).chain(builtin);
-        functions.find_map(|name| effect(&name).map(|effect| (name, effect)))
+        functions.find_map(|name| effect(&name).map(|effect| (name, effect))).or_else(|| {
+            // 무엇인지 모르는 객체의 메서드.
+            let method = names.last().filter(|_| names.len() > 1 && targets.is_empty())?;
+            method_effect(method).map(|effect| (names.join("."), effect))
+        })
     }
 
     /// 글로 적은 이름을 불러온다. 모듈까지 적은 것도, 모듈 안의 이름까지 적은 것도 있다. `may_be_absent`이면 찾지 못해도 알리지 않는다.
@@ -114,7 +118,7 @@ impl CodeWalk<'_> {
     }
 
     /// 어디에 쓰는지 모르는 글. `app.order.Order`나 `app.main:app`처럼 프로젝트의 이름을 끝까지 적었으면 그 이름을 쓰는 것으로 본다.
-    /// 모듈까지만 적은 글은 로거의 이름일 때가 많아 세지 않는다.
+    /// 모듈까지만 적은 글은 로거의 이름처럼 이름으로만 쓸 때도 있어, 파일의 이름이 나왔다고만 적는다.
     pub(super) fn text(&mut self, text: &str, line: NonZeroU32) {
         self.recorder.text(line, text);
         let names: Vec<String> = text.split(['.', ':']).map(str::to_owned).collect();
@@ -127,8 +131,16 @@ impl CodeWalk<'_> {
             return;
         }
         let Some((module, rest)) = self.named_module(&names) else { return };
+        if rest.is_empty() {
+            // 살펴보고 끝나는 글로는 코드를 불러올 수 없고, 쌍점의 뒤에는 모듈이 아니라 모듈 안의 이름을 적는다(entry point 명세).
+            if self.place != Place::Inspected && !text.contains(':') {
+                self.recorder.mention(line, module);
+            }
+            return;
+        }
         let targets = self.definitions.attributes(Target::Module(module), rest);
-        if targets.iter().all(|target| matches!(target, Target::Defined { .. })) {
+        // 라이브러리의 이름은 뒤에 적은 것이 있는지 확인할 수 없어, 점으로 이은 보통 글까지 걸린다(예: `event.settings.general`).
+        if targets.iter().all(|target| matches!(target, Target::Defined { .. } | Target::Module(_))) {
             self.record(line, targets);
         }
     }

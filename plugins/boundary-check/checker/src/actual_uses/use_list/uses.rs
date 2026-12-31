@@ -26,6 +26,8 @@ pub struct UseList {
     pub read_files: BTreeSet<ProjectPath>,
     /// 다른 파일을 쓰는 곳.
     pub uses: BTreeSet<FileUse>,
+    /// 다른 파일의 이름을 글로 적었지만, 그 글로 파일을 불러오는지는 알 수 없는 곳.
+    pub mentioned_files: BTreeSet<FileMention>,
     /// 외부 라이브러리를 쓰는 곳.
     pub libraries: BTreeSet<LibraryUse>,
     /// 파일이 밖에 드러내는 타입. 공개한 파일인지는 판정할 때 가리므로, 읽은 파일 모두에서 적는다.
@@ -60,6 +62,19 @@ pub struct UsedItem {
     pub name: String,
     /// 언어의 관례로 숨긴 것인지(예: 밑줄로 시작하는 Python 함수).
     pub hidden: bool,
+}
+
+/// 다른 파일의 이름이 글로 나오는 곳(예: 프레임워크의 함수에 넘긴 `"app.payment.urls"`). 이름만 보고 찾으므로, 그 글로 파일을
+/// 불러오는지는 알 수 없다. 불러오는 것이 확실하면 `uses`에 적고, 불러오지 않는 것이 확실하면(예: 로거의 이름) 적지 않는다.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileMention {
+    /// 이름이 나오는 파일.
+    pub file: ProjectPath,
+    /// 그 파일의 줄. 여러 곳에 나오면 처음 나오는 줄만 적어도 된다.
+    pub line: NonZeroU32,
+    /// 이름이 가리키는 파일.
+    pub mentioned: ProjectPath,
 }
 
 /// 외부 라이브러리를 쓰는 곳.
@@ -140,7 +155,7 @@ pub struct FormatVersion;
 
 impl FormatVersion {
     /// 형식을 바꾸면 올리는 번호.
-    const NUMBER: u32 = 1;
+    const NUMBER: u32 = 2;
 }
 
 impl TryFrom<u32> for FormatVersion {
@@ -164,9 +179,11 @@ impl From<FormatVersion> for u32 {
 impl UseList {
     /// `other`에 적힌 것을 더한다. 언어마다 따로 만든 목록을 하나로 합칠 때 쓴다.
     pub fn extend(&mut self, other: Self) {
-        let Self { version: _, read_files, uses, libraries, exposed_types, states, unresolved } = other;
+        let Self { version: _, read_files, uses, mentioned_files, libraries, exposed_types, states, unresolved } =
+            other;
         self.read_files.extend(read_files);
         self.uses.extend(uses);
+        self.mentioned_files.extend(mentioned_files);
         self.libraries.extend(libraries);
         self.exposed_types.extend(exposed_types);
         self.states.extend(states);

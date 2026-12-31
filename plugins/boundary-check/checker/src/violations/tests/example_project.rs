@@ -2,7 +2,9 @@
 
 use std::num::NonZeroU32;
 
-use crate::actual_uses::use_list::uses::{FileUse, LibraryUse, StateMention, Unresolved, UseList, UsedItem};
+use crate::actual_uses::use_list::uses::{
+    FileMention, FileUse, LibraryUse, StateMention, Unresolved, UseList, UsedItem,
+};
 use crate::declared_structure::declaration_files::settings::SETTINGS_FILE;
 use crate::declared_structure::declarations::Declarations;
 use crate::declared_structure::overview::structure_record;
@@ -137,6 +139,10 @@ pub(super) fn mention(file: &str, line: u32, state: &str) -> StateMention {
 pub(super) fn file_use(user: &str, line: u32, name: Option<&str>, used: &str) -> FileUse {
     let item = name.map(|name| UsedItem { name: name.to_owned(), hidden: name.starts_with('_') });
     FileUse { user: path(user), line: at(line), used: path(used), item }
+}
+
+pub(super) fn file_mention(file: &str, line: u32, mentioned: &str) -> FileMention {
+    FileMention { file: path(file), line: at(line), mentioned: path(mentioned) }
 }
 
 pub(super) fn codes(found: &[Finding]) -> Vec<&str> {

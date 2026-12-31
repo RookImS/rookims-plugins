@@ -21,9 +21,9 @@ const FILES: [(&str, &str); 7] = [
 /// 검사기가 읽지 못하는 `app/view.ts`가 `used`를 쓰는 목록.
 fn list(used: &str, unresolved: &str) -> String {
     format!(
-        r#"{{"version": 1, "read_files": ["app/view.ts"],
+        r#"{{"version": 2, "read_files": ["app/view.ts"],
         "uses": [{{"user": "app/view.ts", "line": 7, "used": "{used}", "item": {{"name": "find", "hidden": false}}}}],
-        "libraries": [], "exposed_types": [], "states": [], "unresolved": [{unresolved}]}}"#
+        "mentioned_files": [], "libraries": [], "exposed_types": [], "states": [], "unresolved": [{unresolved}]}}"#
     )
 }
 

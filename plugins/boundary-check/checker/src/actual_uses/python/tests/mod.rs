@@ -3,6 +3,7 @@
 mod dependency_lists;
 mod exports;
 mod loading;
+mod mentions;
 mod modules;
 mod states;
 mod support;

@@ -35,6 +35,9 @@ pub(in crate::violations) enum UseProblem {
     UsesTest { thing: String },
     /// 다른 코드가 실험용 코드를 쓴다.
     UsesExperiment { thing: String },
+    /// 글로 이름을 적은 파일 `named`를, 그 글로 불러온다면 문제가 된다. `problem`과 `fix`는 그때의 문제를 알리는 글이고, `rule`은
+    /// 그 문제의 절이다.
+    NamedFileNotUsable { named: String, rule: String, problem: String, fix: String },
     /// 다른 경계의 전용 라이브러리를 쓴다.
     PrivateLibraryUsed { library: String, owner: String },
     /// 공개 파일에 드러난 타입을, 그 파일을 쓰는 쪽은 쓸 수 없다.
