@@ -5,8 +5,8 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::panic::resume_unwind;
 use std::thread;
 
+use crate::actual_uses::python::libraries::known_libraries::KnownLibraries;
 use crate::actual_uses::python::names::definitions::Definitions;
-use crate::actual_uses::python::names::known_libraries::KnownLibraries;
 use crate::actual_uses::python::names::module_files::ModuleFiles;
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, imported_modules};
 use crate::actual_uses::python::source::source_file::{SourceFile, Unreadable};
@@ -57,6 +57,10 @@ pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
         .flat_map(|source| imported_modules(source.body()).into_iter().map(|name| (&source.path, name)))
         .collect();
     let libraries = KnownLibraries::read(files);
+    for (file, reason) in libraries.unreadable() {
+        let reason = format!("the list of dependencies cannot be read ({reason})");
+        list.unresolved.insert(Unresolved { file: file.clone(), line: None, reason });
+    }
     modules.learn(&imports, &libraries);
     let definitions = Definitions::new(files, &modules, libraries, names);
     let state_names = StateNames::new(states);
@@ -71,7 +75,7 @@ pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
     for (name, (file, line)) in unlisted {
         let reason = format!(
             "`{name}` is not in the project, the standard library or a list of dependencies such as `pyproject.toml` \
-             (a library installed under another name can be named in a comment on its line)"
+             (if it is a library listed under another name, say so there with the comment `# import {name}`)"
         );
         list.unresolved.insert(Unresolved { file, line: Some(line), reason });
     }

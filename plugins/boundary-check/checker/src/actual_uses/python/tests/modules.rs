@@ -230,12 +230,12 @@ fn code_stands_for_the_stub_beside_it() {
 #[test]
 fn a_name_that_is_nowhere_is_not_taken_for_a_library() {
     let users = [("app/a.py", "import shared.log"), ("app/b.py", "import shared, yaml, numpy")];
-    let listed = ("pyproject.toml", "dependencies = ['PyYAML>=6']  # numpy");
+    let listed = ("pyproject.toml", "[project]\ndependencies = ['PyYAML>=6']  # import numpy");
     let list = found(&[users[0], users[1], listed]);
     assert_eq!(
         unresolved(&list),
         ["app/a.py:1 `shared` is not in the project, the standard library or a list of dependencies such as \
-             `pyproject.toml` (a library installed under another name can be named in a comment on its line)"]
+             `pyproject.toml` (if it is a library listed under another name, say so there with the comment `# import shared`)"]
     );
     assert_eq!(libraries_of(&list, "app/b.py"), ["numpy", "yaml"]);
 }

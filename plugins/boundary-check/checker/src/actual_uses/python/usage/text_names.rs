@@ -5,8 +5,8 @@ use std::num::NonZeroU32;
 use ruff_python_ast::{Expr, ExprCall};
 use ruff_text_size::Ranged;
 
+use crate::actual_uses::python::libraries::known_libraries::is_standard;
 use crate::actual_uses::python::names::definitions::Target;
-use crate::actual_uses::python::names::known_libraries::is_standard;
 use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::source::bound_names::{ModuleName, dotted};
 use crate::actual_uses::python::usage::code_walk::{ALIAS_DEPTH, CodeWalk};

@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use crate::actual_uses::python::names::dependency_lines::dependency_lines;
 use crate::actual_uses::python::tests::support::{found, libraries_of, unresolved, used_by};
 
 #[test]
@@ -47,10 +46,10 @@ fn a_word_beside_a_dependency_is_not_a_library() {
         &[(
             "poetry.lock",
             "# Made by the client\n[[package]]\nname = 'packaging'\ndescription = 'HTTP client'\nfiles = [\n  \
-             {file = 'client.whl'},\n]\n[package.dependencies]\nidna = '*'\ncv2 = '*'",
+             {file = 'client.whl'},\n]\n[[package]]\nname = 'idna'\n[[package]]\nname = 'cv2'",
         )][..],
-        // 주석은 의존의 옆에 이름만 적은 것을 센다.
-        &[("requirements.txt", "# client\nidna\npackaging  # for the client\nopencv-python>=4  # cv2")],
+        // 주석은 `import`까지 적은 것만 센다.
+        &[("requirements.txt", "# client\nidna\npackaging  # for the client\nopencv-python>=4  # import cv2")],
         &[(
             "setup.py",
             "setup(\n    name='shop',\n    packages=['client'],\n    install_requires=['idna', 'packaging', 'cv2'],\n)",
@@ -97,80 +96,176 @@ fn a_file_left_out_of_version_control_is_ours_unless_it_was_installed() {
 }
 
 #[test]
-fn the_lines_about_dependencies_are_told_from_other_settings() {
-    let marks = ["dependenc", "require"].map(String::from).into();
-    let toml = r#"
+fn a_module_named_like_a_part_of_a_dependency_list_is_ours() {
+    // 의존 목록의 항목과 묶음의 이름은 라이브러리의 이름이 아니다.
+    let list = "[project]\ndependencies = ['requests']\n[project.optional-dependencies]\nserver = ['uvicorn']";
+    let code = "from dependencies import get_db\nfrom server import start\nimport uvicorn";
+    let files =
+        [("pyproject.toml", list), ("app/__init__.py", ""), ("app/main.py", code), ("run.py", "import app.main")];
+    let ours = [("app/dependencies.py", "def get_db(): ..."), ("app/server.py", "def start(): ...")];
+    let list = found(&[&files[..], &ours].concat());
+    assert_eq!(used_by(&list, "app/main.py"), ["1 app/dependencies.py get_db", "2 app/server.py start"]);
+    assert_eq!(libraries_of(&list, "app/main.py"), ["uvicorn"]);
+    assert_eq!(found(&files).unresolved.len(), 2);
+}
+
+#[test]
+fn a_library_can_be_listed_under_a_longer_name() {
+    let listed = "psycopg2-binary\nPyYAML\nGitPython\npython-telegram-bot\ngoogle-cloud-storage\npyproject-hooks\n";
+    let code = "import psycopg2\nimport yaml\nimport git\nimport telegram\nimport google.cloud\nimport pyproject_hooks\nimport project";
+    let list = found(&[("requirements.txt", listed), ("main.py", code)]);
+    let libraries = ["git", "google", "google.cloud", "psycopg2", "pyproject_hooks", "telegram", "yaml"];
+    assert_eq!(libraries_of(&list, "main.py").into_iter().collect::<BTreeSet<_>>(), libraries.map(String::from).into());
+    // `py`를 붙인 이름은 통째로 같아야 한다. `pyproject-hooks`는 `project`가 아니다.
+    let [unlisted] = &unresolved(&list)[..] else { panic!("{:?}", unresolved(&list)) };
+    assert!(unlisted.starts_with("main.py:7 `project` is not in the project"), "{unlisted}");
+}
+
+/// 의존 목록 파일 하나만 있는 프로젝트에서 `names`를 불러올 때, 라이브러리로 본 것.
+fn known<'n>(file: &str, text: &str, names: &[&'n str]) -> Vec<&'n str> {
+    let code = format!("import {}", names.join("\nimport "));
+    let list = found(&[(file, text), ("main.py", &code)]);
+    let libraries = libraries_of(&list, "main.py");
+    names.iter().copied().filter(|name| libraries.iter().any(|one| one == name)).collect()
+}
+
+#[test]
+fn each_format_is_read_at_the_places_it_defines() {
+    let names = ["idna", "attrs", "httpx", "numpy", "pandas", "pytest", "ruff", "uvicorn", "server", "docs", "version"];
+    let project = r#"
 [build-system]
-requires = ["hatchling"]
+requires = ["idna"]
 [project]
 name = "shop"
-readme = {text = """
-[link] It's a "shop".
-requires = "nothing"
-""", content-type = "text/markdown"}
-urls."Docs: guide" = """\
-  [guide
+description = """
+[project.optional-dependencies]
+docs = ["docs"]
 """
-"docs/a.py" = [
-  "requires = 1",
-]
 dependencies = [
-    "uvicorn[standard]>=0.1",  # in brackets
-    # another
-    "tomli; python_version < '3.11'",
+    "attrs>=2; python_version < '3.11'",  # 앞의 것
+    "httpx[http2] @ https://example.com/httpx.whl",
 ]
-# after the list
-scripts = { shop = "app.main:run" }
-optional-dependencies = { test = ["pytest"] }
-readme = "README.md"
-  [tool.poetry.dependencies]
-  python = "^3.11"
+[project.optional-dependencies]
+server = ["uvicorn[standard]>=0.1"]
+[dependency-groups]
+dev = [{ include-group = "docs" }, "ruff"]
+[tool.uv]
+constraint-dependencies = ["version"]
+[tool.ruff]
+exclude = ["server"]
+"#;
+    assert_eq!(known("pyproject.toml", project, &names), ["idna", "attrs", "httpx", "ruff", "uvicorn"]);
+    let poetry = r#"
+[tool.poetry.dependencies]
+python = "^3.11"
+httpx = { version = "^1", extras = ["server"] }
+numpy = [{ version = "^1", python = "3.9" }, { version = "^2", python = "3.12" }]
 [tool.poetry.dependencies.pandas]
 version = "^2"
-[tool.poetry.dependencies."zope.event"]
-version = "^5"
-[tool.ruff]
-exclude = ["[\"a", '[\', "generated"]
-required-version = "1"
-line-length = 100
-[[tool.mypy.overrides]]
-module = "app.*"
+[tool.poetry.group.dev.dependencies]
+pytest = "*"
 "#;
-    let found: Vec<&str> = dependency_lines(toml, &marks).map(str::trim).collect();
-    let wanted = [
-        "requires = [\"hatchling\"]",
-        "dependencies = [",
-        "\"uvicorn[standard]>=0.1\",  # in brackets",
-        "# another",
-        "\"tomli; python_version < '3.11'\",",
-        "]",
-        "optional-dependencies = { test = [\"pytest\"] }",
-        "python = \"^3.11\"",
-        "pandas]",
-        "version = \"^2\"",
-        "\"zope.event\"]",
-        "version = \"^5\"",
-        "required-version = \"1\"",
+    assert_eq!(known("pyproject.toml", poetry, &names), ["httpx", "numpy", "pandas", "pytest"]);
+    let lock = r#"
+version = 1
+[[package]]
+name = "httpx"
+version = "1.0"
+source = { registry = "https://example.com/simple" }
+dependencies = [{ name = "idna", extra = ["server"] }]
+[package.optional-dependencies]
+docs = [{ name = "attrs" }]
+"#;
+    for file in ["uv.lock", "poetry.lock", "pdm.lock"] {
+        assert_eq!(known(file, lock, &names), ["httpx"], "{file}");
+    }
+    assert_eq!(known("pylock.toml", "[[packages]]\nname = 'idna'\n[[package]]\nname = 'attrs'", &names), ["idna"]);
+    let pipfile = "[scripts]\nserver = 'server'\n[packages]\nidna = '*'\n[dev-packages]\nattrs = {version = '*'}";
+    assert_eq!(known("Pipfile", pipfile, &names), ["idna", "attrs"]);
+    let pipfile_lock = r#"{"_meta": {"server": {}}, "default": {"idna": {"version": "==2", "extras": ["docs"]}}, "develop": {"attrs": {}}}"#;
+    assert_eq!(known("Pipfile.lock", pipfile_lock, &names), ["idna", "attrs"]);
+    let conda = "name: server\nchannels: [docs]\ndependencies:\n- numpy=1.26=py312_0\n- other::pandas\n- version 1.0\n- pip:\n  - idna>=2";
+    assert_eq!(known("environment.yml", conda, &names), ["idna", "numpy", "pandas", "version"]);
+}
+
+#[test]
+fn a_setup_file_is_read_as_the_tool_reads_it() {
+    let names = [
+        "idna", "attrs", "httpx", "numpy", "pandas", "pytest", "ruff", "black", "uvicorn", "server", "docs", "options",
     ];
-    assert_eq!(found, wanted);
     let ini = "\
 [metadata]
-description = It's a shop
+name = shop
 [options]
 packages = find:
 install_requires =
-    requests[security]>=2
-    numpy==1.0
+    idna[more]>=2; python_version < '3.11'
+# note: server
+    ; docs
 
-# between
     attrs
-python_files = generated
+setup_requires = httpx; numpy
+tests_require: file: docs
+python_requires = >=3.9
 [options.extras_require]
+server = pandas==1.0
 test =
     pytest
 [flake8]
-exclude = generated";
-    let found: Vec<&str> = dependency_lines(ini, &marks).map(str::trim).filter(|line| !line.is_empty()).collect();
-    let wanted = ["install_requires =", "requests[security]>=2", "numpy==1.0", "attrs", "test =", "pytest"];
-    assert_eq!(found, wanted);
+exclude = server";
+    assert_eq!(known("setup.cfg", ini, &names), ["idna", "attrs", "httpx", "numpy", "pandas", "pytest"]);
+    let code = "\
+from setuptools import setup
+import server
+BASE = ['idna', 'attrs']
+EXTRA = {'server': 'uvicorn', 'docs': ['httpx>=1'], 'loop': LOOP}
+LOOP = LOOP
+if __name__ == '__main__':
+    setup(name='shop', packages=['docs'], install_requires=BASE + ['numpy'], extras_require=EXTRA, tests_require='''
+              idna
+              black>=1''',
+          setup_requires=('pandas', f'ruff>={VERSION}', f'pytest{VERSION}', *more()), **options)
+other(install_requires=['docs'])";
+    let wanted = ["idna", "attrs", "httpx", "numpy", "pandas", "ruff", "black", "uvicorn"];
+    assert_eq!(known("setup.py", code, &names), wanted);
+}
+
+#[test]
+fn a_requirements_file_is_read_line_by_line() {
+    let names = ["idna", "attrs", "httpx", "numpy", "pandas", "pytest", "server", "docs", "base", "git", "shop", "r"];
+    let lines = "\
+# server
+-r base.txt
+idna; python_version < '3.11' and \\
+    server == 'x'
+attrs  # for the server
+httpx@ https://example.com/server.whl
+-e git+https://example.com/x/server.git#egg=numpy
+git+https://example.com/x/server.git@main#subdirectory=docs&egg=pandas
+./shop
+pytest;extra=='docs'";
+    for file in ["requirements.txt", "requirements-dev.in", "requirements/dev.txt"] {
+        assert_eq!(known(file, lines, &names), ["idna", "attrs", "httpx", "numpy", "pandas", "pytest"], "{file}");
+    }
+    for file in ["notes.txt", "requirements.md"] {
+        assert_eq!(known(file, lines, &names), Vec::<&str>::new(), "{file}");
+    }
+}
+
+#[test]
+fn a_library_under_another_name_is_given_in_an_import_comment() {
+    let names = ["cv2", "PIL", "google.protobuf", "server", "images"];
+    let listed = "opencv-python  # import cv2\nPillow  # import PIL, google.protobuf\nuvicorn  # server\nx  # import images for tests";
+    assert_eq!(known("requirements.txt", listed, &names), ["cv2", "PIL", "google.protobuf"]);
+}
+
+#[test]
+fn a_list_that_cannot_be_read_is_reported() {
+    let list = found(&[("pyproject.toml", "[project"), ("setup.py", "setup("), ("main.py", "import idna")]);
+    let places = unresolved(&list);
+    for file in ["pyproject.toml", "setup.py"] {
+        let start = format!("{file} the list of dependencies cannot be read (");
+        assert!(places.iter().any(|place| place.starts_with(&start)), "{file}: {places:?}");
+    }
+    assert!(places.iter().any(|place| place.starts_with("main.py:1 `idna` is not in the project")), "{places:?}");
 }

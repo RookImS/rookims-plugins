@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
-use crate::actual_uses::python::names::known_libraries::{KnownLibraries, is_standard};
+use crate::actual_uses::python::libraries::known_libraries::{KnownLibraries, is_standard};
 use crate::actual_uses::python::names::module_files::{Found, Module, ModuleFiles, submodules};
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin, is_dunder};
 use crate::project_files::files::ProjectFiles;

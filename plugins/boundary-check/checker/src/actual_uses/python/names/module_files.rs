@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::actual_uses::python::names::known_libraries::KnownLibraries;
+use crate::actual_uses::python::libraries::known_libraries::KnownLibraries;
 use crate::actual_uses::python::source::bound_names::ModuleName;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;

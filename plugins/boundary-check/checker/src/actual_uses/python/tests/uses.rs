@@ -186,7 +186,7 @@ fn a_fixture_is_used_from_the_closest_shared_file() {
         ("tests/conftest.py", conftest),
         ("tests/shop/conftest.py", "import pytest\n@pytest.fixture\ndef order(): ...\n"),
         ("tests/shop/test_pay.py", "def test_pay(order, user, tmp_path): ...\ndef helper(order): ...\n"),
-        ("pyproject.toml", "pytest"),
+        ("requirements.txt", "pytest"),
     ]);
     assert_eq!(
         used_by(&list, "tests/shop/test_pay.py"),
