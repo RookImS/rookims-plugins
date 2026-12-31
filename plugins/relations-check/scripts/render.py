@@ -17,6 +17,11 @@ TABLE_HEAD = "| When this changes | Check this | Setting | Why |\n| --- | --- | 
 MARKERS = re.compile(r"(<!-- relations -->\n)(?:.*?\n)?(<!-- /relations -->)", re.S)
 
 
+def cell(text: str) -> str:
+    """표의 칸 하나에 넣을 글. 칸은 줄이 바뀌거나 세로줄이 나오면 끝나므로(GFM의 'Tables'), 줄바꿈과 세로줄을 바꿔 적는다."""
+    return " ".join(text.splitlines()).replace("|", "\\|")
+
+
 def setting(relation: Relation) -> str:
     """관계 파일에서 참으로 적은 설정(must, both)을 이름 그대로 적는다."""
     return ", ".join(f"`{name}`" for name, on in (("must", relation.must), ("both", relation.both)) if on)
@@ -24,8 +29,8 @@ def setting(relation: Relation) -> str:
 
 def table(config: Config) -> str:
     """관계의 표. 관계 파일에 적힌 순서를 따른다."""
-    rows = [f"| {display(r.changed, '')} | {display(r.check, r.part)} | {setting(r)} | {r.why} |" for r in config.relations]
-    return "\n".join([TABLE_HEAD, *rows])
+    rows = [(display(r.changed, ""), display(r.check, r.part), setting(r), r.why) for r in config.relations]
+    return "\n".join([TABLE_HEAD, *(f"| {' | '.join(map(cell, row))} |" for row in rows)])
 
 
 def replace_table(text: str, config: Config) -> str | None:
