@@ -94,9 +94,8 @@ fn a_git_hook_does_not_change_which_files_are_checked() {
     repository.write("shop/app/lib/helper.py", "from app.user.password import find\n");
     let at = repository.path().join("shop");
     run(&at, &["record", "--write"], "");
-    for arguments in [["init", "-q"].as_slice(), &["add", "-f", "."]] {
-        assert!(Command::new("git").arg("-C").arg(repository.path()).args(arguments).status().unwrap().success());
-    }
+    repository.git(&["init", "-q"]);
+    repository.git(&["add", "-f", "."]);
     // 연결된 worktree의 훅에서는 git이 저장소의 위치를 알려 준다. 그대로 두면 프로젝트 디렉터리를 저장소의 맨 위로 본다.
     let mut command = Command::new(env!("CARGO_BIN_EXE_boundary-check"));
     let git_directory = repository.path().join(".git");

@@ -1,7 +1,6 @@
 //! 디스크에서 무엇을 프로젝트의 파일로 보는지.
 
 use std::path::Path;
-use std::process::Command;
 
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
@@ -32,11 +31,6 @@ fn files_left_out_of_version_control_are_not_listed_but_still_exist() {
     assert!(files.has_directory(&path("generated")));
 }
 
-fn git(project: &SampleProject, arguments: &[&str]) {
-    let done = Command::new("git").arg("-C").arg(project.path()).args(arguments).output().unwrap();
-    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
-}
-
 #[test]
 fn a_file_git_tracks_is_listed_though_a_pattern_matches_it() {
     let project = SampleProject::new(&[
@@ -47,8 +41,8 @@ fn a_file_git_tracks_is_listed_though_a_pattern_matches_it() {
         ("env/lib/api.py", ""),
         ("env/pyvenv.cfg", ""),
     ]);
-    git(&project, &["init", "-q"]);
-    git(&project, &["add", "-f", "app/lib/tracked.py", "app/lib/removed.py", "env/lib/api.py"]);
+    project.git(&["init", "-q"]);
+    project.git(&["add", "-f", "app/lib/tracked.py", "app/lib/removed.py", "env/lib/api.py"]);
     project.remove("app/lib/removed.py");
     let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
     assert_eq!(listed(&files), [".gitignore", "app/lib/tracked.py"]);
@@ -66,12 +60,12 @@ fn each_repository_inside_the_project_has_its_own_files() {
         ("shop/lib/tracked.py", ""),
         ("shop/lib/untracked.py", ""),
     ]);
-    git(&project, &["init", "-q", "shop"]);
-    git(&project, &["-C", "shop", "add", "-f", "lib/tracked.py"]);
+    project.git(&["init", "-q", "shop"]);
+    project.git(&["-C", "shop", "add", "-f", "lib/tracked.py"]);
     let found = || listed(&ProjectFiles::scan(project.path(), MARKER).unwrap());
     assert_eq!(found(), [".gitignore", "shop/.gitignore", "shop/lib/tracked.py"]);
     // 저장소의 패턴은 그 안에 따로 있는 저장소에 적용되지 않는다.
-    git(&project, &["init", "-q"]);
+    project.git(&["init", "-q"]);
     assert_eq!(found(), [".gitignore", "shop/.gitignore", "shop/build/made.py", "shop/lib/tracked.py"]);
 }
 
@@ -81,8 +75,8 @@ fn the_data_of_a_repository_may_be_elsewhere() {
     let (project, elsewhere) =
         (SampleProject::new(&[(".gitignore", "lib/\n"), ("lib/tracked.py", "")]), SampleProject::new(&[]));
     let data = elsewhere.path().join("data");
-    git(&project, &["init", "-q", "--separate-git-dir", data.to_str().unwrap()]);
-    git(&project, &["add", "-f", "."]);
+    project.git(&["init", "-q", "--separate-git-dir", data.to_str().unwrap()]);
+    project.git(&["add", "-f", "."]);
     let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
     assert_eq!(listed(&files), [".gitignore", "lib/tracked.py"]);
 }

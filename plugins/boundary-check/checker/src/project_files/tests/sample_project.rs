@@ -3,8 +3,9 @@
 //! `checker/tests/`의 테스트는 라이브러리의 테스트 코드를 불러올 수 없어, 이 파일을 경로로 불러온다. 그래서 이 파일은 크레이트의
 //! 다른 코드를 쓰지 않는다.
 
-use std::fs;
 use std::path::Path;
+use std::process::Command;
+use std::{env, fs};
 
 use tempfile::TempDir;
 
@@ -37,5 +38,17 @@ impl SampleProject {
 
     pub(crate) fn remove(&self, file: &str) {
         fs::remove_file(self.path().join(file)).unwrap();
+    }
+
+    /// 프로젝트 디렉터리에서 git 명령을 실행한다. git 훅에서 테스트를 돌리면 그 훅의 저장소가 환경 변수에 적혀 있으므로, 개발자의 저장소를
+    /// 고치지 않게 git의 환경 변수를 모두 지운다.
+    pub(crate) fn git(&self, arguments: &[&str]) {
+        let mut command = Command::new("git");
+        command.arg("-C").arg(self.path()).args(arguments);
+        for (name, _) in env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("GIT_")) {
+            command.env_remove(name);
+        }
+        let done = command.output().unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     }
 }
