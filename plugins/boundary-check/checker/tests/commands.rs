@@ -1,6 +1,7 @@
 //! 만든 실행 파일을 셸이나 훅이 부르듯 실행해, 출력과 종료 코드를 확인한다.
 
 use std::path::Path;
+use std::process::Command;
 
 use support::sample_project::SampleProject;
 use support::{output, run};
@@ -82,6 +83,25 @@ fn what_cannot_run_is_not_a_pass() {
     assert!(text.contains("key_missing"), "{text}");
     project.remove("boundary-check.toml");
     assert_eq!(run(at, &["check"], "").0, 2);
+}
+
+#[test]
+fn a_git_hook_does_not_change_which_files_are_checked() {
+    let repository = SampleProject::new(&[(".gitignore", "lib/\n")]);
+    for (file, text) in FILES {
+        repository.write(&format!("shop/{file}"), text);
+    }
+    repository.write("shop/app/lib/helper.py", "from app.user.password import find\n");
+    let at = repository.path().join("shop");
+    run(&at, &["record", "--write"], "");
+    repository.git(&["init", "-q"]);
+    repository.git(&["add", "-f", "."]);
+    // 연결된 worktree의 훅에서는 git이 저장소의 위치를 알려 준다. 그대로 두면 프로젝트 디렉터리를 저장소의 맨 위로 본다.
+    let mut command = Command::new(env!("CARGO_BIN_EXE_boundary-check"));
+    let git_directory = repository.path().join(".git");
+    let checked = command.current_dir(&at).arg("check").env("GIT_DIR", git_directory).output().unwrap();
+    let text = String::from_utf8(checked.stdout).unwrap();
+    assert!(text.starts_with("violation  app/lib/helper.py:1  not_published"), "{text}");
 }
 
 #[test]

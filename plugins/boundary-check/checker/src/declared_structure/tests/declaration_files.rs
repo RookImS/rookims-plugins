@@ -121,6 +121,29 @@ fn an_entry_that_lacks_only_its_description_still_counts() {
     assert_eq!(settings.violations.len(), 1);
 }
 
+/// `pattern`에 맞는 파일.
+fn matching<'f>(pattern: &str, files: &[&'f str]) -> Vec<&'f str> {
+    let (settings, problems) = Settings::parse(&format!("top = 'app'\n[tests]\n'{pattern}' = 'pytest'")).unwrap();
+    assert_eq!(problems, [], "{pattern}");
+    files.iter().copied().filter(|file| settings.is_test(&path(file))).collect()
+}
+
+#[test]
+fn a_pattern_crosses_directories_wherever_two_stars_stand() {
+    let files = ["a_test.py", "app/b_test.py", "app/order/c_test.py", "app/order/deep/d_test.py", "app/order/test.py"];
+    for (pattern, expected) in [
+        ("app/*_test.py", &files[1..2]),
+        ("app/**_test.py", &files[1..4]),
+        ("app/**/*_test.py", &files[1..4]),
+        ("**_test.py", &files[..4]),
+        ("app/**e**/*_test.py", &files[2..4]),
+        ("app/order**", &files[2..]),
+        ("**/order/*.py", &[files[2], files[4]]),
+    ] {
+        assert_eq!(matching(pattern, &files), expected, "{pattern}");
+    }
+}
+
 #[test]
 fn settings_sort_files_and_keep_known_violations() {
     let (settings, problems) = Settings::parse(

@@ -4,6 +4,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+#[allow(dead_code, reason = "테스트 파일마다 쓰는 방법이 다르다")]
 #[path = "../../src/project_files/tests/sample_project.rs"]
 pub mod sample_project;
 

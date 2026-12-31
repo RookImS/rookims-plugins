@@ -24,6 +24,9 @@ impl PathPattern {
             }
             glob.push(letter);
         }
+        // 라이브러리는 이름 전체가 `**`일 때만 여러 디렉터리에 걸치게 한다. 이름의 일부이면 두 경우를 나란히 적는다.
+        let part = |name: &str| if name == "**" { name.to_owned() } else { name.replace("**", "{*,*/**/*}") };
+        let mut glob = glob.split('/').map(part).collect::<Vec<_>>().join("/");
         if directory.is_some() {
             glob.push_str("/**");
         }

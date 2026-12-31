@@ -215,6 +215,25 @@ fn only_names_meant_as_an_interface_file_are_reported() {
 }
 
 #[test]
+fn the_content_of_an_interface_file_is_reported_under_any_name() {
+    let interface = "role = 'r'\n[public]\n'a.py' = 'p'";
+    for (file, content, reported) in [
+        ("app/user/helpers/_intreface.toml", interface, true),
+        ("app/user/helpers/notes.toml", "role = 'r'", true),
+        ("app/user/helpers/notes.toml", "role = 'r'\ndebug = true", false),
+        ("app/user/helpers/notes.toml", "[public]\n'a.py' = 'p'", false),
+        ("app/user/helpers/notes.toml", "role = ", false),
+        ("app/user/helpers/notes.md", interface, false),
+        ("docs/example.toml", interface, false),
+    ] {
+        let project = Project::new(&SOUND);
+        project.write(file, content);
+        project.write_record();
+        assert_eq!(!project.problems().is_empty(), reported, "{file}: {content}");
+    }
+}
+
+#[test]
 fn a_file_of_another_tool_may_have_a_similar_name() {
     let contents =
         [("baud = 9600\n[pins]\ntx = 1", false), ("baud = 9600\nrole = 'r'", true), ("[public]", true), ("a: 1", true)];
