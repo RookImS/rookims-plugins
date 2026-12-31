@@ -152,6 +152,14 @@ impl Interface {
         Ok((interface, table.finish()))
     }
 
+    /// 이름과 상관없이 인터페이스 파일의 내용인지. TOML로 읽히고, 역할이 있으며, 인터페이스 파일에 없는 항목이 없으면 그렇다.
+    #[must_use]
+    pub fn is_content(text: &str) -> bool {
+        let has_role = TomlTable::parse(text).is_ok_and(|table| table.keys().iter().any(|key| key == "role"));
+        let is_known = |problem: &ProblemKind| !matches!(problem, ProblemKind::KeyUnknown { .. });
+        has_role && Self::parse(&ProjectPath::project(), text).is_ok_and(|(_, found)| found.iter().all(is_known))
+    }
+
     /// 이름만 비슷한 다른 도구의 파일인지. TOML로 읽히고, 적힌 항목 가운데 인터페이스 파일의 것이 하나도 없으면 그렇다.
     /// 비었거나 읽을 수 없는 글은 가려낼 수 없으므로 거짓이다.
     #[must_use]

@@ -13,13 +13,20 @@ const OTHER_FORMATS: [&str; 3] = ["json", "yaml", "yml"];
 pub(super) fn problems(files: &ProjectFiles, settings: &Settings) -> Vec<DeclarationProblem> {
     let checked = |file: &ProjectPath| !settings.is_experiment(file);
     let of_other_tool = |file: &ProjectPath| files.read_text(file).is_ok_and(|text| Interface::is_other_content(&text));
+    // 이름이 많이 달라도, 경계에 있는 파일의 내용이 인터페이스 파일이면 이름을 잘못 적은 것이다.
+    let is_misnamed = |file: &ProjectPath| {
+        file.file_name() != INTERFACE_FILE
+            && file.extension() == Some("toml")
+            && settings.top.contains(file)
+            && files.read_text(file).is_ok_and(|text| Interface::is_content(&text))
+    };
     let mut found = Vec::new();
     for file in files.iter().filter(|file| checked(file)) {
         if file.file_name() == INTERFACE_FILE && !settings.top.contains(file) {
             let kind = ProblemKind::InterfaceOutsideTop { top: settings.top.to_string() };
             found.push(DeclarationProblem { file: file.clone(), kind });
         }
-        if is_wrong_interface_name(file.file_name()) && !of_other_tool(file) {
+        if is_wrong_interface_name(file.file_name()) && !of_other_tool(file) || is_misnamed(file) {
             let kind = ProblemKind::InterfaceNameWrong { expected: INTERFACE_FILE.to_owned() };
             found.push(DeclarationProblem { file: file.clone(), kind });
         }
