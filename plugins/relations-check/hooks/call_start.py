@@ -29,8 +29,7 @@ def main() -> int:
     named = existing_places(hook_input.command, working_directory(hook_input))
     names = {scope.config.root: scope.related for scope in scan_scopes([*root_starts(hook_input), *watched, *named])}
     record_watched_roots(hook_input, names.keys() - watched.keys())
-    if names:
-        save_before(hook_input, names)
+    save_before(hook_input, names)
     return 0
 
 

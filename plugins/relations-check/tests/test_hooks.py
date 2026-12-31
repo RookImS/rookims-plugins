@@ -422,9 +422,13 @@ class MustHookTest(HookCase):
 
     def test_a_path_is_read_from_where_the_command_started(self) -> None:
         notes = write(self.root, "notes/checks.md").parent
+        elsewhere = write(self.root.with_name("elsewhere"), "checks.md").parent
         for command, start, end, opened in (("cat checks.md && cd notes", self.root, notes, True),
-                                            ("cat checks.md && cd ..", notes, self.root, False)):
+                                            ("cat checks.md && cd ..", notes, self.root, False),
+                                            ('cat checks.md && cd "$(./find)"', elsewhere, self.root, False)):
             with self.subTest(command):
+                # 앞의 명령이 찾은 저장소를 이어서 지켜보지 않게 세션 자료를 따로 둔다.
+                self.env["CLAUDE_PROJECT_DIR"], self.scratch = str(start), Path(tempfile.mkdtemp(dir=self.tmp.name))
                 self.edit(write(self.root, "rules.md", f"{command}\n"))
                 self.stop()
                 call: dict[str, object] = {"tool_use_id": "t1", "tool_input": {"command": command}}
