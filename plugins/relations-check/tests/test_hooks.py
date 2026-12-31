@@ -305,6 +305,13 @@ class BlockedResponseTest(HookCase):
         self.change("b2", "left.md")
         self.assertIn("`right.md`: same", json.loads(self.stop())["reason"])
 
+    def test_work_interrupted_after_the_block_counts_for_the_next_response(self) -> None:
+        self.change("b1", "rules.md")
+        self.assertIn("`checks.md`: rows", json.loads(self.stop())["reason"])
+        self.change("b1-then", "right.md")  # 사용자가 여기서 멈춰 둘째 Stop이 없다
+        self.change("b2", "left.md")
+        self.assertEqual(self.stop(), "")
+
     def test_blocked_responses_in_a_row_do_not_pile_up(self) -> None:
         self.blocked_response("b1", "left.md", "right.md")
         self.blocked_response("b2")
