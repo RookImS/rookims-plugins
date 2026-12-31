@@ -1,0 +1,12 @@
+role = "Python 코드가 쓰는 것: Python 파일을 읽어, 쓰는 파일과 라이브러리를 찾는다"
+hides = "어떤 분석기로 읽는지, 모듈의 이름을 어떤 기준으로 파일로 바꾸고 다시 내보낸 이름을 어떻게 따라가는지"
+
+[public]
+"python_uses.rs" = "프로젝트의 Python 파일이 쓰는 것을 사용 목록으로 돌려주는 함수"
+
+[private_libraries]
+"ruff_python_ast" = "Python의 구문 트리"
+"ruff_python_parser" = "Python 파일을 구문 트리로 읽는다"
+"ruff_python_stdlib" = "표준 라이브러리에 있는 모듈의 이름"
+"ruff_source_file" = "읽은 자리의 줄 번호를 센다"
+"ruff_text_size" = "구문 트리에서 읽은 자리"

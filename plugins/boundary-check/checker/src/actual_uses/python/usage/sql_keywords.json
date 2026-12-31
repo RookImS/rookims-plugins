@@ -1,0 +1,20 @@
+{
+  "$comment": "Words that tell an SQL statement, or a part of one, from an ordinary sentence. Read by state_names.rs.",
+  "keywords": [
+    "alter",
+    "create",
+    "delete",
+    "drop",
+    "from",
+    "insert",
+    "into",
+    "join",
+    "merge",
+    "select",
+    "set",
+    "table",
+    "truncate",
+    "update",
+    "where"
+  ]
+}

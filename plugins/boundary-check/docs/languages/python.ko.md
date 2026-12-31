@@ -1,6 +1,6 @@
 # Python 참고서
 
-이 문서는 디렉터리 경계 규칙을 Python에 구현할 때 참고할 내용을 담는다. 모든 언어에 공통인 내용은 [언어별 참고서](README.ko.md)에 있다.
+이 문서는 디렉터리 경계 규칙을 Python에 구현할 때 참고할 내용을 담는다. 모든 언어에 공통인 내용은 [언어별 참고서](README.ko.md)에, 검사기가 지금 Python 코드를 어떻게 읽는지는 [구현 현황](../implementation-status.ko.md#python)에 있다.
 
 ## 규칙과 맞는 정도
 
@@ -59,5 +59,6 @@
 ## 확인한 방법
 
 - **실행(Python 3.14.6, mypy 2.5.0, pyright 1.1.413, import-linter 2.18, pytest 9.2.0, Griffe 2.5.0, 2026-12-25):** 임포트 형식 12가지, 다시 내보낸 이름을 정의된 파일까지 따라가기, mypy가 잡는 두 경우, 몽키패치를 mypy와 pyright가 알리는지, pytest가 `sys.path`에 더하는 디렉터리, `__init__.py`의 실행 순서와 이를 거친 순환, import-linter가 `TYPE_CHECKING` 안의 임포트를 세는 것과 `__init__.py`가 없는 디렉터리를 건너뛰는 것, `griffe check`가 알리는 변경, `logging`의 이름 충돌, entry point로 불러온 구현이 임포트와 타입 검사에 나오지 않는 것, `Protocol`을 상속하지 않은 구현이 타입 검사를 통과하는 것, import-linter로 외부 라이브러리를 제한하는 것
+- **검사기로 실행(2026-12-31):** 문자열로 가리키는 사용의 추출
 - **공식 문서:** 상위 `__init__.py`의 실행, `conftest.py`의 픽스처, import-linter의 contract 종류, Tach의 설정과 기본값, `[project.entry-points]`의 형식
-- **확인하지 않음:** Tach나 import-linter의 설정으로 이 규칙을 얼마나 옮길 수 있는지, 문자열로 가리키는 사용의 추출
+- **확인하지 않음:** Tach나 import-linter의 설정으로 이 규칙을 얼마나 옮길 수 있는지

@@ -1,13 +1,11 @@
 //! 만든 실행 파일을 셸이나 훅이 부르듯 실행해, 출력과 종료 코드를 확인한다.
 
-use std::io::Write as _;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
 
-use sample_project::SampleProject;
+use support::sample_project::SampleProject;
+use support::{output, run};
 
-#[path = "../src/project_files/tests/sample_project.rs"]
-mod sample_project;
+mod support;
 
 const FILES: [(&str, &str); 7] = [
     ("boundary-check.toml", "top = 'app'\n[belongs_to]\n'tests/user/' = 'app/user'\n[tests]\n'tests/' = 'pytest'\n"),
@@ -19,30 +17,11 @@ const FILES: [(&str, &str); 7] = [
     ("tests/user/test_profile.py", ""),
 ];
 
-/// `directory`에서 명령을 실행하고 (종료 코드, 표준 출력)을 돌려준다.
-fn run(directory: &Path, arguments: &[&str], input: &str) -> (i32, String) {
-    let Output { status, stdout, .. } = output(directory, arguments, input);
-    (status.code().unwrap(), String::from_utf8(stdout).unwrap())
-}
-
-fn output(directory: &Path, arguments: &[&str], input: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_boundary-check"))
-        .args(arguments)
-        .current_dir(directory)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-    child.wait_with_output().unwrap()
-}
-
-/// `app/main.py`가 `used`를 쓰는 목록.
+/// 검사기가 읽지 못하는 `app/view.ts`가 `used`를 쓰는 목록.
 fn list(used: &str, unresolved: &str) -> String {
     format!(
-        r#"{{"version": 1, "read_files": ["app/main.py", "app/user/profile.py", "app/user/password.py", "tests/user/test_profile.py"],
-        "uses": [{{"user": "app/main.py", "line": 7, "used": "{used}", "item": {{"name": "find", "hidden": false}}}}],
+        r#"{{"version": 1, "read_files": ["app/view.ts"],
+        "uses": [{{"user": "app/view.ts", "line": 7, "used": "{used}", "item": {{"name": "find", "hidden": false}}}}],
         "libraries": [], "exposed_types": [], "states": [], "unresolved": [{unresolved}]}}"#
     )
 }
@@ -57,14 +36,36 @@ fn the_exit_code_tells_whether_to_stop() {
 
     assert_eq!(run(at, &["record", "--write"], ""), (0, "app/_structure.toml\n".to_owned()));
     assert_eq!(run(at, &["check", "--declarations-only"], "").0, 0);
-    assert_eq!(run(at, &["check"], "").0, 3, "코드를 보지 않았으면 통과가 아니다");
+    assert_eq!(run(at, &["check"], "").0, 0);
 
-    assert_eq!(run(at, &["check", "--uses", "-"], &list("app/user/profile.py", "")).0, 0);
-    let (code, text) = run(at, &["check", "--uses", "-"], &list("app/user/password.py", ""));
+    project.write("app/main.py", "\nfrom app.user.password import find\n");
+    let (code, text) = run(at, &["check"], "");
     assert_eq!(code, 1);
-    assert!(text.starts_with("violation  app/main.py:7  not_published (rule 3.1)\n"), "{text}");
-    let unresolved = r#"{"file": "app/main.py", "line": 9, "reason": "built at run time"}"#;
-    assert_eq!(run(at, &["check", "--uses", "-"], &list("app/user/profile.py", unresolved)).0, 3);
+    assert!(text.starts_with("violation  app/main.py:2  not_published (rule 3.1)\n"), "{text}");
+    assert_eq!(run(at, &["check", "--declarations-only"], "").0, 0);
+}
+
+#[test]
+fn a_list_fills_in_for_the_languages_the_checker_does_not_read() {
+    let project = SampleProject::new(&FILES);
+    let at = project.path();
+    project.write("app/view.ts", "");
+    run(at, &["record", "--write"], "");
+    let (code, text) = run(at, &["check"], "");
+    assert_eq!(code, 3, "읽지 않은 코드가 있으면 통과가 아니다");
+    assert!(text.contains("files_not_read") && text.contains("`app/view.ts`"), "{text}");
+
+    let with = |used: &str, unresolved: &str| run(at, &["check", "--uses", "-"], &list(used, unresolved));
+    assert_eq!(with("app/user/profile.py", "").0, 0);
+    let (code, text) = with("app/user/password.py", "");
+    assert_eq!(code, 1);
+    assert!(text.starts_with("violation  app/view.ts:7  not_published (rule 3.1)\n"), "{text}");
+    let unresolved = r#"{"file": "app/view.ts", "line": 9, "reason": "built at run time"}"#;
+    assert_eq!(with("app/user/profile.py", unresolved).0, 3);
+
+    // 목록을 넘겨도 Python 코드는 검사기가 읽는다.
+    project.write("app/main.py", "from app.user.password import find\n");
+    assert!(with("app/user/profile.py", "").1.contains("app/main.py:1  not_published"));
 }
 
 #[test]

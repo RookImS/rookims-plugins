@@ -61,8 +61,10 @@ fn the_status_has_a_row_for_each_principle_and_each_means() {
 fn the_status_names_every_kind_of_finding_and_no_other() {
     let templates = Templates::load().unwrap();
     let kinds: BTreeSet<&str> = templates.codes().map(String::as_str).collect();
+    // '언어마다 구현한 것'에 적은 이름은 그 언어의 코드에 나오는 이름이다.
+    let (findings, _) = STATUS.split_once("\n## 언어마다 구현한 것\n").unwrap();
     // 홀수 번째 조각이 백틱 안의 글이다.
-    let named: BTreeSet<&str> = STATUS.split('`').skip(1).step_by(2).collect();
+    let named: BTreeSet<&str> = findings.split('`').skip(1).step_by(2).collect();
     let is_kind = |name: &&&str| name.contains('_') && name.chars().all(|one| one.is_ascii_lowercase() || one == '_');
     assert_eq!(kinds.difference(&named).collect::<Vec<_>>(), Vec::<&&str>::new(), "문서에 없는 종류");
     let unknown: Vec<&&str> = named.iter().filter(is_kind).filter(|name| !kinds.contains(**name)).collect();

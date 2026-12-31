@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Deserialize;
+
 use crate::actual_uses::use_list::uses::{TypeSource, UseList};
 use crate::declared_structure::access::structure::Structure;
 use crate::declared_structure::declaration_files::interface::INTERFACE_FILE;
@@ -15,6 +17,19 @@ use crate::violations::judgement::use_problem::{FoundUse, UseProblem};
 /// 알리는 글에 경로까지 적는 파일의 수. 나머지는 몇 개인지만 적는다.
 const NAMED_FILES: usize = 5;
 
+/// 코드 파일의 확장자. 형식이 틀리면 비어 있게 되는데, 그러지 않는지는 테스트가 본다.
+#[derive(Default, Deserialize)]
+struct CodeExtensions {
+    languages: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl CodeExtensions {
+    fn has(&self, file: &ProjectPath) -> bool {
+        let extension = file.extension().map(str::to_ascii_lowercase);
+        extension.is_some_and(|extension| self.languages.values().any(|known| known.contains(&extension)))
+    }
+}
+
 /// 목록이 다루지 못한 것. 목록을 다시 만들면 한꺼번에 풀리므로, 파일마다 나누지 않고 종류마다 하나로 알린다.
 pub(in crate::violations) fn problems(
     uses: &UseList,
@@ -25,11 +40,12 @@ pub(in crate::violations) fn problems(
     let missing: BTreeSet<&ProjectPath> = listed_files(uses).filter(|file| !files.has_file(file)).collect();
     let unread = unread_files(uses, files, settings, structure);
     let read_kinds: BTreeSet<&str> = uses.read_files.iter().map(kind).collect();
-    let mut left_out = BTreeSet::new();
+    let extensions: CodeExtensions = serde_json::from_str(include_str!("code_extensions.json")).unwrap_or_default();
+    let mut unread_code = BTreeSet::new();
     let mut other_kinds: BTreeMap<&str, usize> = BTreeMap::new();
     for file in unread {
-        if read_kinds.contains(kind(file)) {
-            left_out.insert(file);
+        if extensions.has(file) || read_kinds.contains(kind(file)) {
+            unread_code.insert(file);
         } else {
             *other_kinds.entry(kind(file)).or_default() += 1;
         }
@@ -38,12 +54,12 @@ pub(in crate::violations) fn problems(
     if !missing.is_empty() {
         found.push(UseProblem::ListedFilesMissing { files: names(&missing) });
     }
-    if !left_out.is_empty() {
-        found.push(UseProblem::FilesNotRead { files: names(&left_out) });
+    if !unread_code.is_empty() {
+        found.push(UseProblem::FilesNotRead { files: names(&unread_code) });
     }
     if !other_kinds.is_empty() {
-        // 읽은 파일이 하나도 없으면 목록이 없는 것과 같다.
-        found.push(if read_kinds.is_empty() {
+        // 코드로 보이는 파일이 하나도 없으면, 이 가운데 무엇이 코드인지 모르는 것이다.
+        found.push(if read_kinds.is_empty() && unread_code.is_empty() {
             UseProblem::UsesNotChecked {}
         } else {
             let kinds: Vec<String> = other_kinds.iter().map(|(kind, count)| format!("`{kind}` ({count})")).collect();

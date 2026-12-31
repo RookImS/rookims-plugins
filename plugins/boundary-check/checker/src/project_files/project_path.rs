@@ -124,6 +124,13 @@ impl ProjectPath {
         self.0.rsplit_once('/').map_or(self.0.as_str(), |(_, name)| name)
     }
 
+    /// 파일 이름에서 마지막 점의 뒤. `.gitignore`처럼 점으로 시작하기만 하는 이름에는 없다.
+    #[must_use]
+    pub fn extension(&self) -> Option<&str> {
+        let (before, extension) = self.file_name().rsplit_once('.')?;
+        (!before.is_empty()).then_some(extension)
+    }
+
     /// 디스크의 위치. `project`는 프로젝트 디렉터리다.
     pub(super) fn on_disk(&self, project: &Path) -> PathBuf {
         if self.0.is_empty() { project.to_owned() } else { project.join(&self.0) }

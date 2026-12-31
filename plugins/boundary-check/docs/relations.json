@@ -31,6 +31,30 @@
         "why": "The README lists the subcommands with their options and says which exit code each result ends with. A changed command or exit code leaves it wrong."
       }
     ],
+    "checker/src/actual_uses/code_uses.rs": [
+      {
+        "check": "README.ko.md",
+        "part": "the introduction and '무엇을 하나'",
+        "why": "The README says which languages the checker reads by itself. Reading one more language leaves it wrong."
+      },
+      {
+        "check": "docs/implementation-status.ko.md",
+        "part": "'수단마다 구현한 것' and the column '읽는 언어'",
+        "why": "The status says which languages the checker reads by itself, for the checker as a whole and for each thing to check. Reading one more language leaves both wrong."
+      }
+    ],
+    "checker/src/actual_uses/python/": [
+      {
+        "check": "docs/implementation-status.ko.md",
+        "part": "'언어마다 구현한 것' (Python)",
+        "why": "The table says which shapes of Python code count as a use, what counts as a library or a state name, and what is reported as unknown. Reading one of them differently leaves its row wrong."
+      },
+      {
+        "check": "docs/implementation-record.ko.md",
+        "part": "'Python 코드를 읽을 때 정한 것'",
+        "why": "The record gives the decisions behind finding modules, telling libraries apart and looking for state names. Changing one of them leaves the stated decision and its reason wrong."
+      }
+    ],
     "**/_interface.toml": [
       {
         "check": "_structure.toml",

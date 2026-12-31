@@ -7,6 +7,7 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use boundary_check::actual_uses::code_uses::uses_in_code;
 use boundary_check::actual_uses::use_list::uses::UseList;
 use boundary_check::declared_structure::declaration_files::settings::SETTINGS_FILE;
 use boundary_check::declared_structure::declaration_problem::DeclarationProblem;
@@ -14,7 +15,7 @@ use boundary_check::declared_structure::declarations::{DeclarationError, Declara
 use boundary_check::declared_structure::overview::{structure_diagram, structure_record};
 use boundary_check::project_files::files::{ProjectFiles, find_project, read_text_at};
 use boundary_check::project_files::project_path::ProjectPath;
-use boundary_check::violations::check::{CheckedUses, check, declaration_findings};
+use boundary_check::violations::check::{check, declaration_findings};
 use boundary_check::violations::finding::{Finding, FindingKind, MessageError};
 use clap::{Parser, Subcommand};
 
@@ -42,7 +43,10 @@ struct Cli {
 enum Command {
     #[command(about = "Find where the declarations and the code break the rules")]
     Check {
-        #[arg(long, help = "JSON list of what the code uses, or `-` to read it from standard input")]
+        #[arg(
+            long,
+            help = "JSON list of what the code in other languages uses, or `-` to read it from standard input"
+        )]
         uses: Option<PathBuf>,
         #[arg(long, conflicts_with = "uses", help = "Check only the interface files and the settings")]
         declarations_only: bool,
@@ -101,13 +105,15 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
     let structure = &declarations.structure;
     match &cli.command {
         Command::Check { uses, declarations_only } => {
-            let list = uses.as_deref().map(read_uses).transpose()?;
-            let checked = match &list {
-                Some(list) => CheckedUses::Listed(list),
-                None if *declarations_only => CheckedUses::NotAsked,
-                None => CheckedUses::Missing,
+            let list = if *declarations_only {
+                None
+            } else {
+                let mut list = uses.as_deref().map(read_uses).transpose()?.unwrap_or_default();
+                let states = structure.boundaries().flat_map(|(_, interface)| interface.owned_state.keys().cloned());
+                list.extend(uses_in_code(&files, &states.collect()));
+                Some(list)
             };
-            let findings = check(&files, &declarations, checked)?;
+            let findings = check(&files, &declarations, list.as_ref())?;
             print!("{}", output.findings(&findings)?);
             return Ok(exit_code(&findings));
         }

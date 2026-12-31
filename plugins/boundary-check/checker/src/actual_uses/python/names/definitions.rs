@@ -1,0 +1,297 @@
+//! 이름이 정의된 파일을 찾는다. 다른 파일이 다시 내보낸 이름이면, 정의한 파일이 나올 때까지 따라간다(규칙 3절).
+
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+
+use crate::actual_uses::python::names::known_libraries::{KnownLibraries, is_standard};
+use crate::actual_uses::python::names::module_files::{Found, Module, ModuleFiles, submodules};
+use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin, is_dunder};
+use crate::project_files::files::ProjectFiles;
+use crate::project_files::project_path::ProjectPath;
+
+/// 이름이 가리키는 것.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::actual_uses::python) enum Target {
+    /// 프로젝트의 파일에 정의된 이름.
+    Defined {
+        file: ProjectPath,
+        name: String,
+        /// `def`나 `class`로 정의했는지. 아니면 값이다.
+        is_code: bool,
+    },
+    /// 프로젝트의 모듈.
+    Module(Module),
+    /// 라이브러리의 모듈이나, 거기에서 가져온 이름. 불러오는 이름을 점으로 이은 글이다.
+    Library(String),
+    /// 프로젝트에도, 표준 라이브러리에도, 의존 목록에도 없는 최상위 이름.
+    Unlisted(String),
+    /// 찾지 못한 것.
+    Unknown {
+        reason: String,
+        /// 이름이 어디에서 왔는지는 몰라도, 코드가 지정한 것이 확실한 파일.
+        file: Option<ProjectPath>,
+    },
+}
+
+/// 여러 파일을 함께 보아야 아는 것. 이름이 정의된 곳을 답한다.
+pub(in crate::actual_uses::python) struct Definitions<'a> {
+    files: &'a ProjectFiles,
+    modules: &'a ModuleFiles,
+    libraries: KnownLibraries,
+    names: HashMap<ProjectPath, BoundNames>,
+    /// (불러오는 파일의 디렉터리, 점 없이 적은 이름)마다 찾은 것. 같은 디렉터리의 파일에서는 같은 것을 가리키므로 한 번만 찾는다.
+    found: RefCell<HashMap<(ProjectPath, String), Target>>,
+    /// 디렉터리마다 디스크에 있는 이름. 파일마다 디스크를 다시 읽지 않게 한다.
+    on_disk: RefCell<HashMap<ProjectPath, BTreeSet<String>>>,
+}
+
+/// 따라가는 동안 이미 본 이름. 서로를 불러오는 모듈에서 끝없이 돌지 않게 한다.
+type Seen = BTreeSet<(Module, String)>;
+
+impl<'a> Definitions<'a> {
+    /// `names`는 읽은 파일마다 모듈의 범위에서 묶은 이름이다.
+    pub(in crate::actual_uses::python) fn new(
+        files: &'a ProjectFiles,
+        modules: &'a ModuleFiles,
+        libraries: KnownLibraries,
+        names: HashMap<ProjectPath, BoundNames>,
+    ) -> Self {
+        Self { files, modules, libraries, names, found: RefCell::default(), on_disk: RefCell::default() }
+    }
+
+    /// `importer`에 적은 모듈의 이름이 가리키는 것.
+    pub(in crate::actual_uses::python) fn module(&self, importer: &ProjectPath, name: &ModuleName) -> Target {
+        let text = name.path.join(".");
+        if name.level > 0 {
+            let above = usize::try_from(name.level - 1).unwrap_or(usize::MAX);
+            let directory = importer.ancestors().nth(above);
+            let found = directory.and_then(|directory| self.modules.under(&directory, &name.path));
+            let dots = ".".repeat(above.saturating_add(1).min(8));
+            return found.map_or_else(|| not_in_project(&format!("{dots}{text}")), Target::Module);
+        }
+        let Some(first) = name.path.first() else { return not_in_project(&text) };
+        if is_standard(first) {
+            return self.own_module(importer, &name.path).map_or(Target::Library(text), Target::Module);
+        }
+        let key = (importer.parent().unwrap_or_default(), text);
+        if let Some(found) = self.found.borrow().get(&key) {
+            return found.clone();
+        }
+        let found = self.absolute(importer, &name.path, first, &key.1);
+        self.found.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    /// 점 없이 적은 이름 `path`가 가리키는 프로젝트의 모듈. 하나로 정할 수 없으면 `None`.
+    pub(in crate::actual_uses::python) fn own_module(&self, importer: &ProjectPath, path: &[String]) -> Option<Module> {
+        let found = if is_standard(path.first()?) {
+            self.modules.shadowing(importer, path)
+        } else {
+            self.in_project(importer, path)
+        };
+        match found {
+            Found::One(module) => Some(module),
+            Found::Several(_) | Found::OnlyBeginning | Found::Nowhere => None,
+        }
+    }
+
+    /// 표준 라이브러리에 없는 이름으로 프로젝트에서 찾은 것.
+    fn in_project(&self, importer: &ProjectPath, path: &[String]) -> Found {
+        if self.libraries.may_be(path) {
+            self.modules.beside_library(importer, path)
+        } else {
+            self.modules.absolute(importer, path)
+        }
+    }
+
+    /// 표준 라이브러리에 없고 점 없이 적은 이름이 가리키는 것. `text`는 `path`를 점으로 이은 글, `first`는 그 첫 이름이다.
+    fn absolute(&self, importer: &ProjectPath, path: &[String], first: &str, text: &str) -> Target {
+        match self.in_project(importer, path) {
+            Found::One(module) => Target::Module(module),
+            Found::Several(modules) => unknown(format!("`{text}` can be any of {}", listed(&modules))),
+            _ if self.libraries.lists(path) => Target::Library(text.to_owned()),
+            unfound => match (self.left_out(importer, path, first), unfound) {
+                (Some(module), _) => Target::Module(module),
+                (None, Found::OnlyBeginning) => not_in_project(text),
+                (None, _) => Target::Unlisted(first.to_owned()),
+            },
+        }
+    }
+
+    /// `module`의 `name`이 가리키는 것. 조건에 따라 다르게 묶는 이름이면 여럿이다.
+    pub(in crate::actual_uses::python) fn member(&self, module: &Module, name: &str) -> BTreeSet<Target> {
+        self.find(module, name, &mut Seen::new())
+    }
+
+    /// `file`에 적은 임포트가 묶은 것. `name`은 묶은 이름이다.
+    pub(in crate::actual_uses::python) fn imported(
+        &self,
+        file: &ProjectPath,
+        name: &str,
+        origin: &Origin,
+    ) -> BTreeSet<Target> {
+        self.follow(file, name, origin, &mut Seen::new())
+    }
+
+    /// 언어의 관례로 숨긴 이름인지(규칙 2.1절).
+    pub(in crate::actual_uses::python) fn hides(&self, file: &ProjectPath, name: &str) -> bool {
+        self.names.get(file).map_or(name.starts_with('_') && !is_dunder(name), |names| names.hides(name))
+    }
+
+    /// 읽은 파일의 모듈 범위에서 묶은 이름.
+    pub(in crate::actual_uses::python) fn names(&self, file: &ProjectPath) -> Option<&BoundNames> {
+        self.names.get(file)
+    }
+
+    fn find(&self, module: &Module, name: &str, seen: &mut Seen) -> BTreeSet<Target> {
+        if !seen.insert((module.clone(), name.to_owned())) {
+            return BTreeSet::new();
+        }
+        let child =
+            || submodules(module).and_then(|directory| self.modules.child(&directory, name)).map(Target::Module);
+        let Module::File(file) = module else {
+            return [child().unwrap_or_else(|| undefined(name, module))].into();
+        };
+        let Some(names) = self.names.get(file) else {
+            return [self.in_unread_file(file, name)].into();
+        };
+        let mut found = BTreeSet::new();
+        for origin in names.get(name).unwrap_or_default() {
+            found.extend(self.follow(file, name, origin, seen));
+        }
+        if found.is_empty() {
+            found.extend(child());
+        }
+        if found.is_empty() {
+            found = self.through_stars(file, names, name, seen);
+        }
+        if found.is_empty() {
+            found.insert(if names.get("__getattr__").is_some() {
+                let reason = format!("`{file}` decides at run time what `{name}` is");
+                Target::Unknown { reason, file: Some(file.clone()) }
+            } else if is_dunder(name) {
+                Target::Defined { file: file.clone(), name: name.to_owned(), is_code: false }
+            } else {
+                undefined(name, module)
+            });
+        }
+        found
+    }
+
+    fn follow(&self, file: &ProjectPath, name: &str, origin: &Origin, seen: &mut Seen) -> BTreeSet<Target> {
+        let here = |is_code| Target::Defined { file: file.clone(), name: name.to_owned(), is_code };
+        match origin {
+            Origin::Code => [here(true)].into(),
+            Origin::Value => [here(false)].into(),
+            Origin::Module(module) => [self.module(file, module)].into(),
+            Origin::Member { from, name } => self.step(self.module(file, from), name, seen),
+            Origin::Alias(names) => {
+                let mut targets = self.find(&Module::File(file.clone()), &names[0], seen);
+                for attribute in &names[1..] {
+                    targets = targets.into_iter().flat_map(|target| self.step(target, attribute, seen)).collect();
+                }
+                // 다른 파일의 함수나 클래스에 이름만 새로 붙인 것은 다시 내보낸 것이다. 그 밖의 것은 이 파일이 정의한 값이다.
+                let is_reexport = |target: &Target| match target {
+                    Target::Module(_) => true,
+                    Target::Defined { file: defined, is_code, .. } => *is_code && defined != file,
+                    Target::Library(_) | Target::Unlisted(_) | Target::Unknown { .. } => false,
+                };
+                targets.retain(is_reexport);
+                if targets.is_empty() { [here(false)].into() } else { targets }
+            }
+        }
+    }
+
+    /// `target`의 속성 `name`이 가리키는 것. 값의 속성은 이름을 따라가서 알 수 있는 것이 아니므로 그 값 그대로 둔다.
+    fn step(&self, target: Target, name: &str, seen: &mut Seen) -> BTreeSet<Target> {
+        match target {
+            Target::Module(module) => self.find(&module, name, seen),
+            Target::Library(library) => [Target::Library(format!("{library}.{name}"))].into(),
+            other => [other].into(),
+        }
+    }
+
+    /// 모듈을 가리키는 `target`에서 속성을 차례로 따라간다. 모듈이 아닌 것에 닿으면 거기에서 멈춘다.
+    pub(in crate::actual_uses::python) fn attributes(&self, target: Target, names: &[String]) -> BTreeSet<Target> {
+        let mut targets: BTreeSet<Target> = [target].into();
+        for name in names {
+            targets = targets.into_iter().flat_map(|one| self.step(one, name, &mut Seen::new())).collect();
+        }
+        targets
+    }
+
+    /// `import *`로 가져온 모듈 가운데 `name`을 내보내는 것에서 찾는다.
+    fn through_stars(&self, file: &ProjectPath, names: &BoundNames, name: &str, seen: &mut Seen) -> BTreeSet<Target> {
+        let mut found = BTreeSet::new();
+        let mut from_libraries = BTreeSet::new();
+        for star in &names.stars {
+            match self.module(file, star) {
+                Target::Module(module) if self.exports(&module, name) => {
+                    let targets = self.find(&module, name, seen).into_iter();
+                    found.extend(targets.filter(|target| !matches!(target, Target::Unknown { .. })));
+                }
+                Target::Library(library) => {
+                    from_libraries.insert(Target::Library(format!("{library}.{name}")));
+                }
+                _ => {}
+            }
+        }
+        if found.is_empty() { from_libraries } else { found }
+    }
+
+    fn exports(&self, module: &Module, name: &str) -> bool {
+        match module {
+            Module::File(file) => self.names.get(file).is_some_and(|names| names.exports(name)),
+            Module::Folder(_) => false,
+        }
+    }
+
+    /// 버전 관리에서 뺀 파일(예: 생성한 코드)은 목록에 없지만 디스크에 있을 수 있다. 위쪽 디렉터리를 기준으로 찾아본다.
+    fn left_out(&self, importer: &ProjectPath, path: &[String], first: &str) -> Option<Module> {
+        let (path, as_file) = (path.join("/"), format!("{first}.py"));
+        let mut on_disk = self.on_disk.borrow_mut();
+        let bases = importer.ancestors().filter(|base| {
+            let names = on_disk.entry(base.clone()).or_insert_with(|| self.files.names_in(base));
+            names.contains(first) || names.contains(&as_file)
+        });
+        let places = bases.flat_map(|base| {
+            [format!("{path}.py"), format!("{path}/__init__.py")]
+                .into_iter()
+                .filter_map(move |file| base.join(&file).ok())
+        });
+        places.into_iter().find(|file| !self.modules.has(file) && self.files.has_file(file)).map(Module::File)
+    }
+
+    /// 읽지 않은 파일의 이름. 버전 관리에서 뺀 파일이면 거기에 정의된 것으로 본다.
+    fn in_unread_file(&self, file: &ProjectPath, name: &str) -> Target {
+        if self.modules.has(file) {
+            let reason = format!("`{file}` could not be read, so where `{name}` is defined is unknown");
+            Target::Unknown { reason, file: Some(file.clone()) }
+        } else {
+            Target::Defined { file: file.clone(), name: name.to_owned(), is_code: true }
+        }
+    }
+}
+
+fn unknown(reason: String) -> Target {
+    Target::Unknown { reason, file: None }
+}
+
+fn not_in_project(module: &str) -> Target {
+    unknown(format!("the module `{module}` is not in the project"))
+}
+
+/// `module`에 `name`이 없다. 패키지이면 `name`이 그 안의 없어진 모듈일 수도 있어, 패키지의 파일을 쓴 것인지 알 수 없다.
+fn undefined(name: &str, module: &Module) -> Target {
+    let (Module::File(place) | Module::Folder(place)) = module;
+    let file = submodules(module).is_none().then(|| place.clone());
+    Target::Unknown { reason: format!("`{name}` is not defined in `{place}`"), file }
+}
+
+fn listed(modules: &[Module]) -> String {
+    let place = |module: &Module| {
+        let (Module::File(place) | Module::Folder(place)) = module;
+        format!("`{place}`")
+    };
+    modules.iter().map(place).collect::<Vec<_>>().join(", ")
+}

@@ -55,6 +55,13 @@ fn a_directory_with_its_own_marker_is_another_project() {
     assert_eq!(files.separate_projects().collect::<Vec<_>>(), [&path("examples/shop")]);
 }
 
+#[test]
+fn installed_libraries_are_not_the_files_of_the_project() {
+    let project = SampleProject::new(&[("app/main.py", ""), ("env/pyvenv.cfg", ""), ("env/lib/requests/api.py", "")]);
+    let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
+    assert_eq!(listed(&files), ["app/main.py"]);
+}
+
 #[cfg(unix)]
 #[test]
 fn symbolic_links_are_not_files() {

@@ -162,6 +162,17 @@ impl From<FormatVersion> for u32 {
 }
 
 impl UseList {
+    /// `other`에 적힌 것을 더한다. 언어마다 따로 만든 목록을 하나로 합칠 때 쓴다.
+    pub fn extend(&mut self, other: Self) {
+        let Self { version: _, read_files, uses, libraries, exposed_types, states, unresolved } = other;
+        self.read_files.extend(read_files);
+        self.uses.extend(uses);
+        self.libraries.extend(libraries);
+        self.exposed_types.extend(exposed_types);
+        self.states.extend(states);
+        self.unresolved.extend(unresolved);
+    }
+
     /// JSON으로 적힌 목록을 읽는다.
     ///
     /// # Errors

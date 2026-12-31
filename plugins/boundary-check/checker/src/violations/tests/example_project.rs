@@ -9,7 +9,7 @@ use crate::declared_structure::overview::structure_record;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
 use crate::project_files::tests::sample_project::SampleProject;
-use crate::violations::check::{CheckedUses, check};
+use crate::violations::check::check;
 use crate::violations::finding::Finding;
 
 const SETTINGS: &str = r#"
@@ -108,7 +108,7 @@ pub(super) fn findings(uses: &UseList, violations: &str) -> Vec<Finding> {
     let files = ProjectFiles::scan(project.path(), SETTINGS_FILE).unwrap();
     let declarations = Declarations::read(&files).unwrap();
     assert_eq!(declarations.problems, []);
-    check(&files, &declarations, CheckedUses::Listed(uses)).unwrap()
+    check(&files, &declarations, Some(uses)).unwrap()
 }
 
 /// 파일을 모두 읽었고, 전용 라이브러리와 소유하는 상태를 맡은 쪽만 쓰는 목록. 여기에 한 가지씩 더해 본다.

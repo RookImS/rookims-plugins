@@ -10,6 +10,9 @@ use ignore::WalkBuilder;
 
 use crate::project_files::project_path::ProjectPath;
 
+/// Python의 가상 환경을 담은 디렉터리에 있는 파일. 그 디렉터리의 코드는 설치한 라이브러리다.
+const ENVIRONMENT_FILE: &str = "pyvenv.cfg";
+
 /// 디스크에서 읽거나 쓰지 못한 까닭.
 #[derive(Debug)]
 pub enum FileError {
@@ -35,7 +38,7 @@ impl fmt::Display for FileError {
 
 impl std::error::Error for FileError {}
 
-/// 프로젝트 하나의 파일. 버전 관리에서 뺀 파일(`.gitignore`), `.git`, 심볼릭 링크는 목록에 넣지 않는다.
+/// 프로젝트 하나의 파일. 버전 관리에서 뺀 파일(`.gitignore`), `.git`, Python의 가상 환경, 심볼릭 링크는 목록에 넣지 않는다.
 #[derive(Debug)]
 pub struct ProjectFiles {
     project: PathBuf,
@@ -85,13 +88,14 @@ impl ProjectFiles {
                 listed.insert(path);
             }
         }
-        let separate_projects: BTreeSet<ProjectPath> = listed
-            .iter()
-            .filter(|path| path.file_name() == project_marker)
-            .filter_map(ProjectPath::parent)
-            .filter(|directory| *directory != ProjectPath::project())
-            .collect();
-        listed.retain(|path| !path.ancestors().any(|above| separate_projects.contains(&above)));
+        let below = |marker: &str| -> BTreeSet<ProjectPath> {
+            let marked = listed.iter().filter(|path| path.file_name() == marker).filter_map(ProjectPath::parent);
+            marked.filter(|directory| *directory != ProjectPath::project()).collect()
+        };
+        let (separate_projects, environments) = (below(project_marker), below(ENVIRONMENT_FILE));
+        let is_left_out =
+            |directory: &ProjectPath| separate_projects.contains(directory) || environments.contains(directory);
+        listed.retain(|path| !path.ancestors().any(|above| is_left_out(&above)));
         Ok(Self { project, listed, separate_projects })
     }
 
@@ -115,6 +119,13 @@ impl ProjectFiles {
     #[must_use]
     pub fn has_directory(&self, path: &ProjectPath) -> bool {
         *path == ProjectPath::project() || self.exact_entry(path).is_some_and(|kind| kind.is_dir())
+    }
+
+    /// 디렉터리에 바로 있는 것의 이름. 버전 관리에서 뺀 것도 넣는다. 디렉터리가 없으면 비어 있다.
+    #[must_use]
+    pub fn names_in(&self, directory: &ProjectPath) -> BTreeSet<String> {
+        let entries = fs::read_dir(directory.on_disk(&self.project)).into_iter().flatten().flatten();
+        entries.filter_map(|entry| entry.file_name().into_string().ok()).collect()
     }
 
     /// 파일의 글을 읽는다.

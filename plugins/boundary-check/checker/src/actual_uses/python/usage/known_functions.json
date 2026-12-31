@@ -1,0 +1,32 @@
+{
+  "$comment": "Functions whose arguments decide which code is loaded, by the name they are imported by. `builtins` holds the names that need no import.",
+  "load_by_name": [
+    "builtins.__import__",
+    "django.utils.module_loading.import_string",
+    "importlib.import_module",
+    "mock.patch",
+    "pkgutil.resolve_name",
+    "pydoc.locate",
+    "runpy.run_module",
+    "unittest.mock.patch"
+  ],
+  "cannot_tell": [
+    "builtins.eval",
+    "builtins.exec",
+    "importlib.machinery.SourceFileLoader",
+    "importlib.metadata.entry_points",
+    "importlib.util.spec_from_file_location",
+    "importlib_metadata.entry_points",
+    "pkg_resources.iter_entry_points",
+    "runpy.run_path"
+  ],
+  "name_attribute": [
+    "builtins.delattr",
+    "builtins.getattr",
+    "builtins.hasattr",
+    "builtins.setattr",
+    "mock.patch.object",
+    "unittest.mock.patch.object"
+  ],
+  "name_fixtures": ["pytest.mark.usefixtures"]
+}
