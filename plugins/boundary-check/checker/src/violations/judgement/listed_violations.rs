@@ -34,7 +34,7 @@ impl<'a> ListedViolations<'a> {
     /// 타입을 드러내는 문제가 목록에 있는지. 드러내는 파일을 쓰는 쪽으로, 타입이 정의된 곳을 쓰이는 쪽으로 적는다.
     pub(in crate::violations) fn covers_type(&mut self, exposing: &ProjectPath, defined: &TypeSource) -> bool {
         match defined {
-            TypeSource::File(file) => self.covers_file(exposing, file),
+            TypeSource::File { path, .. } => self.covers_file(exposing, path),
             TypeSource::Library(library) => self.covers_library(exposing, library),
             TypeSource::Untyped => false,
         }
@@ -49,15 +49,17 @@ impl<'a> ListedViolations<'a> {
         !found.is_empty()
     }
 
-    /// 목록에 있지만 더는 없는 위반. 쓰는 파일을 읽지 않았으면 없어졌는지 알 수 없으므로 알리지 않는다. 없는 파일을 적은 것은
-    /// 경로를 틀리게 적은 것일 수 있어, 선언의 문제로 따로 알린다.
+    /// 목록에 있지만 더는 없는 위반. 쓰는 파일을 읽지 않았거나 그 안에 알아내지 못한 곳이 있으면, 없어졌는지 알 수 없으므로
+    /// 알리지 않는다. 없는 파일을 적은 것은 경로를 틀리게 적은 것일 수 있어, 선언의 문제로 따로 알린다.
     pub(in crate::violations) fn gone(&self, uses: &UseList, files: &ProjectFiles) -> Vec<FoundUse> {
+        let unclear: BTreeSet<&ProjectPath> = uses.unresolved.iter().map(|one| &one.file).collect();
         self.listed
             .iter()
             .enumerate()
             .filter(|(index, one)| {
                 let used_exists = !matches!(&one.used, UsedThing::File(used) if !files.has_file(used));
-                uses.read_files.contains(&one.user) && used_exists && !self.seen.contains(index)
+                let known = uses.read_files.contains(&one.user) && !unclear.contains(&one.user);
+                known && used_exists && !self.seen.contains(index)
             })
             .map(|(_, one)| {
                 let used = match &one.used {

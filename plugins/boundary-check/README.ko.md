@@ -8,7 +8,7 @@
 디렉터리에 인터페이스 파일 `_interface.toml`을 두면 그 디렉터리가 경계가 된다. 검사기는 인터페이스 파일과 검사 설정에 적은 구조를 읽어 다음 일을 한다.
 
 - **선언을 확인한다.** 인터페이스 파일과 검사 설정의 형식이 맞는지, 적은 파일과 경계가 실제로 있는지, 경계 사이에 순환이 없는지 본다.
-- **코드가 선언대로 쓰는지 확인한다.** 코드가 쓰는 파일과 외부 라이브러리, 공개 파일에 드러나는 타입을 선언한 구조와 비교한다. 코드가 무엇을 쓰는지는 아래의 '사용 목록'으로 받는다.
+- **코드가 선언대로 쓰는지 확인한다.** 코드가 쓰는 파일과 외부 라이브러리, 공개 파일에 드러나는 타입, 소유하는 상태의 이름이 나오는 곳을 선언한 구조와 비교한다. 코드가 무엇을 쓰는지는 아래의 '사용 목록'으로 받는다.
 - **구조를 보여 준다.** 모든 인터페이스 파일에서 구조 기록과 구조도를 만든다. 파일을 고치기 전에 읽을 인터페이스 파일과 쓸 수 있는 파일, 함수나 타입을 바꿀 때 영향을 받는 코드를 찾아볼 범위도 알려 준다.
 
 ## 적어 두는 파일
@@ -97,7 +97,7 @@ violation  app/order/order_service.py:4  uses_test (rule 3.7)
 | 찾은 것 | 뜻 | 종료 코드 |
 |---|---|---|
 | `violation` | 규칙에 어긋나 고쳐야 한다 | 1 |
-| `unjudged` | 검사기가 판정하지 못해, 규칙 문서를 보고 직접 판단해야 한다. 사용 목록 없이 실행했을 때도 코드가 쓰는 것을 보지 못했으므로 여기에 해당한다 | 3 |
+| `unjudged` | 검사기가 판정하지 못해, 규칙 문서를 보고 직접 판단해야 한다. 사용 목록을 넘기지 않았거나 목록에서 빠진 파일이 있을 때도, 코드가 무엇을 쓰는지 보지 못했으므로 여기에 해당한다 | 3 |
 | `notice` | 어긋나지는 않았지만 살펴볼 것이다. 어느 파일에도 맞지 않는 패턴처럼 잘못 적었을 수 있는 것이 그 예다 | 0 |
 
 찾은 것이 없으면 0으로 끝난다. 검사 설정이 없거나 읽을 수 없을 때, 명령을 잘못 적었을 때처럼 명령을 실행하지 못했으면 2로 끝난다.
@@ -110,15 +110,18 @@ violation  app/order/order_service.py:4  uses_test (rule 3.7)
   "version": 1,
   "read_files": ["app/order/order_service.py", "app/order/payment/gateway/gateway_client.py"],
   "uses": [
-    {"user": "app/order/order_service.py", "line": 4, "name": "calc_fee",
-     "used": "app/order/payment/fee_calculator.py", "hidden": false}
+    {"user": "app/order/order_service.py", "line": 4, "used": "app/order/payment/fee_calculator.py",
+     "item": {"name": "calc_fee", "hidden": false}}
   ],
   "libraries": [
     {"user": "app/order/payment/gateway/gateway_client.py", "line": 1, "library": "acme_pay"}
   ],
   "exposed_types": [
     {"file": "app/order/order_service.py", "line": 12, "name": "place_order",
-     "defined": {"file": "app/order/payment/payment_result.py"}, "hidden": false, "raised": false}
+     "defined": {"file": {"path": "app/order/payment/payment_result.py", "hidden": false}}, "raised": false}
+  ],
+  "states": [
+    {"file": "app/order/order_service.py", "line": 16, "state": "table: orders"}
   ],
   "unresolved": [
     {"file": "app/order/order_service.py", "line": 20, "reason": "the module name is built at run time"}
@@ -126,7 +129,11 @@ violation  app/order/order_service.py:4  uses_test (rule 3.7)
 }
 ```
 
-각 필드에 무엇을 적는지는 [`uses.rs`](checker/src/actual_uses/use_list/uses.rs)에 있다. 목록에 없는 것은 쓰지 않는 것으로 보므로, 읽은 파일에서 무엇을 쓰는지 알아내지 못한 곳은 반드시 `unresolved`에 적는다.
+각 필드에 무엇을 적는지는 [`uses.rs`](checker/src/actual_uses/use_list/uses.rs)에 있다. 목록에 없는 것은 쓰지 않는 것으로 보므로, 목록을 만들 때는 다음을 지킨다.
+
+- 경계에 속한 코드 파일을 모두 읽고 `read_files`에 적는다. 빠진 파일이 있으면 검사기가 판정하지 못했다고 알린다.
+- 읽은 파일에서 무엇을 쓰는지 알아내지 못한 곳과 읽지 못한 파일은, 까닭과 함께 반드시 `unresolved`에 적는다.
+- `states`에는 인터페이스 파일에 소유한다고 적은 상태의 이름이 코드의 어디에 나오는지 적는다. 찾을 이름은 구조 기록에 모여 있다.
 
 ## 개발
 이 플러그인을 고칠 때는 [개발 안내](docs/development.ko.md)를 따른다. 이 플러그인의 코드도 같은 규칙에 따라 경계로 나눴고, 규칙을 지키는지는 테스트가 확인한다.

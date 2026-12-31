@@ -1,141 +1,10 @@
 //! 규칙 문서 2.1절의 구조에서, 코드가 쓰는 것을 규칙대로 판정하는지 본다.
 
-use crate::actual_uses::use_list::uses::{ExposedType, FileUse, LibraryUse, TypeSource, Unresolved, UseList};
-use crate::declared_structure::declaration_files::settings::SETTINGS_FILE;
-use crate::declared_structure::declarations::Declarations;
-use crate::declared_structure::overview::structure_record;
-use crate::project_files::files::ProjectFiles;
-use crate::project_files::project_path::ProjectPath;
-use crate::violations::check::{CheckedUses, check};
-use crate::violations::finding::{Finding, FindingKind};
-
-const SETTINGS: &str = r#"
-top = "app"
-[belongs_to]
-"tests/payment/" = "app/order/payment"
-[tests]
-"tests/" = "pytest"
-"**/*_test.py" = "pytest"
-[hidden_relation_tests]
-"tests/payment/test_events.py" = "reads both sides of the event"
-[experiments]
-"app/lab/" = "not adopted yet"
-"tests/lab/" = "not adopted yet"
-[do_not_edit]
-"**/*_generated.py" = "made from schema.json"
-"#;
-
-const INTERFACES: [(&str, &str); 9] = [
-    (
-        "app",
-        "[public]\n'api.py' = 'd'\n[public.entry_points]\n'app_main.py' = 'the server starts it'\n\
-         [relations]\n'* -> logging' = 'r'\n'order -> user' = 'r'\n[private_libraries]\nweb-kit = 'd'",
-    ),
-    ("app/logging", "[public]\n'logger.py' = 'd'"),
-    ("app/user", "[public]\n'user_profile.py' = 'd'"),
-    (
-        "app/order",
-        "[public]\n'order_service.py' = 'd'\n[republished]\n'payment/payment_result.py' = 'r'\n\
-         [relations]\n'refund -> payment' = 'r'",
-    ),
-    (
-        "app/order/payment",
-        "[public]\n'payment_service.py' = 'd'\n'payment_cancel.py' = 'd'\n'payment_result.py' = 'd'\n\
-         'bank_generated.py' = 'd'\n[public.entry_points]\n'webhook.py' = 'the provider calls it'\n'routes/' = 'the framework reads it'\n\
-         [republished]\n'gateway/bank_hook.py' = 'r'\n[private_libraries]\nledger = 'd'",
-    ),
-    (
-        "app/order/payment/gateway",
-        "[public]\n'gateway_client.py' = 'd'\n[public.entry_points]\n'bank_hook.py' = 'the bank calls it'\n\
-         [private_libraries]\nacme-pay = 'd'",
-    ),
-    ("app/order/payment/routes/admin", "[public]\n'approval.py' = 'd'"),
-    ("app/order/refund", "[public]\n'refund_service.py' = 'd'"),
-    ("app/order/shipping", "[public]\n'shipping_service.py' = 'd'"),
-];
-
-const CODE: [&str; 29] = [
-    "app/api.py",
-    "app/app_main.py",
-    "app/logging/logger.py",
-    "app/user/user_profile.py",
-    "app/user/password_hash.py",
-    "app/order/order_service.py",
-    "app/order/validators/amount_validator.py",
-    "app/order/order_test.py",
-    "app/order/payment/payment_service.py",
-    "app/order/payment/payment_cancel.py",
-    "app/order/payment/payment_result.py",
-    "app/order/payment/fee_calculator.py",
-    "app/order/payment/webhook.py",
-    "app/order/payment/routes/card/pay_page.py",
-    "app/order/payment/routes/admin/approval.py",
-    "app/order/payment/routes/admin/rules.py",
-    "app/order/payment/gateway/bank_hook.py",
-    "app/order/payment/gateway/gateway_client.py",
-    "app/order/payment/gateway/retry_policy.py",
-    "app/order/payment/bank_generated.py",
-    "app/order/refund/refund_service.py",
-    "app/order/refund/form_generated.py",
-    "app/order/shipping/shipping_service.py",
-    "app/lab/new_order.py",
-    "tests/payment/test_payment.py",
-    "tests/payment/test_events.py",
-    "tests/payment/samples_generated.py",
-    "tests/lab/test_draft.py",
-    "scripts/run.py",
-];
-
-fn path(text: &str) -> ProjectPath {
-    ProjectPath::parse(text).unwrap()
-}
-
-/// 예시 구조에서 `uses`를 검사한다. `violations`는 검사 설정에 더할 글이다.
-fn findings(uses: &UseList, violations: &str) -> Vec<Finding> {
-    let directory = tempfile::tempdir().unwrap();
-    let write = |file: &str, text: &str| {
-        let place = directory.path().join(file);
-        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
-        std::fs::write(place, text).unwrap();
-    };
-    write(SETTINGS_FILE, &format!("{SETTINGS}{violations}"));
-    for (boundary, text) in INTERFACES {
-        write(&format!("{boundary}/_interface.toml"), &format!("role = 'r'\n{text}\n"));
-    }
-    for file in CODE {
-        write(file, "");
-    }
-    let files = ProjectFiles::scan(directory.path(), SETTINGS_FILE).unwrap();
-    let structure = Declarations::read(&files).unwrap().structure;
-    files.write_text(&structure_record::path(&structure), &structure_record::render(&structure).unwrap()).unwrap();
-    let files = ProjectFiles::scan(directory.path(), SETTINGS_FILE).unwrap();
-    let declarations = Declarations::read(&files).unwrap();
-    assert_eq!(declarations.problems, []);
-    check(&files, &declarations, CheckedUses::Listed(uses)).unwrap()
-}
-
-/// 전용 라이브러리를 맡은 경계와 그 하위가 실제로 쓰는, 규칙에 맞는 목록. 여기에 한 가지씩 더해 본다.
-fn sound() -> UseList {
-    let gateway = "app/order/payment/gateway/gateway_client.py";
-    UseList {
-        read_files: CODE.map(path).into_iter().collect(),
-        libraries: vec![library(gateway, "acme_pay"), library(gateway, "ledger"), library("app/api.py", "web_kit")],
-        ..UseList::default()
-    }
-}
-
-fn library(user: &str, name: &str) -> LibraryUse {
-    LibraryUse { user: path(user), line: 1, library: name.to_owned() }
-}
-
-fn file_use(user: &str, line: u32, name: Option<&str>, used: &str) -> FileUse {
-    let hidden = name.is_some_and(|name| name.starts_with('_'));
-    FileUse { user: path(user), line, name: name.map(str::to_owned), used: path(used), hidden }
-}
-
-fn codes(found: &[Finding]) -> Vec<&str> {
-    found.iter().map(|finding| finding.code.as_str()).collect()
-}
+use crate::actual_uses::use_list::uses::{ExposedType, TypeSource, UseList};
+use crate::violations::finding::FindingKind;
+use crate::violations::tests::example_project::{
+    at, codes, file_use, findings, library, mention, path, sound, unresolved,
+};
 
 #[test]
 fn each_use_is_judged_by_the_boundary_and_the_kind_of_code() {
@@ -185,7 +54,7 @@ fn each_use_is_judged_by_the_boundary_and_the_kind_of_code() {
         ("scripts/run.py", order, Some("owner_unknown")),
         (order, "scripts/run.py", Some("owner_unknown")),
     ] {
-        let uses = UseList { uses: vec![file_use(user, 1, Some("name"), used)], ..sound() };
+        let uses = UseList { uses: [file_use(user, 1, Some("name"), used)].into(), ..sound() };
         assert_eq!(codes(&findings(&uses, "")), expected.as_slice(), "{user} -> {used}");
     }
 }
@@ -193,17 +62,18 @@ fn each_use_is_judged_by_the_boundary_and_the_kind_of_code() {
 #[test]
 fn uses_of_one_file_are_reported_together() {
     let (order, fee) = ("app/order/order_service.py", "app/order/payment/fee_calculator.py");
-    let uses = vec![
+    let mut uses = sound();
+    uses.uses.extend([
         file_use(order, 9, Some("round_up"), fee),
         file_use(order, 4, Some("calc_fee"), fee),
         file_use(order, 7, Some("calc_fee"), fee),
-    ];
-    let found = findings(&UseList { uses: uses.clone(), ..sound() }, "");
+    ]);
+    let found = findings(&uses, "");
     assert_eq!((codes(&found), found[0].line), (vec!["not_published"], Some(4)));
     assert!(found[0].message.contains(&format!("`calc_fee`, `round_up` in `{fee}`")), "{}", found[0].message);
 
-    let whole = [uses, vec![file_use(order, 2, None, fee)]].concat();
-    let found = findings(&UseList { uses: whole, ..sound() }, "");
+    uses.uses.insert(file_use(order, 2, None, fee));
+    let found = findings(&uses, "");
     assert!(found[0].message.starts_with(&format!("Uses `{fee}`")), "{}", found[0].message);
 }
 
@@ -212,12 +82,12 @@ fn a_hidden_name_is_private_even_in_an_open_file() {
     let (order, refund) = ("app/order/order_service.py", "app/order/refund/refund_service.py");
     let payment = "app/order/payment/payment_service.py";
     for user in [order, refund, "app/order/order_test.py"] {
-        let uses = vec![file_use(user, 1, Some("pay"), payment), file_use(user, 2, Some("_retry"), payment)];
+        let uses = [file_use(user, 1, Some("pay"), payment), file_use(user, 2, Some("_retry"), payment)].into();
         let found = findings(&UseList { uses, ..sound() }, "");
         assert_eq!(codes(&found), ["hidden_name_used"], "{user}");
         assert!(!found[0].message.contains("`pay`"), "{}", found[0].message);
     }
-    let inside = vec![file_use("app/order/payment/webhook.py", 1, Some("_retry"), payment)];
+    let inside = [file_use("app/order/payment/webhook.py", 1, Some("_retry"), payment)].into();
     assert_eq!(findings(&UseList { uses: inside, ..sound() }, ""), []);
 }
 
@@ -236,7 +106,7 @@ fn a_private_library_stays_in_its_boundary() {
         uses.libraries.extend([library(user, "Acme-Pay"), library(user, "requests")]);
         assert_eq!(codes(&findings(&uses, "")), expected.as_slice(), "{user}");
     }
-    let unused = UseList { libraries: vec![library(order, "requests")], ..sound() };
+    let unused = UseList { libraries: [library(order, "requests")].into(), ..sound() };
     assert_eq!(codes(&findings(&unused, "")), ["private_library_unused"; 3]);
 }
 
@@ -244,7 +114,7 @@ fn a_private_library_stays_in_its_boundary() {
 fn a_type_in_a_public_file_must_be_usable_by_its_users() {
     let service = "app/order/payment/payment_service.py";
     let result = "app/order/payment/payment_result.py";
-    let file = |file: &str| TypeSource::File(path(file));
+    let file = |file: &str| TypeSource::File { path: path(file), hidden: false };
     let gateway = "app/order/payment/gateway/gateway_client.py";
     let (webhook, fee) = ("app/order/payment/webhook.py", "app/order/payment/fee_calculator.py");
     let generated = "app/order/payment/bank_generated.py";
@@ -293,13 +163,13 @@ fn a_type_in_a_public_file_must_be_usable_by_its_users() {
         let exposed = exposed_type(exposing, defined);
         let uses = user.map(|user| file_use(user, 1, Some("pay"), exposing)).into_iter().collect();
         let case = format!("{exposed:?} {user:?}");
-        let list = UseList { uses, exposed_types: vec![exposed], ..sound() };
+        let list = UseList { uses, exposed_types: [exposed].into(), ..sound() };
         assert_eq!(codes(&findings(&list, "")), expected.as_slice(), "{case}");
     }
 }
 
 fn exposed_type(exposing: &str, defined: TypeSource) -> ExposedType {
-    ExposedType { file: path(exposing), line: 5, name: "pay".to_owned(), defined, hidden: false, raised: false }
+    ExposedType { file: path(exposing), line: at(5), name: "pay".to_owned(), defined, raised: false }
 }
 
 #[test]
@@ -314,8 +184,8 @@ fn a_hidden_type_is_private_even_in_an_open_file() {
         // 타입을 숨긴 경계 자신은 쓸 수 있다.
         (service, "app/order/order_service.py", None),
     ] {
-        let exposed = ExposedType { hidden: true, ..exposed_type(exposing, TypeSource::File(path(defined_in))) };
-        let list = UseList { exposed_types: vec![exposed], ..sound() };
+        let exposed = exposed_type(exposing, TypeSource::File { path: path(defined_in), hidden: true });
+        let list = UseList { exposed_types: [exposed].into(), ..sound() };
         assert_eq!(codes(&findings(&list, "")), expected.as_slice(), "{exposing} {defined_in}");
     }
 }
@@ -323,17 +193,17 @@ fn a_hidden_type_is_private_even_in_an_open_file() {
 #[test]
 fn an_error_raised_inside_is_left_to_judgement() {
     let service = "app/order/payment/payment_service.py";
-    let file = |file: &str| TypeSource::File(path(file));
-    for (defined, hidden, expected) in [
-        (file("app/order/payment/payment_result.py"), false, None),
-        (file("app/order/payment/payment_result.py"), true, Some("raised_type_not_usable")),
-        (file("app/order/payment/fee_calculator.py"), false, Some("raised_type_not_usable")),
-        (TypeSource::Library("acme_pay".to_owned()), false, Some("raised_type_not_usable")),
-        (TypeSource::Library("requests".to_owned()), false, None),
+    let file = |file: &str, hidden: bool| TypeSource::File { path: path(file), hidden };
+    for (defined, expected) in [
+        (file("app/order/payment/payment_result.py", false), None),
+        (file("app/order/payment/payment_result.py", true), Some("raised_type_not_usable")),
+        (file("app/order/payment/fee_calculator.py", false), Some("raised_type_not_usable")),
+        (TypeSource::Library("acme_pay".to_owned()), Some("raised_type_not_usable")),
+        (TypeSource::Library("requests".to_owned()), None),
     ] {
-        let exposed = ExposedType { hidden, raised: true, ..exposed_type(service, defined) };
+        let exposed = ExposedType { raised: true, ..exposed_type(service, defined) };
         let case = format!("{exposed:?}");
-        let found = findings(&UseList { exposed_types: vec![exposed], ..sound() }, "");
+        let found = findings(&UseList { exposed_types: [exposed].into(), ..sound() }, "");
         assert_eq!(codes(&found), expected.as_slice(), "{case}");
         assert!(found.iter().all(|one| one.kind == FindingKind::Unjudged), "{case}");
     }
@@ -344,31 +214,45 @@ fn a_listed_violation_passes_until_it_is_gone() {
     let (order, fee) = ("app/order/order_service.py", "app/order/payment/fee_calculator.py");
     let listed = |used: &str| format!("[[violations]]\nuser = '{order}'\n{used}\nreason = 'r'\nfix_when = 'w'\n");
     let by_file = listed(&format!("used = '{fee}'"));
-    let using = UseList { uses: vec![file_use(order, 1, Some("calc_fee"), fee)], ..sound() };
+    let using = UseList { uses: [file_use(order, 1, Some("calc_fee"), fee)].into(), ..sound() };
     assert_eq!(findings(&using, &by_file), []);
     assert_eq!(findings(&using, &by_file.repeat(2)), [], "같은 위반을 두 번 적었어도 없어진 것이 아니다");
     assert_eq!(codes(&findings(&sound(), &by_file)), ["listed_violation_gone"]);
 
-    let other = UseList { uses: vec![file_use("app/app_main.py", 1, Some("calc_fee"), fee)], ..sound() };
+    let other = UseList { uses: [file_use("app/app_main.py", 1, Some("calc_fee"), fee)].into(), ..sound() };
     assert_eq!(codes(&findings(&other, &by_file)), ["not_published", "listed_violation_gone"]);
 
     let mut library_use = sound();
-    library_use.libraries.push(library(order, "acme_pay"));
+    library_use.libraries.insert(library(order, "acme_pay"));
     assert_eq!(findings(&library_use, &listed("library = 'Acme-Pay'")), []);
 
-    // 쓰는 파일을 읽지 않았으면 없어졌는지 알 수 없다.
+    // 쓰는 파일을 읽지 않았거나 그 안에 알아내지 못한 곳이 있으면, 없어졌는지 알 수 없다.
     let mut unread = sound();
     unread.read_files.remove(&path(order));
-    assert_eq!(findings(&unread, &by_file), []);
+    assert_eq!(codes(&findings(&unread, &by_file)), ["files_not_read"]);
+    let mut unclear = sound();
+    unclear.unresolved.insert(unresolved(order, 8));
+    assert_eq!(codes(&findings(&unclear, &by_file)), ["unresolved"]);
 }
 
 #[test]
-fn what_cannot_be_judged_is_never_passed_silently() {
-    let unresolved = |file: &str| Unresolved { file: path(file), line: 8, reason: "built at run time".to_owned() };
-    let list = UseList {
-        unresolved: vec![unresolved("app/order/order_service.py"), unresolved("app/lab/new_order.py")],
-        ..sound()
-    };
-    let found = findings(&list, "");
-    assert_eq!((codes(&found), found[0].line), (vec!["unresolved"], Some(8)));
+fn a_state_is_handled_only_by_the_code_of_its_owner() {
+    for (file, state, expected) in [
+        ("app/order/validators/amount_validator.py", "table: orders", None),
+        // 하위도 소유한 경계에 속한 코드가 아니다.
+        ("app/order/payment/payment_service.py", "table: orders", Some("state_named_elsewhere")),
+        ("app/app_main.py", "table: orders", Some("state_named_elsewhere")),
+        ("tests/payment/test_payment.py", "table: orders", Some("state_named_elsewhere")),
+        ("scripts/run.py", "table: orders", Some("state_named_elsewhere")),
+        ("app/lab/new_order.py", "table: orders", None),
+        ("app/user/user_profile.py", "table: members", Some("state_not_owned")),
+    ] {
+        let mut list = sound();
+        list.states.extend([mention(file, 9, state), mention(file, 7, state)]);
+        let found = findings(&list, "");
+        assert_eq!(codes(&found), expected.as_slice(), "{file} {state}");
+        assert!(found.iter().all(|one| (one.kind, one.line) == (FindingKind::Unjudged, Some(7))), "{file} {state}");
+    }
+    let unnamed = UseList { states: [].into(), ..sound() };
+    assert_eq!(codes(&findings(&unnamed, "")), ["state_not_found"]);
 }

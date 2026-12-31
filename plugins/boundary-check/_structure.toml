@@ -11,7 +11,7 @@ checker = "규칙 검사기: 프로젝트의 파일을 읽어 디렉터리 경�
 "checker/src/violations" = "어긋난 곳: 선언한 구조와 실제 사용을 비교해 규칙에 어긋난 곳을 찾고, 까닭과 푸는 방법을 알린다"
 
 [owned_state]
-"disk: project directory" = "checker/src/project_files"
+"disk: std::fs" = "checker/src/project_files"
 "file: _interface.toml" = "checker/src/declared_structure"
 "file: _structure.toml" = "checker/src/declared_structure"
 "file: boundary-check.toml" = "checker/src/declared_structure"

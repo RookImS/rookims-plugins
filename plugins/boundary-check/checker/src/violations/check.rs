@@ -1,5 +1,7 @@
 //! 선언과 실제 사용에서 규칙에 어긋난 곳을 모두 찾는다.
 
+use std::num::NonZeroU32;
+
 use crate::actual_uses::use_list::uses::UseList;
 use crate::declared_structure::declaration_files::settings::SETTINGS_FILE;
 use crate::declared_structure::declaration_problem::DeclarationProblem;
@@ -10,7 +12,7 @@ use crate::violations::finding::{Finding, MessageError};
 use crate::violations::judgement::library_uses::PrivateLibraries;
 use crate::violations::judgement::listed_violations::ListedViolations;
 use crate::violations::judgement::use_problem::{FoundUse, UseProblem};
-use crate::violations::judgement::{exposed_types, file_uses, library_uses};
+use crate::violations::judgement::{exposed_types, file_uses, library_uses, list_coverage, states};
 use crate::violations::message_templates::Templates;
 
 /// 코드가 실제로 쓰는 것을 어떻게 볼지.
@@ -85,12 +87,14 @@ fn use_problems(files: &ProjectFiles, declarations: &Declarations, uses: &UseLis
             found.push(problem);
         }
     }
+    found.extend(states::problems(uses, settings, structure));
     let unresolved = uses.unresolved.iter().filter(|one| !settings.is_experiment(&one.file));
     found.extend(unresolved.map(|one| FoundUse {
         file: one.file.clone(),
-        line: Some(one.line),
+        line: one.line.map(NonZeroU32::get),
         problem: UseProblem::Unresolved { reason: one.reason.clone() },
     }));
+    found.extend(list_coverage::problems(uses, files, settings, structure));
     found.extend(listed.gone(uses, files));
     found.extend(private.unused(uses, structure));
     found

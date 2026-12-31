@@ -29,7 +29,7 @@ pub(in crate::violations) fn problems<'a>(
                 return None;
             }
             let problem = problem(exposed, &users, structure, private)?;
-            let found = FoundUse { file: exposed.file.clone(), line: Some(exposed.line), problem };
+            let found = FoundUse { file: exposed.file.clone(), line: Some(exposed.line.get()), problem };
             Some((&exposed.defined, found))
         })
         .collect()
@@ -60,7 +60,7 @@ fn problem(
         TypeSource::Library(library) => {
             library_type_problem(exposed, library, private.owner(library)?, users, structure)
         }
-        TypeSource::File(defined_in) => file_type_problem(exposed, defined_in, users, structure),
+        TypeSource::File { path, hidden } => file_type_problem(exposed, path, *hidden, users, structure),
     }
 }
 
@@ -87,6 +87,7 @@ fn library_type_problem(
 fn file_type_problem(
     exposed: &ExposedType,
     defined_in: &ProjectPath,
+    hidden: bool,
     users: &BTreeSet<&ProjectPath>,
     structure: &Structure,
 ) -> Option<UseProblem> {
@@ -97,7 +98,7 @@ fn file_type_problem(
     };
     let refused = |user: &ProjectPath| structure.refusal(user, defined_in).is_some();
     // 숨긴 타입은 공개 파일에 있어도 그 경계 밖에서 쓰지 않는다(규칙 3.1절). 파일부터 쓸 수 없으면 그것만 알린다.
-    let only_hidden = exposed.hidden && !users.iter().any(|user| refused(user));
+    let only_hidden = hidden && !users.iter().any(|user| refused(user));
     let unable = users.iter().filter(|user| if only_hidden { **user != owner } else { refused(user) });
     let unable: Vec<String> = unable.map(|user| format!("`{user}`")).collect();
     if unable.is_empty() {

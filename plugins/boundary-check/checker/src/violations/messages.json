@@ -302,17 +302,53 @@
     "message": "Uses {thing}, but `{unowned}` belongs to no boundary, so this cannot be judged.",
     "fix": "Say which boundary it belongs to in `[belongs_to]` of boundary-check.toml, or widen `top`."
   },
+  "state_named_elsewhere": {
+    "kind": "unjudged",
+    "rule": "3.6",
+    "message": "Names the state `{state}`, which only the code of `{owner}` may read or change directly.",
+    "fix": "If this code reads or changes the state, use what `{owner}` publishes instead. If only the name is the same, nothing needs fixing."
+  },
+  "state_not_owned": {
+    "kind": "unjudged",
+    "rule": "3.6",
+    "message": "Names the state `{state}`, but no interface file says which boundary owns it.",
+    "fix": "Write it in `[owned_state]` of the boundary that owns it."
+  },
+  "state_not_found": {
+    "kind": "notice",
+    "rule": "3.6",
+    "message": "No code names the state `{state}`.",
+    "fix": "Write the name the way it appears in the code, or remove the entry if the state is gone."
+  },
   "unresolved": {
     "kind": "unjudged",
     "rule": "10",
-    "message": "What this line uses cannot be told from the code: {reason}.",
-    "fix": "Read the line and judge it by the rules yourself."
+    "message": "What this code uses cannot be told by reading it: {reason}.",
+    "fix": "Look at the code and judge it by the rules yourself."
   },
   "uses_not_checked": {
     "kind": "unjudged",
     "rule": "3.1",
     "message": "Only the declarations were checked. What the code uses was not.",
     "fix": "Pass the list of uses with `--uses`, or use `--declarations-only` when that is all you need."
+  },
+  "listed_files_missing": {
+    "kind": "unjudged",
+    "rule": "3",
+    "message": "The list of uses names files that are not in the project: {files}. It was made from other code, or its paths do not start at the project directory.",
+    "fix": "Make the list again from the code as it is now, with paths from the project directory."
+  },
+  "files_not_read": {
+    "kind": "unjudged",
+    "rule": "3",
+    "message": "The list of uses leaves out files of a kind it reads: {files}. What they use was not checked.",
+    "fix": "Make the list again so that it reads them too. If a file cannot be read, put it in `unresolved` with the reason."
+  },
+  "kinds_not_read": {
+    "kind": "notice",
+    "rule": "3",
+    "message": "The list of uses reads no file of these kinds: {kinds}. What they use was not checked.",
+    "fix": "If files of these kinds can refer to other files, as templates do, check them against the rules yourself."
   },
   "listed_violation_gone": {
     "kind": "notice",

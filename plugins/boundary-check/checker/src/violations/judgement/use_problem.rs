@@ -49,10 +49,22 @@ pub(in crate::violations) enum UseProblem {
     UntypedExposed { name: String },
     /// 어느 경계에도 속하지 않는 파일과 경계에 속한 파일 사이의 사용이라 판정할 수 없다.
     OwnerUnknown { thing: String, unowned: String },
+    /// 상태를 소유하지 않은 경계의 코드에 그 이름이 나온다. 이름만 같을 수도 있다.
+    StateNamedElsewhere { state: String, owner: String },
+    /// 어느 경계도 소유한다고 적지 않은 상태의 이름이 나온다.
+    StateNotOwned { state: String },
+    /// 소유한다고 적은 상태의 이름이 코드에 나오지 않는다.
+    StateNotFound { state: String },
     /// 무엇을 쓰는지 코드만 읽어서는 알 수 없다.
     Unresolved { reason: String },
     /// 코드가 쓰는 것을 보지 않았다.
     UsesNotChecked {},
+    /// 사용 목록에 적힌 파일이 프로젝트에 없다. 옛 코드나 다른 디렉터리를 기준으로 만든 목록이다.
+    ListedFilesMissing { files: String },
+    /// 사용 목록이 읽는 종류의 파일인데 빠졌다.
+    FilesNotRead { files: String },
+    /// 사용 목록이 이런 종류의 파일은 읽지 않는다.
+    KindsNotRead { kinds: String },
     /// 목록에 적은 위반이 더는 없다.
     ListedViolationGone { user: String, used: String },
     /// 전용으로 적은 라이브러리를 아무도 쓰지 않는다.

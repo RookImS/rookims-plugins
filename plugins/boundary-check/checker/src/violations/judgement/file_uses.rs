@@ -1,6 +1,6 @@
 //! 다른 파일을 쓰는 것이 규칙에 맞는지 판정한다(규칙 3.1절, 3.7절).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::actual_uses::use_list::uses::FileUse;
 use crate::declared_structure::access::structure::{Refusal, Structure};
@@ -17,7 +17,7 @@ struct UsedPair<'a> {
 
 /// 규칙에 맞지 않는 것과, 그때 쓰이는 파일. 같은 두 파일 사이의 것은 한 번만 알린다.
 pub(in crate::violations) fn problems(
-    uses: &[FileUse],
+    uses: &BTreeSet<FileUse>,
     settings: &Settings,
     structure: &Structure,
 ) -> Vec<(ProjectPath, FoundUse)> {
@@ -30,7 +30,7 @@ pub(in crate::violations) fn problems(
         .map(|((user, used), places)| UsedPair { user, used, places })
         .filter_map(|pair| {
             let problem = pair.problem(settings, structure)?;
-            let line = pair.places.iter().map(|place| place.line).min();
+            let line = pair.places.iter().map(|place| place.line.get()).min();
             Some((pair.used.clone(), FoundUse { file: pair.user.clone(), line, problem }))
         })
         .collect()
@@ -88,7 +88,8 @@ impl UsedPair<'_> {
     }
 
     fn hidden_name_used(&self, owner: &ProjectPath) -> Option<UseProblem> {
-        let hidden: Vec<&FileUse> = self.places.iter().copied().filter(|place| place.hidden).collect();
+        let is_hidden = |place: &&FileUse| place.item.as_ref().is_some_and(|item| item.hidden);
+        let hidden: Vec<&FileUse> = self.places.iter().copied().filter(is_hidden).collect();
         (!hidden.is_empty())
             .then(|| UseProblem::HiddenNameUsed { thing: thing(&hidden, self.used), owner: owner.to_string() })
     }
@@ -104,7 +105,8 @@ impl UsedPair<'_> {
 
 /// 쓰는 이름들과 파일을 함께 적은 글. 파일을 통째로 쓰는 곳이 있으면 파일만 적는다.
 fn thing(places: &[&FileUse], used: &ProjectPath) -> String {
-    let names: Option<Vec<&str>> = places.iter().map(|place| place.name.as_deref()).collect();
+    let names: Option<Vec<&str>> =
+        places.iter().map(|place| place.item.as_ref().map(|item| item.name.as_str())).collect();
     match names {
         Some(mut names) => {
             names.sort_unstable();

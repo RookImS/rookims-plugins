@@ -1,5 +1,7 @@
 //! 사용을 판정하기 전에 갖춰야 할 것이 없을 때, 그 사실을 알리는지 본다.
 
+use std::num::NonZeroU32;
+
 use crate::actual_uses::use_list::uses::{FileUse, UseList};
 use crate::declared_structure::declaration_files::settings::SETTINGS_FILE;
 use crate::declared_structure::declarations::Declarations;
@@ -22,14 +24,9 @@ fn codes(user_interface: &str, uses: for<'a> fn(&'a UseList) -> CheckedUses<'a>)
     }
     let files = ProjectFiles::scan(directory.path(), SETTINGS_FILE).unwrap();
     let path = |text: &str| ProjectPath::parse(text).unwrap();
-    let one = FileUse {
-        user: path("app/main.py"),
-        line: 1,
-        name: None,
-        used: path("app/user/password_hash.py"),
-        hidden: false,
-    };
-    let list = UseList { uses: vec![one], ..UseList::default() };
+    let (main, hash) = (path("app/main.py"), path("app/user/password_hash.py"));
+    let one = FileUse { user: main.clone(), line: NonZeroU32::MIN, used: hash.clone(), item: None };
+    let list = UseList { read_files: [main, hash].into(), uses: [one].into(), ..UseList::default() };
     let found = check(&files, &Declarations::read(&files).unwrap(), uses(&list)).unwrap();
     found.into_iter().map(|finding| finding.code).collect()
 }

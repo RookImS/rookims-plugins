@@ -46,8 +46,9 @@ fn output(directory: &Path, arguments: &[&str], input: &str) -> Output {
 /// `app/main.py`가 `used`를 쓰는 목록.
 fn list(used: &str, unresolved: &str) -> String {
     format!(
-        r#"{{"version": 1, "read_files": ["app/main.py"], "libraries": [], "exposed_types": [], "unresolved": [{unresolved}],
-        "uses": [{{"user": "app/main.py", "line": 7, "name": "find", "used": "{used}", "hidden": false}}]}}"#
+        r#"{{"version": 1, "read_files": ["app/main.py", "app/user/profile.py", "app/user/password.py", "tests/user/test_profile.py"],
+        "uses": [{{"user": "app/main.py", "line": 7, "used": "{used}", "item": {{"name": "find", "hidden": false}}}}],
+        "libraries": [], "exposed_types": [], "states": [], "unresolved": [{unresolved}]}}"#
     )
 }
 

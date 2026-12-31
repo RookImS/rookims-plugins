@@ -12,7 +12,7 @@ use boundary_check::declared_structure::declaration_files::settings::SETTINGS_FI
 use boundary_check::declared_structure::declaration_problem::DeclarationProblem;
 use boundary_check::declared_structure::declarations::{DeclarationError, Declarations};
 use boundary_check::declared_structure::overview::{structure_diagram, structure_record};
-use boundary_check::project_files::files::{ProjectFiles, find_project};
+use boundary_check::project_files::files::{ProjectFiles, find_project, read_text_at};
 use boundary_check::project_files::project_path::ProjectPath;
 use boundary_check::violations::check::{CheckedUses, check, declaration_findings};
 use boundary_check::violations::finding::{Finding, FindingKind, MessageError};
@@ -146,7 +146,7 @@ fn read_uses(place: &Path) -> Result<UseList, Box<dyn Error>> {
     if place == Path::new("-") {
         io::stdin().read_to_string(&mut text)?;
     } else {
-        text = std::fs::read_to_string(place).map_err(|error| format!("{}: {error}", place.display()))?;
+        text = read_text_at(place)?;
     }
     Ok(UseList::from_json(&text).map_err(|error| format!("{}: {error}", place.display()))?)
 }
