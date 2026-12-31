@@ -67,8 +67,10 @@ impl ModuleFiles {
             let name = folder.file_name().to_owned();
             children.entry(above).or_default().insert(name, package.map_or(Module::Folder(folder), Module::File));
         }
-        // 이름이 같으면 Python처럼 패키지, 파일, 폴더의 차례로 고른다. `x.py`는 `x.pyi`보다 먼저 나온다.
-        for file in own.iter().filter(|file| !is_package_file(file)) {
+        // 이름이 같으면 Python처럼 패키지, 파일, 폴더의 차례로 고른다. 타입만 적은 파일은 코드를 담은 파일이 없을 때만 고른다.
+        let (stubs, code): (Vec<_>, Vec<_>) =
+            own.iter().filter(|file| !is_package_file(file)).partition(|file| is_stub(file));
+        for file in code.into_iter().chain(stubs) {
             let siblings = children.entry(file.parent().unwrap_or_default()).or_default();
             if !matches!(siblings.get(module_name(file)), Some(Module::File(_))) {
                 siblings.insert(module_name(file).to_owned(), Module::File(file.clone()));
@@ -255,7 +257,7 @@ fn is_stub(file: &ProjectPath) -> bool {
 }
 
 fn is_python(file: &ProjectPath) -> bool {
-    matches!(file.extension(), Some("py" | "pyi"))
+    matches!(file.extension(), Some("py" | "pyw" | "pyi"))
 }
 
 fn is_package_file(file: &ProjectPath) -> bool {

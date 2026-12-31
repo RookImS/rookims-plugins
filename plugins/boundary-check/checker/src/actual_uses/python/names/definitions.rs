@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use crate::actual_uses::python::libraries::known_libraries::{KnownLibraries, is_standard};
+use crate::actual_uses::python::names::exports::Exported;
 use crate::actual_uses::python::names::module_files::{Found, Module, ModuleFiles, submodules};
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin, is_dunder};
 use crate::project_files::files::ProjectFiles;
@@ -41,12 +42,14 @@ pub(in crate::actual_uses::python) struct Definitions<'a> {
     files: &'a ProjectFiles,
     modules: &'a ModuleFiles,
     libraries: KnownLibraries,
-    names: HashMap<ProjectPath, BoundNames>,
+    pub(super) names: HashMap<ProjectPath, BoundNames>,
     /// (불러오는 파일의 디렉터리, 점 없이 적은 이름)마다 찾은 것. 같은 디렉터리의 파일에서는 같은 것을 가리키므로 한 번만 찾는다. 다만
     /// 자기 이름을 불러오는 파일은 자기를 빼고 찾으므로, 디렉터리 대신 그 파일로 적는다.
     found: RefCell<HashMap<(ProjectPath, String), Target>>,
     /// 디렉터리마다 디스크에 있는 이름. 파일마다 디스크를 다시 읽지 않게 한다.
     on_disk: RefCell<HashMap<ProjectPath, BTreeSet<String>>>,
+    /// 파일마다 `__all__`로 내보내는 이름. 쓰는 이름마다 다시 따라가지 않게 한다.
+    pub(super) exported: RefCell<HashMap<ProjectPath, Exported>>,
 }
 
 /// 따라가는 동안 이미 본 이름. 서로를 불러오는 모듈에서 끝없이 돌지 않게 한다.
@@ -60,7 +63,8 @@ impl<'a> Definitions<'a> {
         libraries: KnownLibraries,
         names: HashMap<ProjectPath, BoundNames>,
     ) -> Self {
-        Self { files, modules, libraries, names, found: RefCell::default(), on_disk: RefCell::default() }
+        let (found, on_disk, exported) = (RefCell::default(), RefCell::default(), RefCell::default());
+        Self { files, modules, libraries, names, found, on_disk, exported }
     }
 
     /// `importer`에 적은 모듈의 이름이 가리키는 것.
@@ -156,11 +160,6 @@ impl<'a> Definitions<'a> {
         self.follow(file, name, origin, &mut Seen::new())
     }
 
-    /// 언어의 관례로 숨긴 이름인지(규칙 2.1절).
-    pub(in crate::actual_uses::python) fn hides(&self, file: &ProjectPath, name: &str) -> bool {
-        self.names.get(file).map_or(name.starts_with('_') && !is_dunder(name), |names| names.hides(name))
-    }
-
     /// 읽은 파일의 모듈 범위에서 묶은 이름.
     pub(in crate::actual_uses::python) fn names(&self, file: &ProjectPath) -> Option<&BoundNames> {
         self.names.get(file)
@@ -238,6 +237,19 @@ impl<'a> Definitions<'a> {
         }
     }
 
+    /// `file`의 값 `name`이 라이브러리의 것에 이름만 새로 붙인 것이면(예: `load = importlib.import_module`), 그 라이브러리의 이름.
+    pub(in crate::actual_uses::python) fn library_behind(&self, file: &ProjectPath, name: &str) -> Option<String> {
+        let origins = self.names.get(file)?.get(name)?.iter();
+        let aliases = origins.filter_map(|origin| if let Origin::Alias(names) = origin { Some(names) } else { None });
+        let library = |target| if let Target::Library(library) = target { Some(library) } else { None };
+        aliases.flat_map(|names| self.in_module(file, names)).find_map(library)
+    }
+
+    /// `file`의 모듈 범위에서, 점으로 이은 `names`가 가리키는 것.
+    pub(super) fn in_module(&self, file: &ProjectPath, names: &[String]) -> BTreeSet<Target> {
+        self.attributes(Target::Module(Module::File(file.clone())), names)
+    }
+
     /// 모듈을 가리키는 `target`에서 속성을 차례로 따라간다. 모듈이 아닌 것에 닿으면 거기에서 멈춘다.
     pub(in crate::actual_uses::python) fn attributes(&self, target: Target, names: &[String]) -> BTreeSet<Target> {
         let mut targets: BTreeSet<Target> = [target].into();
@@ -264,13 +276,6 @@ impl<'a> Definitions<'a> {
             }
         }
         if found.is_empty() { from_libraries } else { found }
-    }
-
-    fn exports(&self, module: &Module, name: &str) -> bool {
-        match module {
-            Module::File(file) => self.names.get(file).is_some_and(|names| names.exports(name)),
-            Module::Folder(_) => false,
-        }
     }
 
     /// 버전 관리에서 뺀 파일(예: 생성한 코드)은 목록에 없지만 디스크에 있을 수 있다. 위쪽 디렉터리를 기준으로, 패키지가

@@ -1,32 +1,82 @@
 {
-  "$comment": "Functions whose arguments decide which code is loaded, by the name they are imported by. `builtins` holds the names that need no import.",
-  "load_by_name": [
-    "builtins.__import__",
-    "django.utils.module_loading.import_string",
-    "importlib.import_module",
-    "mock.patch",
-    "pkgutil.resolve_name",
-    "pydoc.locate",
-    "runpy.run_module",
-    "unittest.mock.patch"
-  ],
+  "$comment": "Functions that decide which code is loaded, by the name they are imported by. `builtins` holds the names that need no import. In `load_by_name`, `parameter` is the first parameter, which holds the name of the code. `may_be_absent` marks a function that is also asked whether there is such code at all, and `or_object` one that takes the object itself as well. In `name_attribute`, the first parameter holds an object and the second the name of its attribute. `import_machinery` holds the modules that exist to load code (the chapter 'Importing Modules' of the Python library reference): what is neither named above nor in `loads_nothing` counts as loading code that is not named where it is used.",
+  "load_by_name": {
+    "builtins.__import__": {"parameter": "name"},
+    "django.utils.module_loading.import_string": {"parameter": "dotted_path"},
+    "importlib.__import__": {"parameter": "name"},
+    "importlib.find_loader": {"parameter": "name", "may_be_absent": true},
+    "importlib.import_module": {"parameter": "name"},
+    "importlib.util.find_spec": {"parameter": "name", "may_be_absent": true},
+    "mock.patch": {"parameter": "target"},
+    "mock.patch.dict": {"parameter": "in_dict", "or_object": true},
+    "mock.patch.multiple": {"parameter": "target", "or_object": true},
+    "pkgutil.find_loader": {"parameter": "fullname", "may_be_absent": true},
+    "pkgutil.get_loader": {"parameter": "module_or_name", "may_be_absent": true, "or_object": true},
+    "pkgutil.resolve_name": {"parameter": "name"},
+    "pydoc.locate": {"parameter": "path"},
+    "runpy.run_module": {"parameter": "mod_name"},
+    "unittest.mock.patch": {"parameter": "target"},
+    "unittest.mock.patch.dict": {"parameter": "in_dict", "or_object": true},
+    "unittest.mock.patch.multiple": {"parameter": "target", "or_object": true}
+  },
   "cannot_tell": [
     "builtins.eval",
     "builtins.exec",
-    "importlib.machinery.SourceFileLoader",
     "importlib.metadata.entry_points",
-    "importlib.util.spec_from_file_location",
     "importlib_metadata.entry_points",
-    "pkg_resources.iter_entry_points",
-    "runpy.run_path"
+    "pkg_resources.iter_entry_points"
   ],
-  "name_attribute": [
-    "builtins.delattr",
-    "builtins.getattr",
-    "builtins.hasattr",
-    "builtins.setattr",
-    "mock.patch.object",
-    "unittest.mock.patch.object"
-  ],
-  "name_fixtures": ["pytest.mark.usefixtures"]
+  "name_attribute": {
+    "builtins.delattr": ["object", "name"],
+    "builtins.getattr": ["object", "name"],
+    "builtins.hasattr": ["object", "name"],
+    "builtins.setattr": ["object", "name"],
+    "mock.patch.object": ["target", "attribute"],
+    "unittest.mock.patch.object": ["target", "attribute"]
+  },
+  "name_fixtures": ["pytest.mark.usefixtures"],
+  "import_machinery": {
+    "modules": [
+      "imp",
+      "importlib",
+      "importlib.abc",
+      "importlib.machinery",
+      "importlib.util",
+      "pkgutil",
+      "runpy",
+      "zipimport"
+    ],
+    "loads_nothing": [
+      "importlib.invalidate_caches",
+      "importlib.machinery.BYTECODE_SUFFIXES",
+      "importlib.machinery.BuiltinImporter",
+      "importlib.machinery.DEBUG_BYTECODE_SUFFIXES",
+      "importlib.machinery.EXTENSION_SUFFIXES",
+      "importlib.machinery.FrozenImporter",
+      "importlib.machinery.ModuleSpec",
+      "importlib.machinery.OPTIMIZED_BYTECODE_SUFFIXES",
+      "importlib.machinery.SOURCE_SUFFIXES",
+      "importlib.machinery.all_suffixes",
+      "importlib.metadata",
+      "importlib.reload",
+      "importlib.resources",
+      "importlib.util.LazyLoader",
+      "importlib.util.MAGIC_NUMBER",
+      "importlib.util.cache_from_source",
+      "importlib.util.decode_source",
+      "importlib.util.module_from_spec",
+      "importlib.util.resolve_name",
+      "importlib.util.source_from_cache",
+      "importlib.util.source_hash",
+      "importlib.util.spec_from_loader",
+      "pkgutil.ModuleInfo",
+      "pkgutil.extend_path",
+      "pkgutil.get_data",
+      "pkgutil.get_importer",
+      "pkgutil.iter_importers",
+      "pkgutil.iter_modules",
+      "pkgutil.read_code",
+      "zipimport.ZipImportError"
+    ]
+  }
 }

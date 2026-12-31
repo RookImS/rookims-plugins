@@ -10,6 +10,8 @@ use ruff_python_ast::{
     StmtImportFrom,
 };
 
+use crate::actual_uses::python::source::exported_names::ExportedNames;
+
 /// 코드에 적은 모듈의 이름. `from ..a.b import c`이면 `level`은 2, `path`는 `a`, `b`다.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::actual_uses::python) struct ModuleName {
@@ -39,8 +41,8 @@ pub(in crate::actual_uses::python) struct BoundNames {
     origins: HashMap<String, Vec<Origin>>,
     /// `from a import *`로 이름을 모두 가져온 모듈.
     pub(in crate::actual_uses::python) stars: Vec<ModuleName>,
-    /// `__all__`에 적은 이름. 코드만 보고 알 수 없으면 없다.
-    exported: Option<BTreeSet<String>>,
+    /// 모듈이 `__all__`로 내보내는 이름.
+    pub(in crate::actual_uses::python) exported: ExportedNames,
     /// 픽스처의 이름과 그것을 정의한 함수의 이름.
     fixtures: HashMap<String, String>,
 }
@@ -53,6 +55,7 @@ impl BoundNames {
         for name in std::mem::take(&mut found.globals_in_functions) {
             found.names.origins.entry(name).or_insert_with(|| vec![Origin::Value]);
         }
+        found.names.exported = ExportedNames::of_module(body);
         found.names
     }
 
@@ -81,17 +84,6 @@ impl BoundNames {
 
     pub(in crate::actual_uses::python) fn get(&self, name: &str) -> Option<&[Origin]> {
         self.origins.get(name).map(Vec::as_slice)
-    }
-
-    /// 언어의 관례로 숨긴 이름인지. 밑줄로 시작하거나, `__all__`이 있는데 거기에 없는 이름이다.
-    pub(in crate::actual_uses::python) fn hides(&self, name: &str) -> bool {
-        let underscored = name.starts_with('_') && !(name.starts_with("__") && name.ends_with("__"));
-        underscored || self.exported.as_ref().is_some_and(|exported| !exported.contains(name) && !is_dunder(name))
-    }
-
-    /// `from 모듈 import *`로 가져갈 수 있는 이름인지.
-    pub(in crate::actual_uses::python) fn exports(&self, name: &str) -> bool {
-        self.exported.as_ref().map_or(!name.starts_with('_'), |exported| exported.contains(name))
     }
 
     /// `name`이라는 픽스처를 정의한 함수의 이름.
@@ -157,9 +149,6 @@ impl Collector {
         match (target, dotted(value)) {
             (Expr::Name(name), Some(names)) => self.bind(&name.id, Origin::Alias(names)),
             _ => self.bind_target(target),
-        }
-        if matches!(target, Expr::Name(name) if name.id == "__all__") {
-            self.names.exported = text_items(value);
         }
     }
 
@@ -231,13 +220,6 @@ impl<'a> Visitor<'a> for Collector {
                 Some(value) => self.assign(&assign.target, value),
                 None => self.bind_target(&assign.target),
             },
-            // `__all__ += …`처럼 이어 붙이면 무엇이 들어 있는지 다 알 수 없다.
-            Stmt::AugAssign(assign) if matches!(&*assign.target, Expr::Name(name) if name.id == "__all__") => {
-                self.names.exported = match (self.names.exported.take(), text_items(&assign.value)) {
-                    (Some(first), Some(more)) => Some(first.into_iter().chain(more).collect()),
-                    _ => None,
-                };
-            }
             Stmt::TypeAlias(alias) => self.assign(&alias.name, &alias.value),
             Stmt::For(one) => self.bind_target(&one.target),
             Stmt::With(with) => {
@@ -295,16 +277,6 @@ impl<'a> Visitor<'a> for Globals {
     }
 
     fn visit_expr(&mut self, _: &'a Expr) {}
-}
-
-/// 글만 담은 목록이나 튜플의 원소. 다른 것이 섞여 있으면 `None`.
-fn text_items(value: &Expr) -> Option<BTreeSet<String>> {
-    let items = match value {
-        Expr::List(list) => &list.elts,
-        Expr::Tuple(tuple) => &tuple.elts,
-        _ => return None,
-    };
-    items.iter().map(|item| item.as_string_literal_expr().map(|text| text.value.to_str().to_owned())).collect()
 }
 
 /// 픽스처로 만드는 데코레이터면 픽스처의 이름. `name`을 따로 적지 않으면 함수의 이름이다.
