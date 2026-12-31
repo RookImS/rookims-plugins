@@ -25,6 +25,11 @@ class RenderTest(unittest.TestCase):
         self.assertIn("| `a.md` | `b.md` |  | because |\n<!-- /relations -->", once)
         self.assertEqual(replace_table(once, config), once)
 
+    def test_a_text_that_would_end_the_cell_stays_in_it(self) -> None:
+        config = parse_config(Path("."), config_data(relation("a|b.md", "c.md", part="'x | y'", why="`a | b` is\none value")))
+        self.assertIn("| `a\\|b.md` | `c.md` 'x \\| y' |  | `a \\| b` is one value |\n",
+                      replace_table("<!-- relations -->\n<!-- /relations -->\n", config) or "")
+
     def test_a_text_without_markers_has_no_place_for_the_table(self) -> None:
         self.assertIsNone(replace_table("intro\n", parse_config(Path("."), config_data(relation("a.md", "b.md")))))
 

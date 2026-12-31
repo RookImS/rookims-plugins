@@ -17,24 +17,25 @@ from typing import Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from asked import includes, mark_opened, names_file  # noqa: E402
+from asked import includes, mark_opened, names_file, unopened  # noqa: E402
 from calls import (Edit, Span, ledger_dir, read_call_start, read_ledger, record_call_end,  # noqa: E402
                    record_shell_changes, scan_shell_changes, without_other_sessions)
+from command_paths import command_paths  # noqa: E402
 from links import scan_tied  # noqa: E402
 from messages import messages_dir  # noqa: E402
 from notices import new_files_notice, read_notice_text, shell_notice  # noqa: E402
 from relations import find_roots, read_valid_configs  # noqa: E402
 from scopes import scan_scopes  # noqa: E402
 from session import (HookInput, claim_notice, emit, python_ok, read_hook_input, root_starts,  # noqa: E402
-                     take_names)
+                     take_before)
 from watched_roots import read_watched_roots, watch_start  # noqa: E402
 
 
 def shell_changes(hook_input: HookInput, directory: Path, span: Span, roots_before: Iterable[Path]) -> list[tuple[Path, str, float]]:
     """명령 구간 span 동안 바뀐 파일들을 (root, root 기준 상대 경로, 수정 시각)으로 찾는다.
 
-    세션의 기본 위치와, 명령을 시작할 때 보던 root(roots_before, 이 세션의 셸 명령에 나온 root를 포함한다)에서 찾는다.
-    이 명령이 새로 만든 저장소는 보지 않는다(watched_roots.py).
+    세션의 기본 위치와, 명령을 시작할 때 보던 root(roots_before, 이 세션의 셸 명령에 나온 root를 포함한다)와, 이 명령이 바꿨다고
+    Claude Code가 알려 준 파일이 있는 곳에서 찾는다. 이 명령이 새로 만든 저장소는 보지 않는다(watched_roots.py).
 
     안쪽 root가 먼저 오고, 여러 root가 함께 보는 파일은 root마다 하나씩 나온다. 다른 세션의 Edit·Write 내역은 바뀐
     파일이 있을 때만 읽는다. 명령 대부분은 파일을 바꾸지 않기 때문이다.
@@ -42,7 +43,8 @@ def shell_changes(hook_input: HookInput, directory: Path, span: Span, roots_befo
     found: list[tuple[Path, str, float]] = []
     others: frozenset[tuple[str, float]] | None = None
     watched = read_watched_roots(hook_input)
-    for scope in scan_scopes([*root_starts(hook_input), *roots_before]):
+    reported = {Path(name).parent for name in hook_input.changed_files}
+    for scope in scan_scopes([*root_starts(hook_input), *roots_before, *reported]):
         root = scope.config.root
         if span.start < watch_start(root, watched):
             continue
@@ -93,17 +95,19 @@ def main() -> int:
     end = time.time()
     directory = ledger_dir()
     record_call_end(directory, hook_input.session_id, hook_input.tool_use_id, end)
-    mark_opened(hook_input, lambda item: names_file(hook_input.command, item))
-    names_before = take_names(hook_input)
+    before = take_before(hook_input)
+    if unopened(hook_input):  # 열었는지 볼 것이 있을 때만 명령을 읽는다
+        paths = tuple(command_paths(hook_input.command, before.cwd))
+        mark_opened(hook_input, lambda item: names_file(paths, item))
     start = read_call_start(directory, hook_input.session_id, hook_input.tool_use_id)
     if start is None:
         return 0
-    changes = shell_changes(hook_input, directory, Span(start, end), names_before)
+    changes = shell_changes(hook_input, directory, Span(start, end), before.names)
     mtimes = {str(root / name): mtime for root, name, mtime in changes}
     record_shell_changes(directory, hook_input.session_id, hook_input.tool_use_id,
                          [Edit(path, mtime, end) for path, mtime in mtimes.items()])
     mark_opened(hook_input, lambda item: any(includes(root / name, item) for root, name, _ in changes))
-    message = notice_for(hook_input, changes, names_before)
+    message = notice_for(hook_input, changes, before.names)
     if message:
         emit({"hookSpecificOutput": {"hookEventName": hook_input.event or "PostToolUse", "additionalContext": message}})
     return 0

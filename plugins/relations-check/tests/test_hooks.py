@@ -125,7 +125,7 @@ class HookTest(HookCase):
             os.replace(write(self.root, "docs/old.tmp", "replaced\n"), self.root / "docs/old.md")  # sed -i처럼 바꿔 쓴다
         context = json.loads(self.command("b1", create_and_replace))["hookSpecificOutput"]["additionalContext"]
         self.assertIn(f"new files: `docs/new.md` (under `{self.root}`).", context)
-        self.assertEqual(list((self.scratch / "relations-check-names").iterdir()), [])  # 목록은 읽은 뒤 지운다
+        self.assertEqual(list((self.scratch / "relations-check-before").iterdir()), [])  # 시작한 때의 자료는 읽은 뒤 지운다
         self.assertEqual(self.command("b2", lambda: write(self.root, "docs/new.md", "again\n")), "")
 
     def test_a_shell_change_overwritten_later_still_counts(self) -> None:
@@ -407,6 +407,35 @@ class MustHookTest(HookCase):
         self.tool("call_end.py", {"command": f"cd {self.root} && ls"})
         self.assertIn("have not been opened", self.again())
 
+    def test_naming_another_file_of_the_same_name_opens_nothing(self) -> None:
+        write(self.root, "notes/checks.md")
+        self.stop()
+        self.tool("call_end.py", {"command": "cat notes/checks.md && ls langs"})
+        reason = self.again()
+        self.assertIn("`checks.md`, tied to `rules.md`", reason)
+        self.assertNotIn("langs", reason)
+
+    def test_a_partner_named_from_another_directory_is_opened(self) -> None:
+        self.stop()
+        self.tool("call_end.py", {"command": f"D={self.root.parent}; cat $D/project/checks.md && cd langs && head -3 b.md"})
+        self.assertEqual(self.again(), "")
+
+    def test_a_path_is_read_from_where_the_command_started(self) -> None:
+        notes = write(self.root, "notes/checks.md").parent
+        elsewhere = write(self.root.with_name("elsewhere"), "checks.md").parent
+        for command, start, end, opened in (("cat checks.md && cd notes", self.root, notes, True),
+                                            ("cat checks.md && cd ..", notes, self.root, False),
+                                            ('cat checks.md && cd "$(./find)"', elsewhere, self.root, False)):
+            with self.subTest(command):
+                # 앞의 명령이 찾은 저장소를 이어서 지켜보지 않게 세션 자료를 따로 둔다.
+                self.env["CLAUDE_PROJECT_DIR"], self.scratch = str(start), Path(tempfile.mkdtemp(dir=self.tmp.name))
+                self.edit(write(self.root, "rules.md", f"{command}\n"))
+                self.stop()
+                call: dict[str, object] = {"tool_use_id": "t1", "tool_input": {"command": command}}
+                self.hook("call_start.py", {"hook_event_name": "PreToolUse", "cwd": str(start), **call})
+                self.hook("call_end.py", {"hook_event_name": "PostToolUse", "cwd": str(end), **call})
+                self.assertEqual("`checks.md`, tied to" not in self.again(), opened)
+
     def test_opening_before_the_block_does_not_count(self) -> None:
         self.tool("post_read.py", {"pattern": "x"})
         self.stop()
@@ -437,13 +466,14 @@ class ElsewhereTest(HookCase):
             write(root, name)
         write(root, "docs/relations.json", json.dumps(config_data(relation("rules.md", "checks.md", why="rows"))))
 
-    def shell(self, text: str, change: Callable[[], object], call: str, ends_in: Path | None = None) -> str:
-        """Bash 호출 하나. ends_in은 명령이 `cd`로 옮겨 간 작업 디렉터리다."""
+    def shell(self, text: str, change: Callable[[], object], call: str, ends_in: Path | None = None, response: object = None) -> str:
+        """Bash 호출 하나. ends_in은 명령이 `cd`로 옮겨 간 작업 디렉터리이고, response는 도구의 결과(tool_response)다."""
         payload: dict[str, object] = {"cwd": str(self.elsewhere), "tool_name": "Bash", "tool_use_id": call, "tool_input": {"command": text}}
         self.hook("call_start.py", {"hook_event_name": "PreToolUse", **payload})
         time.sleep(0.02)
         change()
-        return self.hook("call_end.py", {"hook_event_name": "PostToolUse", **payload, "cwd": str(ends_in or self.elsewhere)})
+        return self.hook("call_end.py", {"hook_event_name": "PostToolUse", **payload, "cwd": str(ends_in or self.elsewhere),
+                                         "tool_response": response})
 
     def finish(self, cwd: Path | None = None) -> str:
         return self.hook("stop.py", {"cwd": str(cwd or self.elsewhere), "stop_hook_active": False})
@@ -451,6 +481,18 @@ class ElsewhereTest(HookCase):
     def test_a_repository_the_command_names_is_watched(self) -> None:
         notice = self.shell(f"cd {self.root} && ./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1")
         self.assertIn("`checks.md`: rows", notice)
+        self.assertIn("`checks.md`: rows", self.finish())
+
+    def test_a_repository_named_through_a_variable_or_another_directory_is_watched(self) -> None:
+        above = self.root.parent
+        for index, text in enumerate((f"D={above}; sed -i s/x/y/ $D/project/rules.md", f"cd {above} && sed -i s/x/y/ project/rules.md")):
+            with self.subTest(text):
+                self.scratch = above / f"scratch{index}"  # 안내는 세션마다 파일에 한 번 나오므로 세션 자료를 따로 둔다
+                self.assertIn("`checks.md`: rows", self.shell(text, lambda: write(self.root, "rules.md", "changed\n"), f"b{index}"))
+
+    def test_a_repository_claude_code_reports_as_changed_is_watched(self) -> None:
+        response = {"stdout": "", "bashEditDiff": {"changedFiles": [str(self.root / "rules.md"), str(self.root / "gone" / "x.md")]}}
+        self.assertIn("`checks.md`: rows", self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1", response=response))
         self.assertIn("`checks.md`: rows", self.finish())
 
     def test_a_repository_an_earlier_command_named_stays_watched(self) -> None:

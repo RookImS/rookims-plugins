@@ -20,6 +20,16 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(parse_hook_input({"tool_input": {"path": "docs", "pattern": "x"}}).search_path, "docs")
         self.assertEqual(parse_hook_input({"tool_input": {"command": "cat a.md"}}).command, "cat a.md")
 
+    def test_changed_files_of_another_shape_are_left_out(self) -> None:
+        def changed(response: object) -> tuple[str, ...]:
+            return parse_hook_input({"tool_response": response}).changed_files
+
+        self.assertEqual(changed({"bashEditDiff": {"changedFiles": ["/p/a.md", "/p/b.md"], "files": []}}), ("/p/a.md", "/p/b.md"))
+        shapes: list[object] = ["text", {}, {"bashEditDiff": None}, {"bashEditDiff": {"unavailable": True}},
+                                {"bashEditDiff": {"changedFiles": "/p/a.md"}}, {"bashEditDiff": {"changedFiles": [{"path": "/p/a.md"}]}}]
+        for response in shapes:
+            self.assertEqual(changed(response), ())
+
     def test_absent_and_null_values_are_defaults(self) -> None:
         self.assertEqual(parse_hook_input({}), HookInput())
         self.assertEqual(parse_hook_input({"scratchpad_dir": None, "stop_hook_active": None,
