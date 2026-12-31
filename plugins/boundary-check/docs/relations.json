@@ -45,14 +45,16 @@
     ],
     "checker/src/actual_uses/python/": [
       {
-        "check": "docs/implementation-status.ko.md",
-        "part": "'언어마다 구현한 것' (Python)",
-        "why": "The table says which shapes of Python code count as a use, what counts as a library or a state name, and what is reported as unknown. Reading one of them differently leaves its row wrong."
-      },
+        "check": "docs/languages/python.ko.md",
+        "part": "'검사기가 코드를 보는 방법' and '이름이 정의된 파일 찾기'",
+        "why": "The reference says how the checker reads each shape of Python code, how it finds the file or the library behind a name, and why. Reading one of them differently leaves the stated way and its reason wrong."
+      }
+    ],
+    "checker/src/actual_uses/python/usage/state_names.rs": [
       {
         "check": "docs/implementation-record.ko.md",
-        "part": "'Python 코드를 읽을 때 정한 것'",
-        "why": "The record gives the decisions behind finding modules, telling libraries apart and looking for state names. Changing one of them leaves the stated decision and its reason wrong."
+        "part": "'판정에서 정한 것'",
+        "why": "The record says in which texts the name of a state is looked for and why. Looking for it elsewhere leaves the stated decision and its reason wrong."
       }
     ],
     "**/_interface.toml": [
