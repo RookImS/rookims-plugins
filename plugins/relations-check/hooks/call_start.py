@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from calls import ledger_dir, record_call_start  # noqa: E402
-from command_paths import command_paths  # noqa: E402
+from command_paths import existing_places  # noqa: E402
 from scopes import scan_scopes  # noqa: E402
 from session import python_ok, read_hook_input, root_starts, save_names  # noqa: E402
 from watched_roots import read_watched_roots, record_watched_roots  # noqa: E402
@@ -27,7 +27,7 @@ def main() -> int:
     hook_input = read_hook_input()
     record_call_start(ledger_dir(), hook_input.session_id, hook_input.tool_use_id, time.time())
     watched = read_watched_roots(hook_input)
-    named = command_paths(hook_input.command, Path(hook_input.cwd or os.getcwd()))
+    named = existing_places(hook_input.command, Path(hook_input.cwd or os.getcwd()))
     names = {scope.config.root: scope.related for scope in scan_scopes([*root_starts(hook_input), *watched, *named])}
     record_watched_roots(hook_input, names.keys() - watched.keys())
     if names:

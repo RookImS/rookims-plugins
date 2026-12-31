@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -93,7 +94,8 @@ def main() -> int:
     end = time.time()
     directory = ledger_dir()
     record_call_end(directory, hook_input.session_id, hook_input.tool_use_id, end)
-    mark_opened(hook_input, lambda item: names_file(hook_input.command, item))
+    cwd = Path(hook_input.cwd or os.getcwd())
+    mark_opened(hook_input, lambda item: names_file(hook_input.command, cwd, item))
     names_before = take_names(hook_input)
     start = read_call_start(directory, hook_input.session_id, hook_input.tool_use_id)
     if start is None:

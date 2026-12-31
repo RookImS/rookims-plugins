@@ -407,6 +407,19 @@ class MustHookTest(HookCase):
         self.tool("call_end.py", {"command": f"cd {self.root} && ls"})
         self.assertIn("have not been opened", self.again())
 
+    def test_naming_another_file_of_the_same_name_opens_nothing(self) -> None:
+        write(self.root, "notes/checks.md")
+        self.stop()
+        self.tool("call_end.py", {"command": "cat notes/checks.md && ls langs"})
+        reason = self.again()
+        self.assertIn("`checks.md`, tied to `rules.md`", reason)
+        self.assertNotIn("langs", reason)
+
+    def test_a_partner_named_from_another_directory_is_opened(self) -> None:
+        self.stop()
+        self.tool("call_end.py", {"command": f"D={self.root.parent}; cat $D/project/checks.md && cd langs && head -3 b.md"})
+        self.assertEqual(self.again(), "")
+
     def test_opening_before_the_block_does_not_count(self) -> None:
         self.tool("post_read.py", {"pattern": "x"})
         self.stop()
@@ -452,6 +465,13 @@ class ElsewhereTest(HookCase):
         notice = self.shell(f"cd {self.root} && ./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1")
         self.assertIn("`checks.md`: rows", notice)
         self.assertIn("`checks.md`: rows", self.finish())
+
+    def test_a_repository_named_through_a_variable_or_another_directory_is_watched(self) -> None:
+        above = self.root.parent
+        for index, text in enumerate((f"D={above}; sed -i s/x/y/ $D/project/rules.md", f"cd {above} && sed -i s/x/y/ project/rules.md")):
+            with self.subTest(text):
+                self.scratch = above / f"scratch{index}"  # 안내는 세션마다 파일에 한 번 나오므로 세션 자료를 따로 둔다
+                self.assertIn("`checks.md`: rows", self.shell(text, lambda: write(self.root, "rules.md", "changed\n"), f"b{index}"))
 
     def test_a_repository_an_earlier_command_named_stays_watched(self) -> None:
         self.shell(f"ls {self.root}", lambda: None, "b1")
