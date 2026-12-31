@@ -34,8 +34,8 @@ from watched_roots import read_watched_roots, watch_start  # noqa: E402
 def shell_changes(hook_input: HookInput, directory: Path, span: Span, roots_before: Iterable[Path]) -> list[tuple[Path, str, float]]:
     """명령 구간 span 동안 바뀐 파일들을 (root, root 기준 상대 경로, 수정 시각)으로 찾는다.
 
-    세션의 기본 위치와, 명령을 시작할 때 보던 root(roots_before, 이 세션의 셸 명령에 나온 root를 포함한다)에서 찾는다.
-    이 명령이 새로 만든 저장소는 보지 않는다(watched_roots.py).
+    세션의 기본 위치와, 명령을 시작할 때 보던 root(roots_before, 이 세션의 셸 명령에 나온 root를 포함한다)와, 이 명령이 바꿨다고
+    Claude Code가 알려 준 파일이 있는 곳에서 찾는다. 이 명령이 새로 만든 저장소는 보지 않는다(watched_roots.py).
 
     안쪽 root가 먼저 오고, 여러 root가 함께 보는 파일은 root마다 하나씩 나온다. 다른 세션의 Edit·Write 내역은 바뀐
     파일이 있을 때만 읽는다. 명령 대부분은 파일을 바꾸지 않기 때문이다.
@@ -43,7 +43,8 @@ def shell_changes(hook_input: HookInput, directory: Path, span: Span, roots_befo
     found: list[tuple[Path, str, float]] = []
     others: frozenset[tuple[str, float]] | None = None
     watched = read_watched_roots(hook_input)
-    for scope in scan_scopes([*root_starts(hook_input), *roots_before]):
+    reported = {Path(name).parent for name in hook_input.changed_files}
+    for scope in scan_scopes([*root_starts(hook_input), *roots_before, *reported]):
         root = scope.config.root
         if span.start < watch_start(root, watched):
             continue

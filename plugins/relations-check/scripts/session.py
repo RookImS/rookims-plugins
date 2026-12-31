@@ -60,6 +60,7 @@ class HookInput:
     search_path: str = ""  # Grep이 찾는 곳. 적지 않으면 작업 디렉터리에서 찾는다.
     command: str = ""  # 셸 명령의 글
     created: bool = False  # Write가 새 파일을 만들었는지
+    changed_files: tuple[str, ...] = ()  # 셸 명령이 바꾼 파일로 Claude Code가 알려 준 것(tool_response.bashEditDiff)
 
 
 def python_ok() -> bool:
@@ -74,6 +75,15 @@ def _text(fields: dict[str, object], key: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"hook input {key} must be a string")
     return value
+
+
+def _changed_files(response: dict[str, object] | None) -> tuple[str, ...]:
+    """셸 명령의 결과에 적힌 바뀐 파일들. Claude Code가 적지 않았거나 모양이 다르면 빈 튜플이다.
+
+    공개 베타라 모양이 바뀔 수 있고 없어도 명령의 글에서 찾으므로, 모양이 달라도 오류로 보지 않는다.
+    """
+    diff = json_object((response or {}).get("bashEditDiff"))
+    return string_tuple((diff or {}).get("changedFiles")) or ()
 
 
 def parse_hook_input(data: object) -> HookInput:
@@ -97,7 +107,7 @@ def parse_hook_input(data: object) -> HookInput:
                      bool(active), _text(fields, "tool_use_id"),
                      _text(tool_input, "file_path") or _text(tool_input, "notebook_path"),
                      _text(tool_input, "path"), _text(tool_input, "command"),
-                     response is not None and response.get("type") == CREATED)
+                     response is not None and response.get("type") == CREATED, _changed_files(response))
 
 
 def read_hook_input() -> HookInput:

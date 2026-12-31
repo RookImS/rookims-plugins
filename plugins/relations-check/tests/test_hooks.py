@@ -450,13 +450,14 @@ class ElsewhereTest(HookCase):
             write(root, name)
         write(root, "docs/relations.json", json.dumps(config_data(relation("rules.md", "checks.md", why="rows"))))
 
-    def shell(self, text: str, change: Callable[[], object], call: str, ends_in: Path | None = None) -> str:
-        """Bash 호출 하나. ends_in은 명령이 `cd`로 옮겨 간 작업 디렉터리다."""
+    def shell(self, text: str, change: Callable[[], object], call: str, ends_in: Path | None = None, response: object = None) -> str:
+        """Bash 호출 하나. ends_in은 명령이 `cd`로 옮겨 간 작업 디렉터리이고, response는 도구의 결과(tool_response)다."""
         payload: dict[str, object] = {"cwd": str(self.elsewhere), "tool_name": "Bash", "tool_use_id": call, "tool_input": {"command": text}}
         self.hook("call_start.py", {"hook_event_name": "PreToolUse", **payload})
         time.sleep(0.02)
         change()
-        return self.hook("call_end.py", {"hook_event_name": "PostToolUse", **payload, "cwd": str(ends_in or self.elsewhere)})
+        return self.hook("call_end.py", {"hook_event_name": "PostToolUse", **payload, "cwd": str(ends_in or self.elsewhere),
+                                         "tool_response": response})
 
     def finish(self, cwd: Path | None = None) -> str:
         return self.hook("stop.py", {"cwd": str(cwd or self.elsewhere), "stop_hook_active": False})
@@ -472,6 +473,11 @@ class ElsewhereTest(HookCase):
             with self.subTest(text):
                 self.scratch = above / f"scratch{index}"  # 안내는 세션마다 파일에 한 번 나오므로 세션 자료를 따로 둔다
                 self.assertIn("`checks.md`: rows", self.shell(text, lambda: write(self.root, "rules.md", "changed\n"), f"b{index}"))
+
+    def test_a_repository_claude_code_reports_as_changed_is_watched(self) -> None:
+        response = {"stdout": "", "bashEditDiff": {"changedFiles": [str(self.root / "rules.md"), str(self.root / "gone" / "x.md")]}}
+        self.assertIn("`checks.md`: rows", self.shell("./edit", lambda: write(self.root, "rules.md", "changed\n"), "b1", response=response))
+        self.assertIn("`checks.md`: rows", self.finish())
 
     def test_a_repository_an_earlier_command_named_stays_watched(self) -> None:
         self.shell(f"ls {self.root}", lambda: None, "b1")
