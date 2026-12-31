@@ -120,10 +120,11 @@ def main() -> int:
         if state.blocked:
             left = unopened(hook_input)
             write_asked(hook_input, ())  # 한 번만 더 묻는다. 다음에 마치려 할 때는 통과시킨다
-            done = read_ledger(ledger_dir(), hook_input.session_id, frozenset(state.judged))
-            write_state(state_file, replace(state, earlier=done.used))  # 막은 뒤에 이어서 한 일까지 이 응답의 내역이다
             if left:
                 emit({"decision": "block", "reason": unopened_reason(read_notice_text(messages_dir()), left)})
+            # 막은 뒤에 이어서 한 일까지 이 응답의 내역으로 적는다. 여기에서 실패해도 막는 출력은 남게 뒤에 둔다.
+            done = read_ledger(ledger_dir(), hook_input.session_id, frozenset(state.judged))
+            write_state(state_file, replace(state, earlier=done.used))
             return 0
     else:  # 새 응답의 첫 판단이므로, 직전에 통과시킨 응답은 끝났다
         state = with_pass_settled(state)
@@ -159,9 +160,9 @@ def main() -> int:
                     earlier=ledger.used if reason else ())
     write_state(state_file, state)
     write_asked(hook_input, asked_checks(pending))
-    prune_ledger(directory, before=now - RETENTION_SECONDS)
     if reason:
         emit({"decision": "block", "reason": reason})
+    prune_ledger(directory, before=now - RETENTION_SECONDS)  # 실패해도 막는 출력은 남게 뒤에 둔다
     return 0
 
 

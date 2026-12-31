@@ -37,11 +37,13 @@ class HookCase(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def hook(self, script: str, payload: dict[str, object]) -> str:
+    def hook(self, script: str, payload: dict[str, object], error: str = "") -> str:
+        """훅의 표준 출력. error는 표준 오류에 나와야 하는 말이고, 비어 있으면 오류가 없어야 한다."""
         payload = {"session_id": "s1", "scratchpad_dir": str(self.scratch), "cwd": str(self.root), **payload}
         done = subprocess.run([sys.executable, str(PLUGIN / "hooks" / script)], input=json.dumps(payload),
                               capture_output=True, text=True, env=self.env, check=True)
-        self.assertEqual(done.stderr, "")
+        self.assertIn(error, done.stderr)
+        self.assertEqual(bool(done.stderr), bool(error), done.stderr)
         return done.stdout
 
     def command(self, tool_use_id: str, change: Callable[[], object], end_event: str = "PostToolUse") -> str:
@@ -360,6 +362,19 @@ class MustHookTest(HookCase):
         self.assertIn("`langs/**`, tied to `rules.md`", reason)
         self.assertNotIn("checks.md", reason)
         self.assertEqual(self.again(), "")
+
+    def test_it_blocks_even_when_old_records_cannot_be_removed(self) -> None:
+        stuck = self.ledger / "stuck"
+        stuck.mkdir()  # 디렉터리는 파일을 지우는 방법으로 지워지지 않는다
+        os.utime(stuck, (0, 0))
+        out = self.hook("stop.py", {"stop_hook_active": False}, error="stuck")
+        self.assertIn("have to follow the change", json.loads(out)["reason"])
+
+    def test_it_blocks_once_more_even_when_the_ledger_cannot_be_read(self) -> None:
+        self.stop()
+        write(self.ledger, "broken.json")
+        out = self.hook("stop.py", {"stop_hook_active": True}, error="not a ledger record name")
+        self.assertIn("have not been opened", json.loads(out)["reason"])
 
     def test_every_way_of_opening_counts(self) -> None:
         ways: list[Callable[[], object]] = [
