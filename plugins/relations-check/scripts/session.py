@@ -8,7 +8,7 @@
 - 상태 파일: Stop 훅만 쓴다. 한 세션의 Stop 훅은 동시에 둘이 실행되지 않는다. 쓸 때는 한 번에 바꿔 넣는다.
 - 안내 표시: 고친 직후 안내를 낸 파일마다 표시 파일 하나를 '없을 때만 만들기'로 만든다. 동시에 실행돼도
   먼저 만든 훅 하나만 안내한다.
-- 명령 전 파일 목록: 셸 명령마다 파일 하나다. 시작 훅이 쓰고, 끝 훅이 읽은 뒤 지운다.
+- 명령을 시작한 때의 자료(작업 디렉터리, 있던 파일의 목록): 셸 명령마다 파일 하나다. 시작 훅이 쓰고, 끝 훅이 읽은 뒤 지운다.
 - 열어 보게 한 필수 관계와 연 표시: asked.py가 맡는다.
 - 지켜보는 root: watched_roots.py가 맡는다.
 
@@ -31,7 +31,7 @@ from json_values import json_object, string_tuple
 MIN_PYTHON = (3, 9)  # 표준 라이브러리만 쓰고 3.9 문법 안에서 쓴다. 이보다 낮으면 훅은 아무것도 하지 않는다.
 STATE_NAME = "relations-check-state.json"
 NOTIFIED_DIR = "relations-check-notified"
-NAMES_DIR = "relations-check-names"
+BEFORE_DIR = "relations-check-before"
 CREATED = "create"  # Write가 새 파일을 만들었을 때 tool_response의 type. 있던 파일이면 "update"다.
 
 
@@ -196,38 +196,51 @@ def claim_notice(hook_input: HookInput, path: Path) -> bool:
     return True
 
 
-def _names_path(hook_input: HookInput) -> Path:
+@dataclass(frozen=True)
+class Before:
+    """셸 명령을 시작한 때의 자료."""
+
+    cwd: Path  # 명령을 시작한 디렉터리. 끝 훅이 받는 cwd는 명령이 `cd`로 옮겨 간 뒤의 것일 수 있다
+    names: dict[Path, frozenset[str]]  # 그때 있던 파일. root마다 상대 경로로 적는다
+
+
+def working_directory(hook_input: HookInput) -> Path:
+    return Path(hook_input.cwd or os.getcwd())
+
+
+def _before_path(hook_input: HookInput) -> Path:
     name = hashlib.sha256(hook_input.tool_use_id.encode("utf-8")).hexdigest()
-    return session_dir(hook_input) / NAMES_DIR / f"{name}.json"
+    return session_dir(hook_input) / BEFORE_DIR / f"{name}.json"
 
 
-def save_names(hook_input: HookInput, names: Mapping[Path, Sequence[str]]) -> None:
-    """셸 명령이 시작하기 전에 있던 파일(root마다 상대 경로)을 남긴다. tool_use_id가 없으면 남기지 않는다."""
+def save_before(hook_input: HookInput, names: Mapping[Path, Sequence[str]]) -> None:
+    """셸 명령을 시작한 디렉터리와 그때 있던 파일(names)을 남긴다. tool_use_id가 없으면 남기지 않는다."""
     if not hook_input.tool_use_id:
         return
-    path = _names_path(hook_input)
+    path = _before_path(hook_input)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {str(root): list(found) for root, found in names.items()}
+    data = {"cwd": str(working_directory(hook_input)), "names": {str(root): list(found) for root, found in names.items()}}
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
-def take_names(hook_input: HookInput) -> dict[Path, frozenset[str]]:
-    """save_names가 남긴 목록을 읽고 지운다. 남긴 것이 없으면 빈 dict, 형식이 다르면 ValueError."""
-    path = _names_path(hook_input)
+def take_before(hook_input: HookInput) -> Before:
+    """save_before가 남긴 자료를 읽고 지운다. 남긴 것이 없으면 이 훅이 받은 디렉터리와 빈 목록, 형식이 다르면 ValueError."""
+    path = _before_path(hook_input)
     try:
-        fields = json_object(json.loads(path.read_text(encoding="utf-8")))
+        fields = json_object(json.loads(path.read_text(encoding="utf-8"))) or {}
     except FileNotFoundError:
-        return {}
+        return Before(working_directory(hook_input), {})
     path.unlink()
-    if fields is None:
-        raise ValueError(f"{path}: must be a JSON object")
+    cwd, lists = fields.get("cwd"), json_object(fields.get("names"))
+    if not isinstance(cwd, str) or lists is None:
+        raise ValueError(f"{path}: must hold cwd and names")
     names: dict[Path, frozenset[str]] = {}
-    for root, value in fields.items():
+    for root, value in lists.items():
         found = string_tuple(value)
         if found is None:
             raise ValueError(f"{path}: {root} must be a list of strings")
         names[Path(root)] = frozenset(found)
-    return names
+    return Before(Path(cwd), names)
 
 
 def edited_path(hook_input: HookInput) -> Path | None:

@@ -12,9 +12,9 @@ import os
 import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Iterable, Sequence
 
-from command_paths import names_any
+from command_paths import CommandPath, names_any
 from json_values import json_list, json_object, string_tuple
 from session import HookInput, session_dir
 
@@ -75,8 +75,8 @@ def _marker(hook_input: HookInput, item: Asked) -> Path:
 
 
 def mark_opened(hook_input: HookInput, opened: Callable[[Asked], bool]) -> None:
-    """물은 관계 가운데 opened가 참인 것에 연 표시를 남긴다."""
-    for item in read_asked(hook_input):
+    """물은 관계 가운데 아직 열지 않은 것에서, opened가 참인 것에 연 표시를 남긴다."""
+    for item in unopened(hook_input):
         if opened(item):
             marker = _marker(hook_input, item)
             marker.parent.mkdir(parents=True, exist_ok=True)
@@ -93,8 +93,8 @@ def includes(place: Path, item: Asked) -> bool:
     return any(Path(file).is_relative_to(place) for file in item.files)
 
 
-def names_file(command: str, cwd: Path, item: Asked) -> bool:
-    """셸 명령에 item의 상대 파일이 적혀 있는지. 상대가 여럿이면 그 파일들을 함께 담은 디렉터리를 적은 것도 본다.
+def names_file(paths: Iterable[CommandPath], item: Asked) -> bool:
+    """셸 명령에 적힌 paths에 item의 상대 파일이 있는지. 상대가 여럿이면 그 파일들을 함께 담은 디렉터리를 적은 것도 본다.
 
     root를 적은 것은 보지 않는다. 그 안의 어느 파일을 다루든 명령에 적히는 곳이라, 상대를 열었다는 뜻이 되지 않는다.
     """
@@ -103,4 +103,4 @@ def names_file(command: str, cwd: Path, item: Asked) -> bool:
         shared = Path(os.path.commonpath(targets))
         if shared != Path(item.root):
             targets.append(shared)
-    return names_any(command, cwd, targets)
+    return names_any(paths, targets)

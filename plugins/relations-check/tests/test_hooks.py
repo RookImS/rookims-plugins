@@ -125,7 +125,7 @@ class HookTest(HookCase):
             os.replace(write(self.root, "docs/old.tmp", "replaced\n"), self.root / "docs/old.md")  # sed -i처럼 바꿔 쓴다
         context = json.loads(self.command("b1", create_and_replace))["hookSpecificOutput"]["additionalContext"]
         self.assertIn(f"new files: `docs/new.md` (under `{self.root}`).", context)
-        self.assertEqual(list((self.scratch / "relations-check-names").iterdir()), [])  # 목록은 읽은 뒤 지운다
+        self.assertEqual(list((self.scratch / "relations-check-before").iterdir()), [])  # 시작한 때의 자료는 읽은 뒤 지운다
         self.assertEqual(self.command("b2", lambda: write(self.root, "docs/new.md", "again\n")), "")
 
     def test_a_shell_change_overwritten_later_still_counts(self) -> None:
@@ -419,6 +419,18 @@ class MustHookTest(HookCase):
         self.stop()
         self.tool("call_end.py", {"command": f"D={self.root.parent}; cat $D/project/checks.md && cd langs && head -3 b.md"})
         self.assertEqual(self.again(), "")
+
+    def test_a_path_is_read_from_where_the_command_started(self) -> None:
+        notes = write(self.root, "notes/checks.md").parent
+        for command, start, end, opened in (("cat checks.md && cd notes", self.root, notes, True),
+                                            ("cat checks.md && cd ..", notes, self.root, False)):
+            with self.subTest(command):
+                self.edit(write(self.root, "rules.md", f"{command}\n"))
+                self.stop()
+                call: dict[str, object] = {"tool_use_id": "t1", "tool_input": {"command": command}}
+                self.hook("call_start.py", {"hook_event_name": "PreToolUse", "cwd": str(start), **call})
+                self.hook("call_end.py", {"hook_event_name": "PostToolUse", "cwd": str(end), **call})
+                self.assertEqual("`checks.md`, tied to" not in self.again(), opened)
 
     def test_opening_before_the_block_does_not_count(self) -> None:
         self.tool("post_read.py", {"pattern": "x"})

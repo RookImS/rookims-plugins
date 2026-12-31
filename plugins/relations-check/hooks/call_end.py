@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import time
 from pathlib import Path
@@ -18,16 +17,17 @@ from typing import Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from asked import includes, mark_opened, names_file  # noqa: E402
+from asked import includes, mark_opened, names_file, unopened  # noqa: E402
 from calls import (Edit, Span, ledger_dir, read_call_start, read_ledger, record_call_end,  # noqa: E402
                    record_shell_changes, scan_shell_changes, without_other_sessions)
+from command_paths import command_paths  # noqa: E402
 from links import scan_tied  # noqa: E402
 from messages import messages_dir  # noqa: E402
 from notices import new_files_notice, read_notice_text, shell_notice  # noqa: E402
 from relations import find_roots, read_valid_configs  # noqa: E402
 from scopes import scan_scopes  # noqa: E402
 from session import (HookInput, claim_notice, emit, python_ok, read_hook_input, root_starts,  # noqa: E402
-                     take_names)
+                     take_before)
 from watched_roots import read_watched_roots, watch_start  # noqa: E402
 
 
@@ -95,18 +95,19 @@ def main() -> int:
     end = time.time()
     directory = ledger_dir()
     record_call_end(directory, hook_input.session_id, hook_input.tool_use_id, end)
-    cwd = Path(hook_input.cwd or os.getcwd())
-    mark_opened(hook_input, lambda item: names_file(hook_input.command, cwd, item))
-    names_before = take_names(hook_input)
+    before = take_before(hook_input)
+    if unopened(hook_input):  # 열었는지 볼 것이 있을 때만 명령을 읽는다
+        paths = tuple(command_paths(hook_input.command, before.cwd))
+        mark_opened(hook_input, lambda item: names_file(paths, item))
     start = read_call_start(directory, hook_input.session_id, hook_input.tool_use_id)
     if start is None:
         return 0
-    changes = shell_changes(hook_input, directory, Span(start, end), names_before)
+    changes = shell_changes(hook_input, directory, Span(start, end), before.names)
     mtimes = {str(root / name): mtime for root, name, mtime in changes}
     record_shell_changes(directory, hook_input.session_id, hook_input.tool_use_id,
                          [Edit(path, mtime, end) for path, mtime in mtimes.items()])
     mark_opened(hook_input, lambda item: any(includes(root / name, item) for root, name, _ in changes))
-    message = notice_for(hook_input, changes, names_before)
+    message = notice_for(hook_input, changes, before.names)
     if message:
         emit({"hookSpecificOutput": {"hookEventName": hook_input.event or "PostToolUse", "additionalContext": message}})
     return 0

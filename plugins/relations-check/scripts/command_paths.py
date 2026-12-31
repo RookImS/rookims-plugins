@@ -37,7 +37,8 @@ class CommandPath:
     """명령에 적힌 경로 하나. 실행해야 정해지는 부분은 `*`로 바꿔 적는다."""
 
     text: str  # 적힌 대로의 경로
-    places: tuple[Path, ...]  # 가리킬 수 있는 곳. 기준이 될 수 있는 디렉터리마다 하나이고, 기준을 알 수 없으면 비어 있다
+    places: tuple[Path, ...]  # 가리킬 수 있는 곳. 기준이 될 수 있는 디렉터리마다 하나다
+    unknown: bool  # 실행해야 정해지는 부분이 있는지
 
 
 def _texts(word: str) -> Iterator[str]:
@@ -58,12 +59,13 @@ def _names_in(directory: Path) -> frozenset[str]:
 def _read_path(text: str, bases: dict[Path, frozenset[str]]) -> CommandPath:
     """text를 경로로 읽는다. bases는 기준이 될 수 있는 디렉터리마다 그 안에 있는 이름들이다."""
     marked = UNKNOWN.sub(UNKNOWN_MARK, text)
-    pattern = marked.replace(UNKNOWN_MARK, "*")
+    pattern, unknown = marked.replace(UNKNOWN_MARK, "*"), UNKNOWN_MARK in marked
     if os.path.isabs(pattern):
-        return CommandPath(pattern, (Path(pattern),))
+        return CommandPath(pattern, (Path(pattern),), unknown)
     head = re.split(r"[\\/]", marked, maxsplit=1)[0]  # 실행해야 정해지는 첫 칸은 어느 이름과도 맞지 않는다
     magic = glob.has_magic(head)
-    return CommandPath(pattern, tuple(base / pattern for base, names in bases.items() if head in names or magic and fnmatch.filter(names, head)))
+    places = (base / pattern for base, names in bases.items() if head in names or magic and fnmatch.filter(names, head))
+    return CommandPath(pattern, tuple(places), unknown)
 
 
 def command_paths(command: str, cwd: Path) -> Iterator[CommandPath]:
@@ -102,17 +104,19 @@ def existing_places(command: str, cwd: Path) -> set[Path]:
     return found
 
 
-def names_any(command: str, cwd: Path, targets: Iterable[Path]) -> bool:
-    """command에 targets 가운데 하나를 가리키는 경로가 적혀 있는지.
+def names_any(paths: Iterable[CommandPath], targets: Iterable[Path]) -> bool:
+    """명령에 적힌 차례대로의 paths에 targets 가운데 하나를 가리키는 것이 있는지.
 
-    어느 디렉터리에서 시작하는지 알 수 없는 상대 경로는, 마지막 이름이 그대로 적혀 있고 적힌 만큼이 target의 경로 끝과 맞으면
-    target을 가리키는 것으로 본다.
+    실행해야 정해지는 부분이 나온 뒤로는, 상대 경로가 모르는 디렉터리에서 시작할 수 있다. 그런 경로는 마지막 이름이 그대로 적혀 있고
+    적힌 만큼이 target의 경로 끝과 맞으면 target을 가리키는 것으로 본다.
     """
     real = {PurePath(os.path.realpath(target)) for target in targets}
     by_name: defaultdict[str, list[PurePath]] = defaultdict(list)
     for target in real:
         by_name[target.name].append(target)
-    for path in command_paths(command, cwd):
+    unknown = False
+    for path in paths:
+        unknown = unknown or path.unknown
         places = {PurePath(os.path.realpath(place)) for place in path.places}
         patterns = [str(place) for place in places if glob.has_magic(str(place))]
         # 이름에 `[`처럼 패턴의 글자가 든 파일은 패턴으로 읽으면 맞지 않으므로, 글자 그대로 맞는지부터 본다.
@@ -120,6 +124,6 @@ def names_any(command: str, cwd: Path, targets: Iterable[Path]) -> bool:
             return True
         if any(any(glob.iglob(str(place))) for place in places):
             continue  # 다른 파일을 가리킨다
-        if any(target.match(path.text) for target in by_name[PurePath(path.text).name]):
+        if unknown and any(target.match(path.text) for target in by_name[PurePath(path.text).name]):
             return True
     return False

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import write  # scripts/를 import 경로에 넣으므로 아래 import보다 먼저 둔다
-from command_paths import existing_places, names_any
+from command_paths import command_paths, existing_places, names_any
 
 
 class ExistingPlacesTest(unittest.TestCase):
@@ -90,7 +90,7 @@ class NamesAnyTest(unittest.TestCase):
             write(self.root, name)
 
     def names(self, command: str, cwd: str = "") -> bool:
-        return names_any(command, self.root / cwd, [self.target])
+        return names_any(tuple(command_paths(command, self.root / cwd)), [self.target])
 
     def test_every_way_of_naming_the_file(self) -> None:
         for command in ("cat plugins/a/README.md", f"cat {self.target}", "cat ./plugins/b/../a/README.md", "cd plugins/a && cat README.md",
@@ -115,18 +115,22 @@ class NamesAnyTest(unittest.TestCase):
         self.assertTrue(self.names("cd $(mktemp -d) && cat README.md", cwd="plugins"))
         self.assertFalse(self.names("cd \"$(git rev-parse --show-toplevel)\" && cat plugins/b/README.md", cwd="docs"))
 
+    def test_a_path_from_a_known_directory_is_not_it_when_nothing_is_there(self) -> None:
+        self.assertFalse(self.names("cat README.md && ls \"$(pwd)\"", cwd="plugins"))
+        self.assertFalse(self.names("cat plugins/a/README.md", cwd="docs"))
+
     def test_a_name_with_pattern_characters_is_read_as_it_is(self) -> None:
         page = write(self.root, "app/[id]/page.tsx")
         write(self.root, "app/i/page.tsx")
-        self.assertTrue(names_any("cat 'app/[id]/page.tsx'", self.root, [page]))
-        self.assertFalse(names_any("cat app/i/page.tsx", self.root, [page]))
+        self.assertTrue(names_any(tuple(command_paths("cat 'app/[id]/page.tsx'", self.root)), [page]))
+        self.assertFalse(names_any(tuple(command_paths("cat app/i/page.tsx", self.root)), [page]))
 
     def test_a_path_through_a_link_is_the_file_it_leads_to(self) -> None:
         (self.root / "link").symlink_to(self.root / "plugins" / "a")
         self.assertTrue(self.names("cat link/README.md"))
         linked = self.root / "NOTES.md"
         linked.symlink_to(self.root / "README.md")
-        self.assertTrue(names_any("cat NOTES.md", self.root, [linked]))
+        self.assertTrue(names_any(tuple(command_paths("cat NOTES.md", self.root)), [linked]))
 
 
 if __name__ == "__main__":
