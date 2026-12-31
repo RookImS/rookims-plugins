@@ -37,11 +37,13 @@ class HookCase(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def hook(self, script: str, payload: dict[str, object]) -> str:
+    def hook(self, script: str, payload: dict[str, object], error: str = "") -> str:
+        """훅의 표준 출력. error는 표준 오류에 나와야 하는 말이고, 비어 있으면 오류가 없어야 한다."""
         payload = {"session_id": "s1", "scratchpad_dir": str(self.scratch), "cwd": str(self.root), **payload}
         done = subprocess.run([sys.executable, str(PLUGIN / "hooks" / script)], input=json.dumps(payload),
                               capture_output=True, text=True, env=self.env, check=True)
-        self.assertEqual(done.stderr, "")
+        self.assertIn(error, done.stderr)
+        self.assertEqual(bool(done.stderr), bool(error), done.stderr)
         return done.stdout
 
     def command(self, tool_use_id: str, change: Callable[[], object], end_event: str = "PostToolUse") -> str:
@@ -269,6 +271,71 @@ class HookTest(HookCase):
         self.assertEqual(self.hook("post_edit.py", {"tool_name": "Write", "tool_input": {"file_path": str(outside)}}), "")
 
 
+class BlockedResponseTest(HookCase):
+    """이 훅이 막은 응답의 변경을 다음 응답에서 판단할 때."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("rules.md", "checks.md", "left.md", "right.md"):
+            write(self.root, name)
+        write(self.root, "docs/relations.json", json.dumps(config_data(relation("rules.md", "checks.md", why="rows"),
+                                                                       relation("left.md", "right.md", why="same"))))
+
+    def change(self, call: str, *names: str) -> None:
+        self.command(call, lambda: [write(self.root, name, f"{call}\n") for name in names])
+
+    def blocked_response(self, call: str, *names: str, then: tuple[str, ...] = ()) -> None:
+        """names와 rules.md를 고쳐 checks.md 때문에 한 번 막히고, 이어서 then을 고친 뒤 끝난 응답."""
+        self.change(call, "rules.md", *names)
+        self.assertIn("`checks.md`: rows", json.loads(self.stop())["reason"])
+        if then:
+            self.change(f"{call}-then", *then)
+        self.assertEqual(self.stop(active=True), "")
+
+    def test_a_partner_changed_in_it_does_not_count_for_the_next_response(self) -> None:
+        self.blocked_response("b1", "left.md", then=("right.md",))
+        self.change("b2", "left.md")
+        reason = json.loads(self.stop())["reason"]
+        self.assertIn("`right.md`: same", reason)
+        self.assertNotIn("`checks.md`", reason)
+
+    def test_a_response_interrupted_after_the_block_is_kept_apart_too(self) -> None:
+        self.change("b1", "rules.md", "left.md", "right.md")
+        self.assertIn("`checks.md`: rows", json.loads(self.stop())["reason"])  # 사용자가 여기서 멈춰 둘째 Stop이 없다
+        self.change("b2", "left.md")
+        self.assertIn("`right.md`: same", json.loads(self.stop())["reason"])
+
+    def test_work_interrupted_after_the_block_counts_for_the_next_response(self) -> None:
+        self.change("b1", "rules.md")
+        self.assertIn("`checks.md`: rows", json.loads(self.stop())["reason"])
+        self.change("b1-then", "right.md")  # 사용자가 여기서 멈춰 둘째 Stop이 없다
+        self.change("b2", "left.md")
+        self.assertEqual(self.stop(), "")
+
+    def test_blocked_responses_in_a_row_do_not_pile_up(self) -> None:
+        self.blocked_response("b1", "left.md", "right.md")
+        self.blocked_response("b2")
+        self.change("b3", "left.md")
+        self.assertIn("`right.md`: same", json.loads(self.stop())["reason"])
+
+    def test_a_blocked_response_is_judged_again_only_once(self) -> None:
+        self.blocked_response("b1", "left.md")
+        self.blocked_response("b2")
+        write(self.root, "left.md", "by hand\n")  # 다시 고쳐진 파일은 다시 알리므로, b1을 또 판단하면 여기서 드러난다
+        self.change("b3", "checks.md")
+        self.assertEqual(self.stop(), "")
+
+    def test_work_after_the_block_is_judged_when_the_next_response_ends(self) -> None:
+        self.blocked_response("b1", then=("left.md",))
+        self.change("b2", "checks.md")
+        self.assertIn("`right.md`: same", json.loads(self.stop())["reason"])
+
+    def test_a_partner_changed_in_the_next_response_counts_for_it(self) -> None:
+        self.blocked_response("b1", then=("left.md",))
+        self.change("b2", "right.md")
+        self.assertEqual(self.stop(), "")
+
+
 class MustHookTest(HookCase):
     """rules.md를 고치면 checks.md와 langs/를 꼭 확인하게 하는 필수 관계가 있을 때."""
 
@@ -302,6 +369,19 @@ class MustHookTest(HookCase):
         self.assertIn("`langs/**`, tied to `rules.md`", reason)
         self.assertNotIn("checks.md", reason)
         self.assertEqual(self.again(), "")
+
+    def test_it_blocks_even_when_old_records_cannot_be_removed(self) -> None:
+        stuck = self.ledger / "stuck"
+        stuck.mkdir()  # 디렉터리는 파일을 지우는 방법으로 지워지지 않는다
+        os.utime(stuck, (0, 0))
+        out = self.hook("stop.py", {"stop_hook_active": False}, error="stuck")
+        self.assertIn("have to follow the change", json.loads(out)["reason"])
+
+    def test_it_blocks_once_more_even_when_the_ledger_cannot_be_read(self) -> None:
+        self.stop()
+        write(self.ledger, "broken.json")
+        out = self.hook("stop.py", {"stop_hook_active": True}, error="not a ledger record name")
+        self.assertIn("have not been opened", json.loads(out)["reason"])
 
     def test_every_way_of_opening_counts(self) -> None:
         ways: list[Callable[[], object]] = [

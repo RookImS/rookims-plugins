@@ -56,7 +56,7 @@ class Ledger:
     spans: tuple[Span, ...]               # 이 세션의 판단하지 않은 끝난 셸 명령. 끝이 없는 호출은 치지 않는다.
     edits: tuple[Edit, ...]               # 이 세션이 Edit·Write로 고친 파일 가운데 판단하지 않은 것
     others: frozenset[tuple[str, float]]  # 다른 세션이 Edit·Write로 만든 (경로, 수정 시각)
-    used: tuple[str, ...]                 # spans와 edits를 만든 내역 파일의 이름. Stop 훅이 통과시킬 때 상태에 적는다.
+    used: tuple[str, ...]                 # spans와 edits를 만든 내역 파일의 이름. Stop 훅이 상태에 적는다.
     present: frozenset[str]               # 호출 내역에 아직 있는 이 세션의 내역 파일 이름
 
 

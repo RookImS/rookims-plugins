@@ -6,7 +6,8 @@
 바뀐 파일로는 이 세션이 고친 파일만 본다: Edit·Write로 고친 파일과, 이 세션의 셸 명령이 실행되는 동안
 수정 시각이 바뀐 관련 파일이다. 다른 세션이 Edit·Write로 만든 버전과 이 세션의 도구 호출 밖에서 바뀐 파일은
 빼고, 호출 내역(calls.py)으로 가려낸다. 판단은 이 세션의 내역 가운데 앞선 응답에서 판단하지 않은 것으로 한다.
-막으면 읽은 내역을 판단한 것으로 적지 않아, 이어서 일한 부분과 함께 다음 응답에서 본다.
+막은 뒤에 이어서 한 일은 아직 판단하지 않았으므로, 막힌 응답의 내역은 다음 응답을 마칠 때 한 번 더 본다. 그때 두 응답의
+변경을 섞지 않는다(scan_unchecked).
 
 stop_hook_active는 어느 Stop 훅이 막았든 참이다. 그래서 이 값만으로 통과시키지 않고, 직전 판단에서 이 훅이
 막았을 때만 통과시킨다. 다른 훅이 막아 이어진 응답이면, 앞서 통과시킨 내역까지 함께 다시 판단한다. 이미 알린
@@ -64,6 +65,30 @@ def scan_changed(watches: list[Watch], ledger: Ledger) -> set[Path]:
     return changed
 
 
+@dataclass(frozen=True)
+class Work:
+    """응답 하나에서 지켜본 관계 파일들과, 바뀐 파일들(절대 경로)."""
+
+    watches: list[Watch]
+    changed: set[Path]
+
+
+def scan_work(ledger: Ledger, hook_input: HookInput) -> Work:
+    watches = scan_watches(ledger, hook_input)
+    return Work(watches, scan_changed(watches, ledger))
+
+
+def scan_unchecked(now: set[Path], earlier: set[Path]) -> list[Pending]:
+    """확인할 상대가 남은 파일들. now는 이번 응답에서, earlier는 이 훅이 막은 앞선 응답에서 바뀐 파일이다.
+
+    이번에 바뀐 파일은 이번에 함께 바뀐 상대만 확인한 것으로 본다. 앞선 응답에서만 바뀐 파일은 그 뒤에 바뀐 상대도 확인한 것으로 본다.
+    """
+    both = earlier | now
+    left = scan_pending(read_valid_configs(find_roots(both)), both) if earlier - now else []
+    return (scan_pending(read_valid_configs(find_roots(now)), now)
+            + [item for item in left if item.root / item.changed not in now])
+
+
 def has_work(watch: Watch, changed: set[Path]) -> bool:
     """이 세션이 일하는 곳인지. 셸 명령에 나오기만 하고 고친 파일이 없는 곳의 끊긴 관계는 알리지 않는다."""
     return not watch.named or any(path.is_relative_to(watch.scope.config.root) for path in changed)
@@ -97,23 +122,30 @@ def main() -> int:
             write_asked(hook_input, ())  # 한 번만 더 묻는다. 다음에 마치려 할 때는 통과시킨다
             if left:
                 emit({"decision": "block", "reason": unopened_reason(read_notice_text(messages_dir()), left)})
+            # 막은 뒤에 이어서 한 일까지 이 응답의 내역으로 적는다. 여기에서 실패해도 막는 출력은 남게 뒤에 둔다.
+            done = read_ledger(ledger_dir(), hook_input.session_id, frozenset(state.judged))
+            write_state(state_file, replace(state, earlier=done.used))
             return 0
     else:  # 새 응답의 첫 판단이므로, 직전에 통과시킨 응답은 끝났다
         state = with_pass_settled(state)
     now = time.time()
     directory = ledger_dir()
-    ledger = read_ledger(directory, hook_input.session_id, frozenset(state.judged))
-    watches = scan_watches(ledger, hook_input)
+    ledger = read_ledger(directory, hook_input.session_id, frozenset(state.judged + state.earlier))
+    work = scan_work(ledger, hook_input)
+    earlier = Work([], set())
+    if state.earlier:
+        others = ledger.present - set(state.earlier)
+        earlier = scan_work(read_ledger(directory, hook_input.session_id, others), hook_input)
     pending: list[Pending] = []
-    changed = scan_changed(watches, ledger)
-    for item in scan_pending(read_valid_configs(find_roots(changed)), changed):
+    for item in scan_unchecked(work.changed, earlier.changed):
         links = tuple(link for link in item.links if signature(item, link) not in state.warned)
         if links:
             pending.append(replace(item, links=links))
         for link in links:
             state = with_warning(state, signature(item, link))
     unmatched: list[tuple[str, Unmatched]] = []
-    for scope in (watch.scope for watch in watches if has_work(watch, changed)):
+    changed = work.changed | earlier.changed
+    for scope in (watch.scope for watch in work.watches + earlier.watches if has_work(watch, changed)):
         for side in unmatched_sides(scope.config, scope.sides):
             # 끊긴 관계는 세션마다 한 번 알린다. 같은 패턴을 쓰는 관계가 여럿일 수 있어 적힌 자리까지 서명에 넣는다.
             mark = f"{scope.config.root}::unmatched::{side.place}::{side.pattern}"
@@ -122,14 +154,15 @@ def main() -> int:
                 state = with_warning(state, mark)
     # 문구를 읽은 뒤에 상태를 쓴다. 문구 파일을 읽지 못하면 알린 것으로 남기지 않아 다음에 다시 알린다.
     reason = stop_reason(read_notice_text(messages_dir()), pending, unmatched) if pending or unmatched else ""
-    # 호출 내역에서 사라진 이름은 판단한 목록에서도 뺀다. 통과시킬 때만 이번에 읽은 내역을 통과시킨 것으로 적는다.
-    judged = tuple(name for name in state.judged if name in ledger.present)
-    state = replace(state, judged=judged, passed=() if reason else ledger.used, blocked=bool(reason))
+    # 호출 내역에서 사라진 이름은 판단한 목록에서도 뺀다. 이번에 읽은 내역은 통과시켰는지 막았는지에 따라 나눠 적는다.
+    judged = tuple(name for name in state.judged + state.earlier if name in ledger.present)
+    state = replace(state, judged=judged, passed=() if reason else ledger.used, blocked=bool(reason),
+                    earlier=ledger.used if reason else ())
     write_state(state_file, state)
     write_asked(hook_input, asked_checks(pending))
-    prune_ledger(directory, before=now - RETENTION_SECONDS)
     if reason:
         emit({"decision": "block", "reason": reason})
+    prune_ledger(directory, before=now - RETENTION_SECONDS)  # 실패해도 막는 출력은 남게 뒤에 둔다
     return 0
 
 

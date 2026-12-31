@@ -43,6 +43,7 @@ class State:
     judged: tuple[str, ...] = ()  # 앞선 응답에서 판단을 마친 이 세션의 내역 파일 이름. 여기 없는 파일은 나타난 때와 상관없이 판단한다.
     passed: tuple[str, ...] = ()  # 직전 판단에서 통과시키며 읽은 내역 파일 이름. 그 응답이 정말 끝났을 때 judged에 더한다.
     blocked: bool = False  # 직전 판단에서 이 훅이 막았는지
+    earlier: tuple[str, ...] = ()  # 이 훅이 막은 앞선 응답의 내역 파일 이름. 다음 응답을 마칠 때 그 응답의 내역과 따로 판단한다.
 
 
 @dataclass(frozen=True)
@@ -133,11 +134,12 @@ def parse_state(data: object) -> State | None:
     fields = json_object(data)
     if fields is None:
         return None
-    warned, judged, passed = (string_tuple(fields.get(key, [])) for key in ("warned", "judged", "passed"))
+    warned, judged, passed, earlier = (string_tuple(fields.get(key, []))
+                                       for key in ("warned", "judged", "passed", "earlier"))
     blocked = fields.get("blocked", False)
-    if warned is None or judged is None or passed is None or not isinstance(blocked, bool):
+    if warned is None or judged is None or passed is None or earlier is None or not isinstance(blocked, bool):
         return None
-    return State(warned, judged, passed, blocked)
+    return State(warned, judged, passed, blocked, earlier)
 
 
 def read_state(path: Path) -> State:
