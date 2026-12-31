@@ -11,7 +11,7 @@
     "Kotlin": ["kt", "kts"],
     "Objective-C": ["m", "mm"],
     "PHP": ["php"],
-    "Python": ["ipynb", "py", "pyi", "pyx"],
+    "Python": ["ipynb", "py", "pyi", "pyw", "pyx"],
     "Ruby": ["rb"],
     "Rust": ["rs"],
     "Scala": ["scala"],
