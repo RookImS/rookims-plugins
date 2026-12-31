@@ -4,22 +4,21 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroU32;
 
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
 use ruff_python_ast::{
-    Comprehension, Expr, ExprSubscript, FStringPartRef, InterpolatedStringElement, Stmt, StmtClassDef, StmtFunctionDef,
+    Comprehension, ElifElseClause, Expr, FStringPartRef, InterpolatedStringElement, MatchCase, Stmt, StmtAssign,
+    StmtClassDef, StmtFunctionDef, TypeParam, UnaryOp,
 };
-use ruff_python_parser::parse_expression;
 use ruff_text_size::{Ranged, TextSize};
 
 use crate::actual_uses::python::names::definitions::{Definitions, Target};
 use crate::actual_uses::python::names::module_files::{Module, ModuleFiles};
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin, dotted};
 use crate::actual_uses::python::source::source_file::SourceFile;
+use crate::actual_uses::python::usage::places::Place;
 use crate::actual_uses::python::usage::recorder::{FileFindings, Recorder};
 use crate::actual_uses::python::usage::state_names::StateNames;
 
-/// 픽스처를 함께 쓰려고 pytest가 스스로 불러오는 파일.
-const SHARED_FIXTURES: &str = "conftest.py";
 /// 다른 이름을 대입한 이름을 따라가는 깊이. `x = x.y`처럼 자기를 가리키는 것에서 멈추게 한다.
 pub(super) const ALIAS_DEPTH: usize = 8;
 
@@ -37,13 +36,17 @@ pub(in crate::actual_uses::python) fn findings<'a>(
         recorder: Recorder::new(&source.path, definitions, state_names),
         scopes: Vec::new(),
         module_names: HashSet::new(),
-        in_type: false,
+        place: Place::Value,
         text_line: None,
     };
     if let Some(names) = definitions.names(&source.path) {
         walk.scopes.push(Scope { names: Cow::Borrowed(names), is_class: false });
     }
     walk.visit_body(source.body());
+    if let Some(at) = definitions.unreadable_exports(&source.path) {
+        let reason = "which names `__all__` holds is decided at run time";
+        walk.recorder.unresolved(source.line(at), reason.to_owned());
+    }
     walk.recorder.finish()
 }
 
@@ -62,10 +65,16 @@ pub(super) struct CodeWalk<'a> {
     scopes: Vec<Scope<'a>>,
     /// 지금까지 나온 임포트 문이 프로젝트의 모듈에 붙인 이름.
     module_names: HashSet<String>,
-    /// 타입을 적는 자리인지. 여기에 적은 글은 타입의 이름이다.
-    in_type: bool,
+    /// 지금 보는 식이 놓인 자리.
+    pub(super) place: Place,
     /// 글로 적은 타입을 읽는 동안, 그 글이 있는 줄.
-    text_line: Option<NonZeroU32>,
+    pub(super) text_line: Option<NonZeroU32>,
+}
+
+/// 점으로 이은 이름과, 그 이름이 가리키는 것.
+pub(super) struct Named {
+    pub(super) names: Vec<String>,
+    pub(super) targets: BTreeSet<Target>,
 }
 
 impl CodeWalk<'_> {
@@ -118,19 +127,33 @@ impl CodeWalk<'_> {
         self.definitions.names(&self.source.path).is_some_and(|names| !names.stars.is_empty())
     }
 
+    /// 이름이나 `a.b.c`처럼 점으로 이은 이름이면, 그 이름과 가리키는 것.
+    pub(super) fn named(&self, expr: &Expr) -> Option<Named> {
+        dotted(expr).map(|names| self.find(names))
+    }
+
+    pub(super) fn find(&self, names: Vec<String>) -> Named {
+        let targets = self.resolve(&names, ALIAS_DEPTH);
+        Named { names, targets }
+    }
+
     /// 이름이나 `a.b.c`를 쓰는 곳. 임포트한 이름을 그대로 쓰는 것은 임포트 문에서 이미 적었다.
-    pub(super) fn name(&mut self, names: &[String], line: NonZeroU32) {
+    pub(super) fn name(&mut self, Named { names, targets }: Named, line: NonZeroU32) {
         // 모듈의 이름만 적은 것은 그 모듈을 값으로 쓰는 것이다.
         if names.len() > 1 || !self.is_bound(&names[0]) || self.module_names.contains(&names[0]) {
-            let targets = self.resolve(names, ALIAS_DEPTH);
             if targets.iter().any(|target| !matches!(target, Target::Library(_))) {
-                self.pass_modules(names);
+                self.pass_modules(&names);
             }
             self.record(line, targets);
         }
+        self.own_name(&names[0], line);
+    }
+
+    /// 이 파일이 정의한 이름이면, 소유하는 상태의 이름인지 본다.
+    fn own_name(&mut self, name: &str, line: NonZeroU32) {
         let is_own = |origin: &Origin| matches!(origin, Origin::Code | Origin::Value | Origin::Alias(_));
-        if self.binding(&names[0]).is_some_and(|(depth, origins)| depth == 0 && origins.iter().any(is_own)) {
-            self.recorder.name(line, &names[0]);
+        if self.binding(name).is_some_and(|(depth, origins)| depth == 0 && origins.iter().any(is_own)) {
+            self.recorder.name(line, name);
         }
     }
 
@@ -156,7 +179,7 @@ impl CodeWalk<'_> {
     }
 
     fn function(&mut self, function: &StmtFunctionDef) {
-        self.name(&[function.name.to_string()], self.line(function.name.start()));
+        self.own_name(&function.name, self.line(function.name.start()));
         function.decorator_list.iter().for_each(|one| self.visit_decorator(one));
         // 인자의 타입과 기본값, 반환 타입은 함수의 바깥에서 계산한다.
         self.visit_parameters(&function.parameters);
@@ -166,22 +189,14 @@ impl CodeWalk<'_> {
         if let Some(parameters) = &function.type_params {
             self.visit_type_params(parameters);
         }
-        let is_fixture = function.decorator_list.iter().any(|one| {
-            let called = one.expression.as_call_expr().map_or(&one.expression, |call| &*call.func);
-            dotted(called).is_some_and(|names| names.last().is_some_and(|last| last == "fixture"))
-        });
-        if is_fixture || function.name.starts_with("test") {
-            for parameter in &*function.parameters {
-                self.fixture(parameter.name(), self.line(parameter.start()));
-            }
-        }
+        self.requested_fixtures(function);
         self.inside(BoundNames::of_function(Some(&function.parameters), &function.body), false, |walk| {
             walk.visit_body(&function.body);
         });
     }
 
     fn class(&mut self, class: &StmtClassDef) {
-        self.name(&[class.name.to_string()], self.line(class.name.start()));
+        self.own_name(&class.name, self.line(class.name.start()));
         class.decorator_list.iter().for_each(|one| self.visit_decorator(one));
         if let Some(parameters) = &class.type_params {
             self.visit_type_params(parameters);
@@ -190,6 +205,13 @@ impl CodeWalk<'_> {
             self.visit_arguments(arguments);
         }
         self.inside(BoundNames::of_class(&class.body), true, |walk| walk.visit_body(&class.body));
+    }
+
+    /// `x = a.b`처럼 이름만 새로 붙이는 대입이면, 붙인 것의 이름. `x`를 쓰는 곳에서 따라간다. 클래스 안에서 붙인 이름은 `self.x`로 쓰므로
+    /// 따라갈 수 없다.
+    fn alias(&self, assign: &StmtAssign) -> Option<Named> {
+        let in_class = self.scopes.last().is_some_and(|scope| scope.is_class);
+        if in_class || !assign.targets.iter().all(Expr::is_name_expr) { None } else { self.named(&assign.value) }
     }
 
     fn comprehension(&mut self, generators: &[Comprehension], expr: &Expr) {
@@ -204,55 +226,6 @@ impl CodeWalk<'_> {
         self.scopes.push(Scope { names: Cow::Owned(names), is_class });
         walk(self);
         self.scopes.pop();
-    }
-
-    /// 테스트나 픽스처의 인자로 받는 픽스처. 이 파일에 없으면, 위쪽 디렉터리의 `conftest.py` 가운데 가장 가까운 것에서 온다.
-    pub(super) fn fixture(&mut self, name: &str, line: NonZeroU32) {
-        let in_file = self.definitions.names(&self.source.path);
-        if in_file.is_some_and(|names| names.fixture(name).is_some() || names.get(name).is_some()) {
-            return;
-        }
-        for directory in self.source.path.ancestors() {
-            let file = directory.file(SHARED_FIXTURES);
-            let Some(names) = self.definitions.names(&file) else { continue };
-            let defined = names.fixture(name).map_or(name, |function| function);
-            if names.get(defined).is_some() {
-                let targets = self.definitions.member(&Module::File(file), defined).into_iter();
-                let targets = targets.filter(|target| matches!(target, Target::Defined { .. })).collect();
-                return self.record(line, targets);
-            }
-        }
-    }
-
-    /// 글로 적은 타입을 식으로 읽는다.
-    fn type_text(&mut self, text: &str, line: NonZeroU32) {
-        match parse_expression(text) {
-            Ok(parsed) => {
-                let before = self.text_line.replace(line);
-                self.visit_expr(parsed.expr());
-                self.text_line = before;
-            }
-            Err(_) => self.recorder.unresolved(line, format!("the type `{text}` is not valid Python")),
-        }
-    }
-
-    /// 타입을 적는 자리의 `X[…]`. `Literal`의 안은 값이고, `Annotated`의 둘째부터는 타입이 아니다.
-    fn type_arguments(&mut self, subscript: &ExprSubscript) {
-        self.visit_expr(&subscript.value);
-        let last = dotted(&subscript.value).and_then(|names| names.last().cloned());
-        let (types, others) = match (last.as_deref(), &*subscript.slice) {
-            (Some("Literal"), _) => return,
-            (Some("Annotated"), Expr::Tuple(tuple)) if !tuple.elts.is_empty() => tuple.elts.split_at(1),
-            (_, slice) => return self.visit_expr(slice),
-        };
-        for one in types {
-            self.visit_expr(one);
-        }
-        self.in_type = false;
-        for one in others {
-            self.visit_expr(one);
-        }
-        self.in_type = true;
     }
 }
 
@@ -284,43 +257,114 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
                     }
                 }
             }
+            Stmt::Assign(assign) if let Some(named) = self.alias(assign) => {
+                assign.targets.iter().for_each(|target| self.visit_expr(target));
+                self.name(named, self.line(assign.value.start()));
+            }
+            Stmt::TypeAlias(alias) => {
+                self.visit_in(Place::Type, &alias.value);
+                alias.type_params.iter().for_each(|parameters| self.visit_type_params(parameters));
+                self.visit_expr(&alias.name);
+            }
+            Stmt::AnnAssign(assign) if self.is_type_alias(&assign.annotation) => {
+                self.visit_expr(&assign.target);
+                self.visit_annotation(&assign.annotation);
+                assign.value.iter().for_each(|value| self.visit_in(Place::Type, value));
+            }
+            Stmt::If(one) => {
+                self.visit_in(Place::Inspected, &one.test);
+                self.visit_body(&one.body);
+                one.elif_else_clauses.iter().for_each(|clause| self.visit_elif_else_clause(clause));
+            }
+            Stmt::While(one) => {
+                self.visit_in(Place::Inspected, &one.test);
+                self.visit_body(&one.body);
+                self.visit_body(&one.orelse);
+            }
+            Stmt::Assert(one) => {
+                self.visit_in(Place::Inspected, &one.test);
+                one.msg.iter().for_each(|message| self.visit_expr(message));
+            }
             // 문자열만 있는 문장은 설명이라 아무것도 쓰지 않는다.
             Stmt::Expr(one) if one.value.is_string_literal_expr() => {}
+            Stmt::Expr(one) => self.visit_in(Place::Inspected, &one.value),
             _ => walk_stmt(self, stmt),
         }
     }
 
     fn visit_annotation(&mut self, expr: &'ast Expr) {
-        let before = std::mem::replace(&mut self.in_type, true);
-        self.visit_expr(expr);
-        self.in_type = before;
+        self.visit_in(Place::Type, expr);
+    }
+
+    fn visit_type_param(&mut self, parameter: &'ast TypeParam) {
+        self.placed(Place::Type, |walk| walk_type_param(walk, parameter));
+    }
+
+    fn visit_elif_else_clause(&mut self, clause: &'ast ElifElseClause) {
+        clause.test.iter().for_each(|test| self.visit_in(Place::Inspected, test));
+        self.visit_body(&clause.body);
+    }
+
+    fn visit_match_case(&mut self, case: &'ast MatchCase) {
+        // 패턴은 같은 값인지, 어떤 타입인지만 본다.
+        self.placed(Place::Inspected, |walk| walk.visit_pattern(&case.pattern));
+        case.guard.iter().for_each(|guard| self.visit_in(Place::Inspected, guard));
+        self.visit_body(&case.body);
+    }
+
+    fn visit_comprehension(&mut self, one: &'ast Comprehension) {
+        self.visit_expr(&one.iter);
+        self.visit_expr(&one.target);
+        one.ifs.iter().for_each(|test| self.visit_in(Place::Inspected, test));
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         let line = self.line(expr.start());
-        if let Some(names) = dotted(expr) {
-            return self.name(&names, line);
+        if let Some(named) = self.named(expr) {
+            if matches!(self.place, Place::Value | Place::PerhapsType) && is_read(expr) {
+                self.loader_as_value(&named, line);
+            }
+            return self.name(named, line);
+        }
+        let inside = self.place.inside(expr);
+        if inside != self.place {
+            return self.visit_in(inside, expr);
         }
         match expr {
-            Expr::StringLiteral(text) if self.in_type => self.type_text(text.value.to_str(), line),
-            Expr::StringLiteral(text) => self.text(text.value.to_str(), line),
+            Expr::StringLiteral(text) => self.string(text.value.to_str(), line),
             Expr::FString(text) => {
                 let parts = text.value.iter().map(|part| match part {
                     FStringPartRef::Literal(literal) => literal.value.to_string(),
                     FStringPartRef::FString(one) => with_gaps(&one.elements),
                 });
                 self.recorder.text(line, &parts.collect::<String>());
-                walk_expr(self, expr);
+                self.placed(Place::Inspected, |walk| walk_expr(walk, expr));
             }
             Expr::TString(text) => {
                 let parts = text.value.iter().map(|one| with_gaps(&one.elements));
                 self.recorder.text(line, &parts.collect::<String>());
                 walk_expr(self, expr);
             }
-            Expr::Subscript(subscript) if self.in_type => self.type_arguments(subscript),
+            Expr::Subscript(subscript) => self.subscript(subscript),
             Expr::Call(call) => {
-                self.call(call);
-                walk_expr(self, expr);
+                let function = self.named(&call.func);
+                let types = function.as_ref().and_then(Named::type_arguments);
+                let mut place = Place::Value;
+                match function {
+                    Some(function) => {
+                        place = self.call(call, &function);
+                        self.name(function, line);
+                    }
+                    None => self.visit_expr(&call.func),
+                }
+                self.arguments(&call.arguments, types, place);
+            }
+            Expr::Compare(one) => one.operands.iter().for_each(|one| self.visit_in(Place::Inspected, one)),
+            Expr::UnaryOp(one) if one.op == UnaryOp::Not => self.visit_in(Place::Inspected, &one.operand),
+            Expr::If(one) => {
+                self.visit_in(Place::Inspected, &one.test);
+                self.visit_expr(&one.body);
+                self.visit_expr(&one.orelse);
             }
             Expr::Lambda(lambda) => {
                 self.inside(BoundNames::of_function(lambda.parameters.as_deref(), &[]), false, |walk| {
@@ -333,6 +377,15 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
             Expr::Generator(one) => self.comprehension(&one.generators, expr),
             _ => walk_expr(self, expr),
         }
+    }
+}
+
+/// 이름이나 속성에 대입하거나 지우는 것이 아니라, 거기에 든 값을 읽는지.
+fn is_read(expr: &Expr) -> bool {
+    match expr {
+        Expr::Name(name) => name.ctx.is_load(),
+        Expr::Attribute(attribute) => attribute.ctx.is_load(),
+        _ => true,
     }
 }
 

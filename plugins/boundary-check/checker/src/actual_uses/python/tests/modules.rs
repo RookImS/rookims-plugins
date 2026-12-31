@@ -228,6 +228,16 @@ fn code_stands_for_the_stub_beside_it() {
 }
 
 #[test]
+fn a_script_without_a_console_is_code_too() {
+    let list = found(&[
+        ("app/window.pyw", "from app.fee import calc_fee\n"),
+        ("app/fee.pyi", "def calc_fee() -> int: ..."),
+        ("app/fee.pyw", "def calc_fee(): ...\n"),
+    ]);
+    assert_eq!(used_by(&list, "app/window.pyw"), ["1 app/fee.pyw calc_fee"]);
+}
+
+#[test]
 fn a_name_that_is_nowhere_is_not_taken_for_a_library() {
     let users = [("app/a.py", "import shared.log"), ("app/b.py", "import shared, yaml, numpy")];
     let listed = ("pyproject.toml", "[project]\ndependencies = ['PyYAML>=6']  # import numpy");
