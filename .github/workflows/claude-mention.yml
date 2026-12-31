@@ -35,6 +35,7 @@ jobs:
 
       # prompt가 없으면 액션은 파일 편집과 git 명령을 스스로 허용한다. 거부가 허용보다 우선하므로 거부 목록으로 막는다.
       # acceptEdits 모드는 액션의 기본값(auto)과 달리 허용 목록 밖의 도구를 거부한다.
+      # --max-turns를 이 값으로 정한 이유는 claude-code-review.yml에 있다.
       - name: Answer the @claude request (read-only)
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -42,6 +43,6 @@ jobs:
           claude_args: |
             --model claude-opus-5-5
             --permission-mode acceptEdits
-            --max-turns 20
+            --max-turns 100
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --append-system-prompt "You are a read-only assistant on this public repository. When asked to review, apply REVIEW.md at the repository root. Never edit files, commit, or push; when a change is requested, describe it precisely and leave it to a human. Never quote secrets or personal data. Reply in Korean."
