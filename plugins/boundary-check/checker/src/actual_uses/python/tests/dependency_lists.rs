@@ -257,6 +257,9 @@ fn a_library_under_another_name_is_given_in_an_import_comment() {
     let names = ["cv2", "PIL", "google.protobuf", "server", "images"];
     let listed = "opencv-python  # import cv2\nPillow  # import PIL, google.protobuf\nuvicorn  # server\nx  # import images for tests";
     assert_eq!(known("requirements.txt", listed, &names), ["cv2", "PIL", "google.protobuf"]);
+    // 의존이 없는 줄의 주석은 라이브러리에 관한 것이 아니다.
+    let project = "# import images\n[project]\ndependencies = [\n  'opencv_python>=4',  # import cv2\n]\n[tool.ruff.lint]\nselect = [\n  'I',  # import server\n]";
+    assert_eq!(known("pyproject.toml", project, &names), ["cv2"]);
 }
 
 #[test]

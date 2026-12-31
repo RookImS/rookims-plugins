@@ -75,7 +75,7 @@ pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
     for (name, (file, line)) in unlisted {
         let reason = format!(
             "`{name}` is not in the project, the standard library or a list of dependencies such as `pyproject.toml` \
-             (if it is a library listed under another name, say so there with the comment `# import {name}`)"
+             (if it is a library listed under another name, add the comment `# import {name}` to the line that lists it)"
         );
         list.unresolved.insert(Unresolved { file, line: Some(line), reason });
     }

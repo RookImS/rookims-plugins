@@ -51,8 +51,11 @@ impl KnownLibraries {
             let read = files.read_text(file).map_err(|error| error.to_string());
             match read.and_then(|text| Ok((list.format.read(&text)?, text))) {
                 Ok((content, text)) => {
-                    listed.extend(list.dependencies.iter().flat_map(|place| libraries_at(&content, place)));
-                    listed.extend(names_in_import_comments(&text).map(normalized));
+                    let places = list.dependencies.iter();
+                    let here: BTreeSet<String> = places.flat_map(|place| libraries_at(&content, place)).collect();
+                    let is_here = |name: &str| here.contains(&normalized(name));
+                    listed.extend(names_in_import_comments(&text, is_here).map(normalized));
+                    listed.extend(here);
                     own.extend(list.own_name.iter().flat_map(|place| libraries_at(&content, place)));
                 }
                 Err(reason) => unreadable.push((file.clone(), reason)),

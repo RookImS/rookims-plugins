@@ -235,7 +235,7 @@ fn a_name_that_is_nowhere_is_not_taken_for_a_library() {
     assert_eq!(
         unresolved(&list),
         ["app/a.py:1 `shared` is not in the project, the standard library or a list of dependencies such as \
-             `pyproject.toml` (if it is a library listed under another name, say so there with the comment `# import shared`)"]
+             `pyproject.toml` (if it is a library listed under another name, add the comment `# import shared` to the line that lists it)"]
     );
     assert_eq!(libraries_of(&list, "app/b.py"), ["numpy", "yaml"]);
 }
