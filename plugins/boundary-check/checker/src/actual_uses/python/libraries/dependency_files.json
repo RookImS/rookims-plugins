@@ -1,0 +1,53 @@
+{
+  "$comment": "Files in which a project lists the libraries it depends on, read by known_libraries.rs. `dependencies` are the places that the format or a tool defines for dependencies, and `own_name` the places for the name of the project itself. `*` stands for every name or item at that place. Sources, checked on 2026-12-31: the specifications on packaging.python.org (pyproject.toml, Dependency Groups, pylock.toml) and the documentation of setuptools, pip, Poetry, uv, PDM, Hatch, Pixi, Pipenv and conda. `whole_forms` and `leading_forms` are what a list can call a library that is imported as `{}`: the whole name, as in `PyYAML` and `GitPython`, or only its beginning, as in `psycopg2-binary` and `python-telegram-bot`.",
+  "files": {
+    "Pipfile": { "format": "toml", "dependencies": ["packages", "dev-packages"] },
+    "Pipfile.lock": { "format": "json", "dependencies": ["default", "develop"] },
+    "environment.yaml": { "format": "yaml", "dependencies": ["dependencies", "dependencies.*.pip"] },
+    "environment.yml": { "format": "yaml", "dependencies": ["dependencies", "dependencies.*.pip"] },
+    "pdm.lock": { "format": "toml", "dependencies": ["package.*.name"] },
+    "poetry.lock": { "format": "toml", "dependencies": ["package.*.name"] },
+    "pylock.toml": { "format": "toml", "dependencies": ["packages.*.name"] },
+    "pyproject.toml": {
+      "format": "toml",
+      "dependencies": [
+        "build-system.requires",
+        "dependency-groups.*",
+        "project.dependencies",
+        "project.optional-dependencies.*",
+        "tool.hatch.envs.*.dependencies",
+        "tool.hatch.envs.*.extra-dependencies",
+        "tool.pdm.dev-dependencies.*",
+        "tool.pixi.dependencies",
+        "tool.pixi.feature.*.dependencies",
+        "tool.pixi.feature.*.pypi-dependencies",
+        "tool.pixi.pypi-dependencies",
+        "tool.poetry.dependencies",
+        "tool.poetry.dev-dependencies",
+        "tool.poetry.group.*.dependencies",
+        "tool.uv.dev-dependencies"
+      ],
+      "own_name": ["project.name", "tool.poetry.name"]
+    },
+    "setup.cfg": {
+      "format": "ini",
+      "dependencies": [
+        "options.extras_require.*",
+        "options.install_requires",
+        "options.setup_requires",
+        "options.tests_require"
+      ],
+      "own_name": ["metadata.name"]
+    },
+    "setup.py": {
+      "format": "python",
+      "dependencies": ["extras_require.*", "install_requires", "setup_requires", "tests_require"],
+      "own_name": ["name"]
+    },
+    "uv.lock": { "format": "toml", "dependencies": ["package.*.name"] }
+  },
+  "requirements_files": { "format": "requirements", "dependencies": ["*"] },
+  "requirements_extensions": ["in", "txt"],
+  "whole_forms": ["py{}", "{}python"],
+  "leading_forms": ["{}", "python-{}"]
+}

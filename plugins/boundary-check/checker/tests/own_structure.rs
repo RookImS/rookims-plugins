@@ -13,7 +13,7 @@ use boundary_check::declared_structure::declaration_files::settings::SETTINGS_FI
 use boundary_check::declared_structure::declarations::Declarations;
 use boundary_check::project_files::files::ProjectFiles;
 use boundary_check::project_files::project_path::ProjectPath;
-use boundary_check::violations::check::{CheckedUses, check};
+use boundary_check::violations::check::check;
 use boundary_check::violations::finding::FindingKind;
 use proc_macro2::Span;
 use quote::ToTokens;
@@ -270,7 +270,7 @@ fn the_checker_follows_the_rules_it_checks() {
     }
     assert!(list.exposed_types.len() > 50, "드러난 타입을 거의 찾지 못했다: {}", list.exposed_types.len());
     assert!(list.uses.len() > 100, "사용을 거의 찾지 못했으면 확인한 것이 없다: {}", list.uses.len());
-    let mut found = check(&files, &declarations, CheckedUses::Listed(&list)).unwrap();
+    let mut found = check(&files, &declarations, Some(&list)).unwrap();
     // 테스트는 검사할 프로젝트를 만들려고 선언 파일과 디스크를 직접 다룬다.
     let is_test = |file: &ProjectPath| declarations.settings.is_test(file);
     found.retain(|finding| !(finding.code == "state_named_elsewhere" && is_test(&finding.file)));
@@ -289,10 +289,10 @@ fn a_forbidden_use_in_this_code_would_be_found() {
         ("fn f() { crate::declared_structure::access::graph::cycles(); }", "not_published"),
         ("fn f() { assert!(crate::declared_structure::access::graph::cycles()); }", "not_published"),
         ("use super::super::declared_structure::access::openings::Opening;", "not_published"),
-        ("use toml::Table;", "private_library_used"),
+        ("use globset::GlobSet;", "private_library_used"),
         ("use crate::violations::message_templates::Templates;\npub fn f() -> Templates {}", "type_not_usable"),
         ("pub struct S { pub cycles: Vec<crate::violations::judgement::use_problem::FoundUse> }", "type_not_usable"),
-        ("pub enum E { Bad(toml::de::Error) }", "private_library_exposed"),
+        ("pub enum E { Bad(globset::Error) }", "private_library_exposed"),
         ("pub type Alias = crate::violations::judgement::use_problem::FoundUse;", "type_not_usable"),
         ("fn f() { std::fs::read_dir(\".\"); }", "state_named_elsewhere"),
         ("fn f() { find(\"app/_interface.toml\"); }", "state_named_elsewhere"),
@@ -306,7 +306,7 @@ fn a_forbidden_use_in_this_code_would_be_found() {
         let exposing = !list.exposed_types.is_empty();
         list.libraries.retain(|_| !exposing);
         // 다른 파일이 쓰는 것은 적지 않았으므로, 아무도 쓰지 않는다는 알림은 뺀다.
-        let mut found = check(&files, &declarations, CheckedUses::Listed(&list)).unwrap();
+        let mut found = check(&files, &declarations, Some(&list)).unwrap();
         found.retain(|finding| finding.kind != FindingKind::Notice);
         let codes: Vec<&str> = found.iter().map(|finding| finding.code.as_str()).collect();
         assert_eq!(codes, [expected], "{text}");

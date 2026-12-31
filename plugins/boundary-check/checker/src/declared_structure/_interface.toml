@@ -16,5 +16,4 @@ hides = "선언을 적는 형식을 어떻게 읽는지와, 쓸 수 있는지를
 "file: _structure.toml" = "인터페이스 파일에서 뽑아 만드는 구조 기록"
 
 [private_libraries]
-"toml" = "선언 파일의 형식을 읽는다"
 "globset" = "파일이 검사 설정의 패턴에 맞는지 본다"

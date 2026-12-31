@@ -2,3 +2,4 @@
 
 mod files;
 mod project_path;
+pub(crate) mod sample_project;

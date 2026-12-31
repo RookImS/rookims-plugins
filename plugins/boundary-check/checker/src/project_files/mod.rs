@@ -4,4 +4,4 @@ pub mod files;
 pub mod project_path;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

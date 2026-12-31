@@ -57,13 +57,13 @@ pub(in crate::violations) enum UseProblem {
     StateNotFound { state: String },
     /// 무엇을 쓰는지 코드만 읽어서는 알 수 없다.
     Unresolved { reason: String },
-    /// 코드가 쓰는 것을 보지 않았다.
+    /// 파일이 있는데 코드로 읽은 것이 하나도 없다.
     UsesNotChecked {},
     /// 사용 목록에 적힌 파일이 프로젝트에 없다. 옛 코드나 다른 디렉터리를 기준으로 만든 목록이다.
     ListedFilesMissing { files: String },
-    /// 사용 목록이 읽는 종류의 파일인데 빠졌다.
+    /// 코드를 담은 파일인데 읽지 않았다.
     FilesNotRead { files: String },
-    /// 사용 목록이 이런 종류의 파일은 읽지 않는다.
+    /// 이런 종류의 파일은 하나도 읽지 않았다. 코드가 아닐 수 있다.
     KindsNotRead { kinds: String },
     /// 목록에 적은 위반이 더는 없다.
     ListedViolationGone { user: String, used: String },

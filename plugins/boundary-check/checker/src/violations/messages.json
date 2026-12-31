@@ -329,8 +329,8 @@
   "uses_not_checked": {
     "kind": "unjudged",
     "rule": "3.1",
-    "message": "Only the declarations were checked. What the code uses was not.",
-    "fix": "Pass the list of uses with `--uses`, or use `--declarations-only` when that is all you need."
+    "message": "No file was read as code, so only the declarations were checked.",
+    "fix": "Pass a list of what the code uses with `--uses`. If there is no code yet, use `--declarations-only`."
   },
   "listed_files_missing": {
     "kind": "unjudged",
@@ -341,13 +341,13 @@
   "files_not_read": {
     "kind": "unjudged",
     "rule": "3",
-    "message": "The list of uses leaves out files of a kind it reads: {files}. What they use was not checked.",
-    "fix": "Make the list again so that it reads them too. If a file cannot be read, put it in `unresolved` with the reason."
+    "message": "The code in these files was not read: {files}. What they use was not checked.",
+    "fix": "Pass a list of uses that covers them with `--uses`. If a file cannot be read, put it in `unresolved` of that list with the reason."
   },
   "kinds_not_read": {
     "kind": "notice",
     "rule": "3",
-    "message": "The list of uses reads no file of these kinds: {kinds}. What they use was not checked.",
+    "message": "No file of these kinds was read: {kinds}. What they use was not checked.",
     "fix": "If files of these kinds can refer to other files, as templates do, check them against the rules yourself."
   },
   "listed_violation_gone": {

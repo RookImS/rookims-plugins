@@ -1,0 +1,7 @@
+//! 파일 하나에서 무엇을 쓰는지 찾는 것.
+
+pub(super) mod code_walk;
+mod known_functions;
+mod recorder;
+pub(super) mod state_names;
+mod text_names;

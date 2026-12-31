@@ -8,7 +8,8 @@ use crate::declared_structure::declarations::Declarations;
 use crate::declared_structure::overview::structure_record;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
-use crate::violations::check::{CheckedUses, check};
+use crate::project_files::tests::sample_project::SampleProject;
+use crate::violations::check::check;
 use crate::violations::finding::Finding;
 
 const SETTINGS: &str = r#"
@@ -94,26 +95,20 @@ pub(super) fn path(text: &str) -> ProjectPath {
 
 /// 예시 구조에서 `uses`를 검사한다. `violations`는 검사 설정에 더할 글이다.
 pub(super) fn findings(uses: &UseList, violations: &str) -> Vec<Finding> {
-    let directory = tempfile::tempdir().unwrap();
-    let write = |file: &str, text: &str| {
-        let place = directory.path().join(file);
-        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
-        std::fs::write(place, text).unwrap();
-    };
-    write(SETTINGS_FILE, &format!("{SETTINGS}{violations}"));
+    let project = SampleProject::new(&[(SETTINGS_FILE, &format!("{SETTINGS}{violations}"))]);
     for (boundary, text) in INTERFACES {
-        write(&format!("{boundary}/_interface.toml"), &format!("role = 'r'\n{text}\n"));
+        project.write(&format!("{boundary}/_interface.toml"), &format!("role = 'r'\n{text}\n"));
     }
     for file in CODE {
-        write(file, "");
+        project.write(file, "");
     }
-    let files = ProjectFiles::scan(directory.path(), SETTINGS_FILE).unwrap();
+    let files = ProjectFiles::scan(project.path(), SETTINGS_FILE).unwrap();
     let structure = Declarations::read(&files).unwrap().structure;
     files.write_text(&structure_record::path(&structure), &structure_record::render(&structure).unwrap()).unwrap();
-    let files = ProjectFiles::scan(directory.path(), SETTINGS_FILE).unwrap();
+    let files = ProjectFiles::scan(project.path(), SETTINGS_FILE).unwrap();
     let declarations = Declarations::read(&files).unwrap();
     assert_eq!(declarations.problems, []);
-    check(&files, &declarations, CheckedUses::Listed(uses)).unwrap()
+    check(&files, &declarations, Some(uses)).unwrap()
 }
 
 /// 파일을 모두 읽었고, 전용 라이브러리와 소유하는 상태를 맡은 쪽만 쓰는 목록. 여기에 한 가지씩 더해 본다.

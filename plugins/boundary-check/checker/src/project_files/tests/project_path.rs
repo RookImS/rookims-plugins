@@ -54,3 +54,15 @@ fn relative_text_starts_at_the_given_directory() {
     assert_eq!(file.relative_to(&file), None);
     assert_eq!(file.file_name(), "fee.py");
 }
+
+#[test]
+fn an_extension_is_what_follows_the_last_dot_of_a_name() {
+    for (text, expected) in [
+        ("app/fee.py", Some("py")),
+        ("app.d/types.d.ts", Some("ts")),
+        ("app.d/Makefile", None),
+        ("app/.gitignore", None),
+    ] {
+        assert_eq!(path(text).extension(), expected, "{text}");
+    }
+}

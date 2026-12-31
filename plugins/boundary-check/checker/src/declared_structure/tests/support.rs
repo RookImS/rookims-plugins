@@ -10,6 +10,7 @@ use crate::declared_structure::declarations::Declarations;
 use crate::declared_structure::overview::structure_record;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
+use crate::project_files::tests::sample_project::SampleProject;
 
 pub(super) fn path(text: &str) -> ProjectPath {
     ProjectPath::parse(text).unwrap()
@@ -34,32 +35,24 @@ pub(super) fn allows(structure: &Structure, user: &ProjectPath, used: &ProjectPa
     structure.refusal(structure.owner(user).unwrap(), used).is_none()
 }
 
-/// 디스크에 만든 임시 프로젝트. 버려지면 지워진다.
-pub(super) struct Project {
-    directory: tempfile::TempDir,
-}
+/// 선언을 읽어 볼 임시 프로젝트.
+pub(super) struct Project(SampleProject);
 
 impl Project {
     pub(super) fn new(files: &[(&str, &str)]) -> Self {
-        let project = Self { directory: tempfile::tempdir().unwrap() };
-        for (file, text) in files {
-            project.write(file, text);
-        }
-        project
+        Self(SampleProject::new(files))
     }
 
     pub(super) fn write(&self, file: &str, text: &str) {
-        let place = self.directory.path().join(file);
-        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
-        std::fs::write(place, text).unwrap();
+        self.0.write(file, text);
     }
 
     pub(super) fn remove(&self, file: &str) {
-        std::fs::remove_file(self.directory.path().join(file)).unwrap();
+        self.0.remove(file);
     }
 
     pub(super) fn declarations(&self) -> Declarations {
-        let files = ProjectFiles::scan(self.directory.path(), SETTINGS_FILE).unwrap();
+        let files = ProjectFiles::scan(self.0.path(), SETTINGS_FILE).unwrap();
         Declarations::read(&files).unwrap()
     }
 

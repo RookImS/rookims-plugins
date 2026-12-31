@@ -2,13 +2,13 @@
 
 디렉터리마다 밖에 공개하는 파일과 서로 쓸 수 있는 관계를 적어 두고, 코드가 이를 지키는지 확인하는 Claude Code 플러그인이다. 지킬 규칙은 [디렉터리 경계 규칙](docs/directory-boundary-rules.ko.md)에 있다.
 
-아직 만드는 중이라 마켓플레이스에서 설치할 수 없고, 검사기를 직접 빌드해 명령으로 실행해 볼 수만 있다. 코드를 읽어 무엇을 쓰는지 알아내는 부분, Claude가 작업하는 동안 검사기를 실행하는 훅, 구조를 설계하도록 이끄는 스킬은 아직 없다.
+아직 만드는 중이라 마켓플레이스에서 설치할 수 없고, 검사기를 직접 빌드해 명령으로 실행해 볼 수만 있다. 검사기가 직접 읽는 언어는 Python뿐이고, Claude가 작업하는 동안 검사기를 실행하는 훅과, 구조를 설계하도록 이끄는 스킬은 아직 없다.
 
 ## 무엇을 하나
 디렉터리에 인터페이스 파일 `_interface.toml`을 두면 그 디렉터리가 경계가 된다. 검사기는 인터페이스 파일과 검사 설정에 적은 구조를 읽어 다음 일을 한다.
 
 - **선언을 확인한다.** 인터페이스 파일과 검사 설정의 형식이 맞는지, 적은 파일과 경계가 실제로 있는지, 경계 사이에 순환이 없는지 본다.
-- **코드가 선언대로 쓰는지 확인한다.** 코드가 쓰는 파일과 외부 라이브러리, 공개 파일에 드러나는 타입, 소유하는 상태의 이름이 나오는 곳을 선언한 구조와 비교한다. 코드가 무엇을 쓰는지는 아래의 '사용 목록'으로 받는다.
+- **코드가 선언대로 쓰는지 확인한다.** 코드가 쓰는 파일과 외부 라이브러리, 공개 파일에 드러나는 타입, 소유하는 상태의 이름이 나오는 곳을 선언한 구조와 비교한다. Python 코드는 검사기가 직접 읽지만, 드러나는 타입은 아직 읽지 못한다. 직접 읽지 못하는 것은 아래의 '사용 목록'으로 받는다.
 - **구조를 보여 준다.** 모든 인터페이스 파일에서 구조 기록과 구조도를 만든다. 파일을 고치기 전에 읽을 인터페이스 파일과 쓸 수 있는 파일, 함수나 타입을 바꿀 때 영향을 받는 코드를 찾아볼 범위도 알려 준다.
 
 ## 적어 두는 파일
@@ -68,12 +68,12 @@ cargo build --release
 1. 프로젝트 디렉터리에 검사 설정 `boundary-check.toml`을 만들고, `top = "app"`처럼 최상위 경계로 볼 디렉터리를 적는다. 나머지는 규칙 문서의 2.4절에 있다.
 2. 규칙 문서의 6.2절과 9.1절에 따라 구조를 정하고, 경계로 만들 디렉터리마다 인터페이스 파일을 둔다. 하나도 두지 않으면 최상위 경계로 적은 디렉터리 전체가 경계 하나다.
 3. `boundary-check record --write`로 구조 기록을 만든다.
-4. `boundary-check check --declarations-only`로 선언을 확인한다.
+4. `boundary-check check`로 선언과 코드를 확인한다. 구조를 정하는 동안에는 `--declarations-only`를 붙여 선언만 확인할 수 있다.
 
 ## 명령
 | 명령 | 하는 일 |
 |---|---|
-| `boundary-check check` | 규칙에 어긋난 곳을 찾는다. `--uses 파일`로 사용 목록을 넘기면(`-`는 표준 입력) 코드가 쓰는 것까지 판정하고, `--declarations-only`를 붙이면 선언만 확인한다 |
+| `boundary-check check` | 선언과 코드에서 규칙에 어긋난 곳을 찾는다. 검사기가 직접 읽지 못하는 코드는 `--uses 파일`로 사용 목록을 넘기면(`-`는 표준 입력) 함께 판정한다. `--declarations-only`를 붙이면 선언만 확인한다 |
 | `boundary-check record` | 구조 기록을 만들어 출력한다. `--write`를 붙이면 파일로 저장한다 |
 | `boundary-check diagram` | 구조도를 Mermaid 형식으로 출력한다 |
 | `boundary-check usable 파일` | 그 파일을 고치기 전에 읽을 인터페이스 파일과, 그 파일이 쓸 수 있는 다른 경계의 파일을 보여 준다 |
@@ -97,41 +97,41 @@ violation  app/order/order_service.py:4  uses_test (rule 3.7)
 | 찾은 것 | 뜻 | 종료 코드 |
 |---|---|---|
 | `violation` | 규칙에 어긋나 고쳐야 한다 | 1 |
-| `unjudged` | 검사기가 판정하지 못해, 규칙 문서를 보고 직접 판단해야 한다. 사용 목록을 넘기지 않았거나 목록에서 빠진 파일이 있을 때도, 코드가 무엇을 쓰는지 보지 못했으므로 여기에 해당한다 | 3 |
+| `unjudged` | 검사기가 판정하지 못해, 규칙 문서를 보고 직접 판단해야 한다. 읽지 않은 코드 파일이 있을 때도, 그 파일이 무엇을 쓰는지 모르므로 여기에 해당한다 | 3 |
 | `notice` | 어긋나지는 않았지만 살펴볼 것이다. 어느 파일에도 맞지 않는 패턴처럼 잘못 적었을 수 있는 것이 그 예다 | 0 |
 
 찾은 것이 없으면 0으로 끝난다. 검사 설정이 없거나 읽을 수 없을 때, 명령을 잘못 적었을 때처럼 명령을 실행하지 못했으면 2로 끝난다.
 
 ## 사용 목록
-코드가 실제로 쓰는 것을 적은 JSON이다. 검사기가 직접 읽지 못하는 언어의 코드를 판정하려면, 이 목록을 만들어 `check --uses`로 넘긴다. 지금은 검사기가 직접 읽는 언어가 없으므로 언제나 이 목록이 필요하다.
+코드가 실제로 쓰는 것을 적은 JSON이다. 검사기가 직접 읽지 못하는 코드를 판정하려면, 이 목록을 만들어 `check --uses`로 넘긴다. 검사기는 직접 읽은 것에 이 목록을 더해 판정하므로, 직접 읽을 수 있는 것은 적지 않아도 된다. 언어마다 무엇을 직접 읽는지는 [언어별 참고서](docs/languages/README.ko.md)의 그 언어 문서에 있다. TypeScript 코드라면 다음과 같이 적는다.
 
 ```json
 {
   "version": 1,
-  "read_files": ["app/order/order_service.py", "app/order/payment/gateway/gateway_client.py"],
+  "read_files": ["app/order/order_service.ts", "app/order/payment/gateway/gateway_client.ts"],
   "uses": [
-    {"user": "app/order/order_service.py", "line": 4, "used": "app/order/payment/fee_calculator.py",
-     "item": {"name": "calc_fee", "hidden": false}}
+    {"user": "app/order/order_service.ts", "line": 4, "used": "app/order/payment/fee_calculator.ts",
+     "item": {"name": "calcFee", "hidden": false}}
   ],
   "libraries": [
-    {"user": "app/order/payment/gateway/gateway_client.py", "line": 1, "library": "acme_pay"}
+    {"user": "app/order/payment/gateway/gateway_client.ts", "line": 1, "library": "acme-pay"}
   ],
   "exposed_types": [
-    {"file": "app/order/order_service.py", "line": 12, "name": "place_order",
-     "defined": {"file": {"path": "app/order/payment/payment_result.py", "hidden": false}}, "raised": false}
+    {"file": "app/order/order_service.ts", "line": 12, "name": "placeOrder",
+     "defined": {"file": {"path": "app/order/payment/payment_result.ts", "hidden": false}}, "raised": false}
   ],
   "states": [
-    {"file": "app/order/order_service.py", "line": 16, "state": "table: orders"}
+    {"file": "app/order/order_service.ts", "line": 16, "state": "table: orders"}
   ],
   "unresolved": [
-    {"file": "app/order/order_service.py", "line": 20, "reason": "the module name is built at run time"}
+    {"file": "app/order/order_service.ts", "line": 20, "reason": "the module name is built at run time"}
   ]
 }
 ```
 
 각 필드에 무엇을 적는지는 [`uses.rs`](checker/src/actual_uses/use_list/uses.rs)에 있다. 목록에 없는 것은 쓰지 않는 것으로 보므로, 목록을 만들 때는 다음을 지킨다.
 
-- 경계에 속한 코드 파일을 모두 읽고 `read_files`에 적는다. 빠진 파일이 있으면 검사기가 판정하지 못했다고 알린다.
+- 경계에 속한 코드 파일 가운데 검사기가 직접 읽지 못하는 것을 모두 읽고 `read_files`에 적는다. 빠진 파일이 있으면 검사기가 판정하지 못했다고 알린다.
 - 읽은 파일에서 무엇을 쓰는지 알아내지 못한 곳과 읽지 못한 파일은, 까닭과 함께 반드시 `unresolved`에 적는다.
 - `states`에는 인터페이스 파일에 소유한다고 적은 상태의 이름이 코드의 어디에 나오는지 적는다. 찾을 이름은 구조 기록에 모여 있다.
 

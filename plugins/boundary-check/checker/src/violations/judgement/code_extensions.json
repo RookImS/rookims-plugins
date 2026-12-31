@@ -1,0 +1,20 @@
+{
+  "$comment": "Extensions of the files that hold code, by language. Code can use other files, so list_coverage.rs does not let such a file pass unread. Files of other kinds are only mentioned.",
+  "languages": {
+    "C, C++": ["c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx"],
+    "C#": ["cs"],
+    "Dart": ["dart"],
+    "Elixir": ["ex", "exs"],
+    "Go": ["go"],
+    "Java": ["java"],
+    "JavaScript, TypeScript": ["astro", "cjs", "cts", "js", "jsx", "mjs", "mts", "svelte", "ts", "tsx", "vue"],
+    "Kotlin": ["kt", "kts"],
+    "Objective-C": ["m", "mm"],
+    "PHP": ["php"],
+    "Python": ["ipynb", "py", "pyi", "pyx"],
+    "Ruby": ["rb"],
+    "Rust": ["rs"],
+    "Scala": ["scala"],
+    "Swift": ["swift"]
+  }
+}
