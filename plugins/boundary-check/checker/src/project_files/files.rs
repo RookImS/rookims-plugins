@@ -1,10 +1,11 @@
-//! 프로젝트에 있는 파일의 목록과, 그 파일을 읽고 쓰는 함수. 디스크는 이 파일에서만 다룬다.
+//! 프로젝트에 있는 파일의 목록과, 그 파일을 읽고 쓰는 함수. 디스크와 git은 이 파일에서만 다룬다.
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use ignore::WalkBuilder;
 
@@ -12,6 +13,10 @@ use crate::project_files::project_path::ProjectPath;
 
 /// Python의 가상 환경을 담은 디렉터리에 있는 파일. 그 디렉터리의 코드는 설치한 라이브러리다.
 const ENVIRONMENT_FILE: &str = "pyvenv.cfg";
+
+/// git에 저장소가 어디인지 알려 주는 환경 변수. git 훅에서 실행하면 그 훅의 저장소가 적혀 있어, 디렉터리의 위치로 저장소를 찾지
+/// 못한다.
+const REPOSITORY_VARIABLES: [&str; 4] = ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 
 /// 디스크에서 읽거나 쓰지 못한 까닭.
 #[derive(Debug)]
@@ -25,6 +30,13 @@ pub enum FileError {
     },
     /// 이름이 UTF-8이 아니라 글로 적을 수 없는 파일.
     NameNotUtf8(PathBuf),
+    /// git 저장소인데, git이 어떤 파일을 관리하는지 알아내지 못했다.
+    Git {
+        /// git에 물은 디렉터리.
+        directory: PathBuf,
+        /// git이 알렸거나 git을 실행하지 못한 까닭.
+        reason: String,
+    },
 }
 
 impl fmt::Display for FileError {
@@ -32,13 +44,17 @@ impl fmt::Display for FileError {
         match self {
             Self::Disk { path, source } => write!(formatter, "{}: {source}", path.display()),
             Self::NameNotUtf8(path) => write!(formatter, "{}: the name is not UTF-8", path.display()),
+            Self::Git { directory, reason } => {
+                write!(formatter, "{}: git cannot tell which files it tracks ({reason})", directory.display())
+            }
         }
     }
 }
 
 impl std::error::Error for FileError {}
 
-/// 프로젝트 하나의 파일. 버전 관리에서 뺀 파일(`.gitignore`), `.git`, Python의 가상 환경, 심볼릭 링크는 목록에 넣지 않는다.
+/// 프로젝트 하나의 파일. 버전 관리에서 뺀 파일, `.git`, Python의 가상 환경, 심볼릭 링크는 목록에 넣지 않는다. `.gitignore`의 패턴은
+/// git이 아직 관리하지 않는 파일에만 적용되므로, 패턴에 맞아도 이미 관리하는 파일은 목록에 있다.
 #[derive(Debug)]
 pub struct ProjectFiles {
     project: PathBuf,
@@ -61,42 +77,104 @@ pub fn read_text_at(place: &Path) -> Result<String, FileError> {
     fs::read_to_string(place).map_err(|source| FileError::Disk { path: place.to_owned(), source })
 }
 
+/// 프로젝트 디렉터리를 훑어 찾은 것.
+struct Walked {
+    /// `.gitignore`의 패턴에 맞지 않는 파일.
+    files: BTreeSet<ProjectPath>,
+    /// git이 관리하는 파일을 물어볼 디렉터리. 저장소 안에 있는 프로젝트와, 프로젝트 안에 따로 있는 저장소다.
+    repositories: Vec<PathBuf>,
+}
+
+/// 프로젝트 디렉터리를 훑는다.
+fn walk(project: &Path) -> Result<Walked, FileError> {
+    let in_repository = project.ancestors().any(is_repository);
+    let mut walked = Walked { files: BTreeSet::new(), repositories: Vec::new() };
+    if in_repository {
+        walked.repositories.push(project.to_owned());
+    }
+    // git 저장소가 아니어도 `.gitignore`를 따른다. 점으로 시작하는 파일도 프로젝트의 파일이다. `.ignore`는 검색 도구의 설정이라 따르지
+    // 않는다.
+    let entries = WalkBuilder::new(project)
+        .hidden(false)
+        .ignore(false)
+        .require_git(in_repository)
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .build();
+    for entry in entries {
+        let entry = entry.map_err(|error| FileError::Disk {
+            path: project.to_owned(),
+            source: error.into_io_error().unwrap_or_else(|| io::Error::other("cannot be read")),
+        })?;
+        let Some(kind) = entry.file_type() else { continue };
+        if kind.is_file() {
+            walked.files.insert(path_in(project, entry.path())?);
+        } else if kind.is_dir() && entry.depth() > 0 && is_repository(entry.path()) {
+            walked.repositories.push(entry.into_path());
+        }
+    }
+    Ok(walked)
+}
+
+/// git 저장소의 맨 위 디렉터리인지. worktree와 submodule에서는 `.git`이 파일이다.
+fn is_repository(directory: &Path) -> bool {
+    let place = directory.join(".git");
+    place.is_file() || place.join("HEAD").is_file()
+}
+
+/// git 저장소 안의 디렉터리 `directory`에서 git이 관리하는 파일의 위치. 디스크에서 지운 파일도 나온다.
+fn tracked_files(directory: &Path) -> Result<Vec<PathBuf>, FileError> {
+    let failed = |reason: String| FileError::Git { directory: directory.to_owned(), reason };
+    let mut command = Command::new("git");
+    command.arg("-C").arg(directory).args(["ls-files", "--cached", "-z"]);
+    for variable in REPOSITORY_VARIABLES {
+        command.env_remove(variable);
+    }
+    let answer = command.output().map_err(|error| failed(format!("git did not run: {error}")))?;
+    if !answer.status.success() {
+        return Err(failed(String::from_utf8_lossy(&answer.stderr).trim().to_owned()));
+    }
+    let names = answer.stdout.split(|byte| *byte == 0).filter(|name| !name.is_empty());
+    let place = |name: &[u8]| {
+        let unwritable = || FileError::NameNotUtf8(directory.join(String::from_utf8_lossy(name).as_ref()));
+        std::str::from_utf8(name).map(|name| directory.join(name)).map_err(|_| unwritable())
+    };
+    names.map(place).collect()
+}
+
+/// 디스크의 위치를 프로젝트의 경로로 바꾼다. 이름이 UTF-8이 아니면 알린다.
+fn path_in(project: &Path, place: &Path) -> Result<ProjectPath, FileError> {
+    ProjectPath::from_disk(project, place).ok_or_else(|| FileError::NameNotUtf8(place.to_owned()))
+}
+
 impl ProjectFiles {
     /// `project` 디렉터리를 훑는다. 아래쪽 디렉터리에 이름이 `project_marker`인 파일이 있으면 별도의 프로젝트로 보고,
     /// 그 디렉터리의 파일은 목록에 넣지 않는다.
     ///
     /// # Errors
-    /// 디렉터리를 읽지 못하거나, 이름이 UTF-8이 아닌 파일이 있으면 알린다.
+    /// 디렉터리를 읽지 못하거나, 이름이 UTF-8이 아닌 파일이 있거나, git 저장소인데 git에 물을 수 없으면 알린다.
     pub fn scan(project: &Path, project_marker: &str) -> Result<Self, FileError> {
         let project =
             fs::canonicalize(project).map_err(|source| FileError::Disk { path: project.to_owned(), source })?;
-        let mut listed = BTreeSet::new();
-        // git 저장소가 아니어도 `.gitignore`를 따른다. 점으로 시작하는 파일도 프로젝트의 파일이다.
-        let walk = WalkBuilder::new(&project)
-            .hidden(false)
-            .require_git(false)
-            .filter_entry(|entry| entry.file_name() != ".git")
-            .build();
-        for entry in walk {
-            let entry = entry.map_err(|error| FileError::Disk {
-                path: project.clone(),
-                source: error.into_io_error().unwrap_or_else(|| io::Error::other("cannot be read")),
-            })?;
-            if entry.file_type().is_some_and(|kind| kind.is_file()) {
-                let path = ProjectPath::from_disk(&project, entry.path())
-                    .ok_or_else(|| FileError::NameNotUtf8(entry.path().to_owned()))?;
-                listed.insert(path);
+        let Walked { files: listed, repositories } = walk(&project)?;
+        let mut files = Self { project, listed, separate_projects: BTreeSet::new() };
+        for repository in repositories {
+            for place in tracked_files(&repository)? {
+                let path = path_in(&files.project, &place)?;
+                if files.has_file(&path) {
+                    files.listed.insert(path);
+                }
             }
         }
         let below = |marker: &str| -> BTreeSet<ProjectPath> {
-            let marked = listed.iter().filter(|path| path.file_name() == marker).filter_map(ProjectPath::parent);
+            let marked = files.iter().filter(|path| path.file_name() == marker).filter_map(ProjectPath::parent);
             marked.filter(|directory| *directory != ProjectPath::project()).collect()
         };
         let (separate_projects, environments) = (below(project_marker), below(ENVIRONMENT_FILE));
         let is_left_out =
             |directory: &ProjectPath| separate_projects.contains(directory) || environments.contains(directory);
-        listed.retain(|path| !path.ancestors().any(|above| is_left_out(&above)));
-        Ok(Self { project, listed, separate_projects })
+        files.listed.retain(|path| !path.ancestors().any(|above| is_left_out(&above)));
+        files.separate_projects = separate_projects;
+        Ok(files)
     }
 
     /// 목록에 있는 파일. 경로의 순서로 나온다.

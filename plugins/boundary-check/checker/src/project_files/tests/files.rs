@@ -1,6 +1,7 @@
 //! 디스크에서 무엇을 프로젝트의 파일로 보는지.
 
 use std::path::Path;
+use std::process::Command;
 
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
@@ -29,6 +30,75 @@ fn files_left_out_of_version_control_are_not_listed_but_still_exist() {
     assert_eq!(listed(&files), [".github/ci.yml", ".gitignore", "app/main.py"]);
     assert!(files.has_file(&path("generated/client.py")));
     assert!(files.has_directory(&path("generated")));
+}
+
+fn git(project: &SampleProject, arguments: &[&str]) {
+    let done = Command::new("git").arg("-C").arg(project.path()).args(arguments).output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+}
+
+#[test]
+fn a_file_git_tracks_is_listed_though_a_pattern_matches_it() {
+    let project = SampleProject::new(&[
+        (".gitignore", "lib/\n"),
+        ("app/lib/tracked.py", ""),
+        ("app/lib/untracked.py", ""),
+        ("app/lib/removed.py", ""),
+        ("env/lib/api.py", ""),
+        ("env/pyvenv.cfg", ""),
+    ]);
+    git(&project, &["init", "-q"]);
+    git(&project, &["add", "-f", "app/lib/tracked.py", "app/lib/removed.py", "env/lib/api.py"]);
+    project.remove("app/lib/removed.py");
+    let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
+    assert_eq!(listed(&files), [".gitignore", "app/lib/tracked.py"]);
+    // 저장소의 아래쪽 디렉터리가 프로젝트여도 같다.
+    let files = ProjectFiles::scan(&project.path().join("app"), MARKER).unwrap();
+    assert_eq!(listed(&files), ["lib/tracked.py"]);
+}
+
+#[test]
+fn each_repository_inside_the_project_has_its_own_files() {
+    let project = SampleProject::new(&[
+        (".gitignore", "build/\n"),
+        ("shop/.gitignore", "lib/\n"),
+        ("shop/build/made.py", ""),
+        ("shop/lib/tracked.py", ""),
+        ("shop/lib/untracked.py", ""),
+    ]);
+    git(&project, &["init", "-q", "shop"]);
+    git(&project, &["-C", "shop", "add", "-f", "lib/tracked.py"]);
+    let found = || listed(&ProjectFiles::scan(project.path(), MARKER).unwrap());
+    assert_eq!(found(), [".gitignore", "shop/.gitignore", "shop/lib/tracked.py"]);
+    // 저장소의 패턴은 그 안에 따로 있는 저장소에 적용되지 않는다.
+    git(&project, &["init", "-q"]);
+    assert_eq!(found(), [".gitignore", "shop/.gitignore", "shop/build/made.py", "shop/lib/tracked.py"]);
+}
+
+#[test]
+fn the_data_of_a_repository_may_be_elsewhere() {
+    // worktree와 submodule처럼 `.git`은 저장소의 위치를 적은 파일이다.
+    let (project, elsewhere) =
+        (SampleProject::new(&[(".gitignore", "lib/\n"), ("lib/tracked.py", "")]), SampleProject::new(&[]));
+    let data = elsewhere.path().join("data");
+    git(&project, &["init", "-q", "--separate-git-dir", data.to_str().unwrap()]);
+    git(&project, &["add", "-f", "."]);
+    let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
+    assert_eq!(listed(&files), [".gitignore", "lib/tracked.py"]);
+}
+
+#[test]
+fn a_repository_git_cannot_read_is_an_error() {
+    let project = SampleProject::new(&[(".git/HEAD", ""), ("main.py", "")]);
+    let error = ProjectFiles::scan(project.path(), MARKER).unwrap_err().to_string();
+    assert!(error.contains("git cannot tell which files it tracks"), "{error}");
+}
+
+#[test]
+fn the_settings_of_a_search_tool_leave_no_file_out() {
+    let project = SampleProject::new(&[(".ignore", "lib/\n"), ("lib/helper.py", "")]);
+    let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
+    assert_eq!(listed(&files), [".ignore", "lib/helper.py"]);
 }
 
 #[test]
