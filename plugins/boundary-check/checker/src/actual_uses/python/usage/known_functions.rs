@@ -16,7 +16,7 @@ pub(super) enum Effect {
     NameAttribute(&'static [String; 2]),
     /// 인자에 글로 적은 이름의 픽스처를 쓴다.
     NameFixtures,
-    /// 받은 것을 살펴보기만 한다.
+    /// 받은 것을 살펴보거나 이름으로만 쓰고, 그것으로 코드를 불러오지 않는다.
     Inspects,
 }
 
@@ -40,6 +40,7 @@ struct KnownFunctions {
     name_attribute: BTreeMap<String, [String; 2]>,
     name_fixtures: BTreeSet<String>,
     inspects: BTreeSet<String>,
+    inspecting_methods: BTreeSet<String>,
     import_machinery: ImportMachinery,
 }
 
@@ -83,4 +84,9 @@ pub(super) fn effect(function: &str) -> Option<Effect> {
     }
     let loads = known.cannot_tell.contains(function) || known.import_machinery.loads(function);
     loads.then_some(Effect::CannotTell)
+}
+
+/// 무엇인지 모르는 객체의 메서드 `name`이 하는 일. 메서드의 이름만 보고 정한다.
+pub(super) fn method_effect(name: &str) -> Option<Effect> {
+    KNOWN.as_ref()?.inspecting_methods.contains(name).then_some(Effect::Inspects)
 }

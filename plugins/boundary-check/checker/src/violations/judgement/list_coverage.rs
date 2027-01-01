@@ -84,6 +84,7 @@ fn listed_files(uses: &UseList) -> impl Iterator<Item = &ProjectPath> {
     uses.read_files
         .iter()
         .chain(uses.uses.iter().flat_map(|one| [&one.user, &one.used]))
+        .chain(uses.mentioned_files.iter().flat_map(|one| [&one.file, &one.mentioned]))
         .chain(uses.libraries.iter().map(|one| &one.user))
         .chain(uses.exposed_types.iter().map(|one| &one.file))
         .chain(defined)

@@ -326,12 +326,14 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
             }
             return self.name(named, line);
         }
+        if let Expr::StringLiteral(text) = expr {
+            return self.string(text.value.to_str(), line);
+        }
         let inside = self.place.inside(expr);
         if inside != self.place {
             return self.visit_in(inside, expr);
         }
         match expr {
-            Expr::StringLiteral(text) => self.string(text.value.to_str(), line),
             Expr::FString(text) => {
                 let parts = text.value.iter().map(|part| match part {
                     FStringPartRef::Literal(literal) => literal.value.to_string(),

@@ -3,7 +3,7 @@
 use crate::actual_uses::use_list::uses::{ExposedType, TypeSource, UseList};
 use crate::violations::finding::FindingKind;
 use crate::violations::tests::example_project::{
-    at, codes, file_use, findings, library, mention, path, sound, unresolved,
+    at, codes, file_mention, file_use, findings, library, mention, path, sound, unresolved,
 };
 
 #[test]
@@ -75,6 +75,51 @@ fn uses_of_one_file_are_reported_together() {
     uses.uses.insert(file_use(order, 2, None, fee));
     let found = findings(&uses, "");
     assert!(found[0].message.starts_with(&format!("Uses `{fee}`")), "{}", found[0].message);
+}
+
+#[test]
+fn a_file_that_is_only_named_is_reported_when_loading_it_would_break_a_rule() {
+    let (order, shipping) = ("app/order/order_service.py", "app/order/shipping/shipping_service.py");
+    let (payment, fee) = ("app/order/payment/payment_service.py", "app/order/payment/fee_calculator.py");
+    for (file, mentioned, rule, problem, fix) in [
+        (order, fee, "3.1", "a private file of `app/order/payment`", "Connect the two"),
+        // 관계를 선언하면 되는 것이면, 무엇을 적을지까지 알린다.
+        (shipping, payment, "3.2", "no relation lets this boundary use it", "`\"shipping -> payment\" = \"<reason>\"`"),
+        (payment, order, "3.1", "which contains this boundary", "Connect the two"),
+        (order, "app/order/payment/gateway/gateway_client.py", "3.3", "has not republished it", "Go through a file"),
+        ("app/user/user_profile.py", order, "3.5", "would make a cycle", "in another way"),
+        (order, "app/order/order_test.py", "3.7", "which is test code", "Move the code"),
+        (order, "app/lab/new_order.py", "3.7", "experimental or archived code", "Adopt the code first"),
+        ("tests/payment/test_payment.py", "app/user/password_hash.py", "3.7", "a private file", "publishes"),
+        ("scripts/run.py", order, "2.4", "`scripts/run.py` belongs to no boundary", "`[belongs_to]`"),
+    ] {
+        let list = UseList { mentioned_files: [file_mention(file, 7, mentioned)].into(), ..sound() };
+        let found = findings(&list, "");
+        assert_eq!(codes(&found), ["named_file_not_usable"], "{file} {mentioned}");
+        assert_eq!((found[0].kind, found[0].line), (FindingKind::Unjudged, Some(7)));
+        let (message, advice) = (&found[0].message, &found[0].fix);
+        assert!(message.starts_with(&format!("The text here names `{mentioned}`.")), "{message}");
+        assert!(message.contains(&format!("If it does, see rule {rule}: ")) && message.contains(problem), "{message}");
+        assert!(advice.starts_with("Find out what the text is for.") && advice.contains(fix), "{advice}");
+    }
+    for (file, mentioned) in
+        [(order, payment), (payment, fee), ("tests/payment/test_payment.py", order), ("app/lab/new_order.py", fee)]
+    {
+        let list = UseList { mentioned_files: [file_mention(file, 7, mentioned)].into(), ..sound() };
+        assert_eq!(findings(&list, ""), [], "{file} {mentioned}");
+    }
+}
+
+#[test]
+fn a_file_that_is_used_for_certain_is_not_reported_again_for_its_name() {
+    let (order, fee) = ("app/order/order_service.py", "app/order/payment/fee_calculator.py");
+    let list = UseList {
+        uses: [file_use(order, 9, Some("calc_fee"), fee)].into(),
+        mentioned_files: [file_mention(order, 2, fee)].into(),
+        ..sound()
+    };
+    let found = findings(&list, "");
+    assert_eq!((codes(&found), found[0].line), (vec!["not_published"], Some(9)));
 }
 
 #[test]
@@ -221,6 +266,10 @@ fn a_listed_violation_passes_until_it_is_gone() {
 
     let other = UseList { uses: [file_use("app/app_main.py", 1, Some("calc_fee"), fee)].into(), ..sound() };
     assert_eq!(codes(&findings(&other, &by_file)), ["not_published", "listed_violation_gone"]);
+
+    // 글로 이름만 적은 것도, 불러오는 것이 맞아 목록에 적었으면 통과한다.
+    let named = UseList { mentioned_files: [file_mention(order, 1, fee)].into(), ..sound() };
+    assert_eq!(findings(&named, &by_file), []);
 
     let mut library_use = sound();
     library_use.libraries.insert(library(order, "acme_pay"));

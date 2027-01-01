@@ -107,11 +107,14 @@ violation  app/order/order_service.py:4  uses_test (rule 3.7)
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "read_files": ["app/order/order_service.ts", "app/order/payment/gateway/gateway_client.ts"],
   "uses": [
     {"user": "app/order/order_service.ts", "line": 4, "used": "app/order/payment/fee_calculator.ts",
      "item": {"name": "calcFee", "hidden": false}}
+  ],
+  "mentioned_files": [
+    {"file": "app/order/order_service.ts", "line": 9, "mentioned": "app/order/shipping/shipping_service.ts"}
   ],
   "libraries": [
     {"user": "app/order/payment/gateway/gateway_client.ts", "line": 1, "library": "acme-pay"}
@@ -133,6 +136,7 @@ violation  app/order/order_service.py:4  uses_test (rule 3.7)
 
 - 경계에 속한 코드 파일 가운데 검사기가 직접 읽지 못하는 것을 모두 읽고 `read_files`에 적는다. 빠진 파일이 있으면 검사기가 판정하지 못했다고 알린다.
 - 읽은 파일에서 무엇을 쓰는지 알아내지 못한 곳과 읽지 못한 파일은, 까닭과 함께 반드시 `unresolved`에 적는다.
+- 다른 파일의 이름을 문자열로 적었지만, 그 문자열로 파일을 불러오는지 알 수 없는 곳(예: 프레임워크의 함수에 넘긴 이름)은 `mentioned_files`에 적는다. 검사기는 그 파일을 불러온다고 보았을 때 규칙에 어긋나는 곳만, 정말 불러오는지 확인하라고 알린다.
 - `states`에는 인터페이스 파일에 소유한다고 적은 상태의 이름이 코드의 어디에 나오는지 적는다. 찾을 이름은 구조 기록에 모여 있다.
 
 ## 개발

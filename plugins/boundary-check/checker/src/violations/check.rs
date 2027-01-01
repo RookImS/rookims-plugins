@@ -6,6 +6,7 @@ use crate::actual_uses::use_list::uses::UseList;
 use crate::declared_structure::declaration_problem::DeclarationProblem;
 use crate::declared_structure::declarations::Declarations;
 use crate::project_files::files::ProjectFiles;
+use crate::project_files::project_path::ProjectPath;
 use crate::violations::finding::{Finding, MessageError};
 use crate::violations::judgement::library_uses::PrivateLibraries;
 use crate::violations::judgement::listed_violations::ListedViolations;
@@ -29,7 +30,8 @@ pub fn check(
     let mut found = declaration_findings(&declarations.problems)?;
     if declarations.unreadable().next().is_none() {
         let templates = Templates::load()?;
-        for one in uses.map_or_else(Vec::new, |uses| use_problems(files, declarations, uses)) {
+        let problems = uses.map(|uses| use_problems(files, declarations, uses, &templates)).transpose()?;
+        for one in problems.into_iter().flatten() {
             found.push(templates.finding(one.file, one.line, &one.problem)?);
         }
     }
@@ -47,7 +49,12 @@ pub fn declaration_findings(problems: &[DeclarationProblem]) -> Result<Vec<Findi
 }
 
 /// 실제 사용에서 찾은 문제. 목록에 적어 둔 위반은 뺀다.
-fn use_problems(files: &ProjectFiles, declarations: &Declarations, uses: &UseList) -> Vec<FoundUse> {
+fn use_problems(
+    files: &ProjectFiles,
+    declarations: &Declarations,
+    uses: &UseList,
+    templates: &Templates,
+) -> Result<Vec<FoundUse>, MessageError> {
     let Declarations { settings, structure, .. } = declarations;
     let private = PrivateLibraries::new(structure);
     let mut listed = ListedViolations::new(&settings.violations);
@@ -55,6 +62,11 @@ fn use_problems(files: &ProjectFiles, declarations: &Declarations, uses: &UseLis
     for (used, problem) in file_uses::problems(&uses.uses, settings, structure) {
         if !listed.covers_file(&problem.file, &used) {
             found.push(problem);
+        }
+    }
+    for (used, problem) in file_uses::problems(&file_uses::if_loaded(uses), settings, structure) {
+        if !listed.covers_file(&problem.file, &used) {
+            found.push(only_if_loaded(problem, &used, templates)?);
         }
     }
     for (library, problem) in library_uses::problems(&uses.libraries, settings, structure, &private) {
@@ -77,5 +89,12 @@ fn use_problems(files: &ProjectFiles, declarations: &Declarations, uses: &UseLis
     found.extend(list_coverage::problems(uses, files, settings, structure));
     found.extend(listed.gone(uses, files));
     found.extend(private.unused(uses, structure));
-    found
+    Ok(found)
+}
+
+/// 글로 이름만 적은 파일 `named`를 쓰는 것으로 치고 찾은 문제를, 그 글로 파일을 불러올 때만 문제가 된다고 알리는 것으로 바꾼다.
+fn only_if_loaded(found: FoundUse, named: &ProjectPath, templates: &Templates) -> Result<FoundUse, MessageError> {
+    let Finding { rule, message, fix, .. } = templates.finding(found.file.clone(), found.line, &found.problem)?;
+    let problem = UseProblem::NamedFileNotUsable { named: named.to_string(), rule, problem: message, fix };
+    Ok(FoundUse { problem, ..found })
 }
