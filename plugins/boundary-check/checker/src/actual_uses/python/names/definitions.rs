@@ -7,6 +7,8 @@ use crate::actual_uses::python::libraries::known_libraries::{KnownLibraries, is_
 use crate::actual_uses::python::names::exports::Exported;
 use crate::actual_uses::python::names::module_files::{Found, Module, ModuleFiles, submodules};
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin, is_dunder};
+use crate::actual_uses::python::source::outline::Outline;
+use crate::actual_uses::python::source::source_file::SourceFile;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
 
@@ -37,12 +39,21 @@ pub(in crate::actual_uses::python) enum Target {
     },
 }
 
+/// 프로젝트의 파일에 정의한 이름. 클래스의 안에 정의했으면 클래스의 이름부터 점으로 잇는다(예: `Order.Status`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::actual_uses::python) struct DefinedName {
+    pub(in crate::actual_uses::python) file: ProjectPath,
+    pub(in crate::actual_uses::python) path: String,
+}
+
 /// 여러 파일을 함께 보아야 아는 것. 이름이 정의된 곳을 답한다.
 pub(in crate::actual_uses::python) struct Definitions<'a> {
     files: &'a ProjectFiles,
     modules: &'a ModuleFiles,
     libraries: KnownLibraries,
+    /// 읽은 파일마다 모듈의 범위에서 묶은 이름.
     pub(super) names: HashMap<ProjectPath, BoundNames>,
+    sources: HashMap<&'a ProjectPath, (&'a SourceFile, Outline<'a>)>,
     /// (불러오는 파일의 디렉터리, 점 없이 적은 이름)마다 찾은 것. 같은 디렉터리의 파일에서는 같은 것을 가리키므로 한 번만 찾는다. 다만
     /// 자기 이름을 불러오는 파일은 자기를 빼고 찾으므로, 디렉터리 대신 그 파일로 적는다.
     found: RefCell<HashMap<(ProjectPath, String), Target>>,
@@ -56,15 +67,17 @@ pub(in crate::actual_uses::python) struct Definitions<'a> {
 type Seen = BTreeSet<(Module, String)>;
 
 impl<'a> Definitions<'a> {
-    /// `names`는 읽은 파일마다 모듈의 범위에서 묶은 이름이다.
+    /// `sources`는 읽은 파일이다.
     pub(in crate::actual_uses::python) fn new(
         files: &'a ProjectFiles,
         modules: &'a ModuleFiles,
         libraries: KnownLibraries,
-        names: HashMap<ProjectPath, BoundNames>,
+        sources: &'a [SourceFile],
     ) -> Self {
+        let names = sources.iter().map(|one| (one.path.clone(), BoundNames::of_module(one.body()))).collect();
+        let sources = sources.iter().map(|one| (&one.path, (one, Outline::of(one.body())))).collect();
         let (found, on_disk, exported) = (RefCell::default(), RefCell::default(), RefCell::default());
-        Self { files, modules, libraries, names, found, on_disk, exported }
+        Self { files, modules, libraries, names, sources, found, on_disk, exported }
     }
 
     /// `importer`에 적은 모듈의 이름이 가리키는 것.
@@ -165,6 +178,11 @@ impl<'a> Definitions<'a> {
         self.names.get(file)
     }
 
+    /// 읽은 파일과, 거기에 정의한 것.
+    pub(in crate::actual_uses::python) fn source(&self, file: &ProjectPath) -> Option<(&'a SourceFile, &Outline<'a>)> {
+        self.sources.get(file).map(|(source, outline)| (*source, outline))
+    }
+
     fn find(&self, module: &Module, name: &str, seen: &mut Seen) -> BTreeSet<Target> {
         if !seen.insert((module.clone(), name.to_owned())) {
             return BTreeSet::new();
@@ -246,7 +264,7 @@ impl<'a> Definitions<'a> {
     }
 
     /// `file`의 모듈 범위에서, 점으로 이은 `names`가 가리키는 것.
-    pub(super) fn in_module(&self, file: &ProjectPath, names: &[String]) -> BTreeSet<Target> {
+    pub(in crate::actual_uses::python) fn in_module(&self, file: &ProjectPath, names: &[String]) -> BTreeSet<Target> {
         self.attributes(Target::Module(Module::File(file.clone())), names)
     }
 

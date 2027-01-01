@@ -15,6 +15,8 @@ pub(super) struct TypeArguments {
     keywords: BTreeSet<String>,
     /// 필드의 이름과 타입을 함께 적는 인자의 차례.
     fields: Option<usize>,
+    /// 부르면 타입 변수를 만드는지.
+    pub(super) makes_parameter: bool,
 }
 
 impl TypeArguments {

@@ -23,7 +23,7 @@ pub(in crate::violations) fn problems<'a>(
         .iter()
         .filter(|exposed| structure.is_published(&exposed.file) && judged(&exposed.file))
         .filter_map(|exposed| {
-            let users = boundaries_using(&exposed.file, &used_now, structure);
+            let users = boundaries_receiving(exposed, &used_now, structure);
             // 프로젝트 안에서 아무도 쓰지 않는 진입점이면, 드러난 타입을 받는 경계가 없다.
             if users.is_empty() && structure.is_entry_point(&exposed.file) {
                 return None;
@@ -35,20 +35,30 @@ pub(in crate::violations) fn problems<'a>(
         .collect()
 }
 
-/// `file`을 쓰는 경계. 쓰면 안 되는데 쓰는 경계는 그 사용을 따로 알리므로 넣지 않는다. 파일을 연 경계(공개했거나 재공개한
-/// 경계)의 바로 상위는 언제든 쓸 수 있으므로, 지금 쓰지 않아도 넣는다.
-/// 진입점은 밖에서 부르는 것이라 지금 쓰는 경계만 본다.
-fn boundaries_using<'a>(
-    file: &'a ProjectPath,
+/// `exposed`의 타입을 받는 경계. 그 파일을 쓰는 경계이고, 쓰면 안 되는데 쓰는 경계는 그 사용을 따로 알리므로 넣지 않는다. 파일을 연
+/// 경계(공개했거나 재공개한 경계)의 바로 상위는 언제든 쓸 수 있으므로, 지금 쓰지 않아도 넣는다.
+///
+/// 진입점은 밖에서 부르는 것이라, 그 타입을 드러내는 것을 지금 쓰는 경계만 본다. 시작 코드가 등록하려고 `router`만 가져다 쓰면, 요청을
+/// 처리하는 함수와 주고받는 타입은 받지 않는다.
+fn boundaries_receiving<'a>(
+    exposed: &'a ExposedType,
     uses: &[&'a FileUse],
     structure: &'a Structure,
 ) -> BTreeSet<&'a ProjectPath> {
+    let file = &exposed.file;
     let Some(owner) = structure.owner(file) else { return BTreeSet::new() };
-    let users = uses.iter().filter(|one| one.used == *file).filter_map(|one| structure.owner(&one.user));
-    let now = users.filter(|user| structure.refusal(user, file).is_none());
+    let is_entry_point = structure.is_entry_point(file);
+    let users = uses.iter().filter(|one| one.used == *file && (!is_entry_point || receives(one, exposed)));
+    let now = users.filter_map(|one| structure.owner(&one.user)).filter(|user| structure.refusal(user, file).is_none());
     let above = structure.opened_by(file).filter_map(|opened| structure.parent(opened));
-    let always = above.filter(|_| !structure.is_entry_point(file));
+    let always = above.filter(|_| !is_entry_point);
     now.chain(always).filter(|boundary| *boundary != owner).collect()
+}
+
+/// `one`이 쓰는 것이, `exposed`의 타입을 드러내는 것이거나 그것을 담은 타입인지. 파일을 통째로 쓰면 모두 쓰는 것으로 본다.
+fn receives(one: &FileUse, exposed: &ExposedType) -> bool {
+    let continues = |rest: &str| rest.starts_with(|next: char| next.is_alphanumeric() || next == '_');
+    one.item.as_ref().is_none_or(|item| exposed.name.strip_prefix(&item.name).is_some_and(|rest| !continues(rest)))
 }
 
 fn problem(
@@ -59,6 +69,7 @@ fn problem(
 ) -> Option<UseProblem> {
     match &exposed.defined {
         TypeSource::Untyped => Some(UseProblem::UntypedExposed { name: exposed.name.clone() }),
+        TypeSource::NotWritten => Some(UseProblem::TypeNotWritten { name: exposed.name.clone() }),
         TypeSource::Library(library) => {
             library_type_problem(exposed, library, private.owner(library)?, users, structure)
         }

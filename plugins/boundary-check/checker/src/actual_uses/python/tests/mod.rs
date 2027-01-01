@@ -2,6 +2,7 @@
 
 mod dependency_lists;
 mod exports;
+mod exposed_types;
 mod loading;
 mod mentions;
 mod modules;

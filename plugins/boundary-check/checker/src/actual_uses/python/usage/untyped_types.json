@@ -1,0 +1,19 @@
+{
+  "$comment": "Types that can hold any value because nothing says what is in them (rule 3.4). `any` is the type made for that. `containers` are the types of the language that hold other values: written without type arguments, what they hold is `Any` (typing specification, 'Generics' and 'Callables'). Types of other libraries are left out on purpose, as `docs/implementation-record.ko.md` says.",
+  "any": ["typing.Any", "typing_extensions.Any"],
+  "builtin_containers": ["dict", "frozenset", "list", "set", "tuple"],
+  "containers": [
+    "collections.ChainMap", "collections.Counter", "collections.OrderedDict", "collections.defaultdict", "collections.deque",
+    "collections.abc.AsyncGenerator", "collections.abc.AsyncIterable", "collections.abc.AsyncIterator", "collections.abc.Awaitable",
+    "collections.abc.Callable", "collections.abc.Collection", "collections.abc.Container", "collections.abc.Coroutine",
+    "collections.abc.Generator", "collections.abc.ItemsView", "collections.abc.Iterable", "collections.abc.Iterator",
+    "collections.abc.KeysView", "collections.abc.Mapping", "collections.abc.MappingView", "collections.abc.MutableMapping",
+    "collections.abc.MutableSequence", "collections.abc.MutableSet", "collections.abc.Reversible", "collections.abc.Sequence",
+    "collections.abc.Set", "collections.abc.ValuesView",
+    "typing.AsyncGenerator", "typing.AsyncIterable", "typing.AsyncIterator", "typing.Awaitable", "typing.Callable",
+    "typing.ChainMap", "typing.Collection", "typing.Container", "typing.Coroutine", "typing.Counter", "typing.DefaultDict",
+    "typing.Deque", "typing.Dict", "typing.FrozenSet", "typing.Generator", "typing.Iterable", "typing.Iterator",
+    "typing.List", "typing.Mapping", "typing.MutableMapping", "typing.MutableSequence", "typing.MutableSet",
+    "typing.OrderedDict", "typing.Reversible", "typing.Sequence", "typing.Set", "typing.Tuple"
+  ]
+}

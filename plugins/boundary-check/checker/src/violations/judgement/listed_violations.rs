@@ -36,7 +36,7 @@ impl<'a> ListedViolations<'a> {
         match defined {
             TypeSource::File { path, .. } => self.covers_file(exposing, path),
             TypeSource::Library(library) => self.covers_library(exposing, library),
-            TypeSource::Untyped => false,
+            TypeSource::Untyped | TypeSource::NotWritten => false,
         }
     }
 

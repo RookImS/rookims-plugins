@@ -65,7 +65,7 @@ const CODE: [(&str, &str); 22] = [
     ),
     ("app/order/payment/payment_cancel.py", "def cancel(number: int) -> None: ...\n"),
     ("app/order/payment/payment_result.py", "class PaymentResult: ...\n"),
-    ("app/order/payment/fee_calculator.py", "def calc_fee(amount: int) -> int: ...\n"),
+    ("app/order/payment/fee_calculator.py", "class Fee: ...\ndef calc_fee(amount: int) -> int: ...\n"),
     (
         "app/order/payment/gateway/gateway_client.py",
         "import acme_pay\nfrom .retry_policy import attempts\ndef charge(amount: int) -> None: ...\n",
@@ -174,6 +174,44 @@ fn each_kind_of_forbidden_use_is_told_apart() {
         ("tests/payment/test_payment.py", "from app.user.password_hash import matches", "test_uses_private"),
     ] {
         assert_eq!(after_adding(file, code), (1, vec![format!("{expected} {file}:1")]), "{file}: {code}");
+    }
+}
+
+#[test]
+fn a_type_shown_by_a_published_file_must_be_usable_too() {
+    let service = "app/order/payment/payment_service.py";
+    let fee = "from app.order.payment.fee_calculator import Fee\n";
+    for (file, code, expected) in [
+        (service, format!("{fee}def f() -> list[Fee]: ..."), Some("type_not_usable")),
+        (service, format!("{fee}class Paid:\n    fee: 'Fee | None' = None"), Some("type_not_usable")),
+        (service, format!("{fee}class Paid:\n    _fee: 'Fee | None' = None"), None),
+        (service, "class _Secret: ...\ndef f() -> _Secret: ...".to_owned(), Some("hidden_type_exposed")),
+        (service, "def f(rows: dict) -> None: ...".to_owned(), Some("untyped_exposed")),
+        (service, "def f(rows: 'Rows') -> None: ...\nRows = dict[str, list]".to_owned(), Some("untyped_exposed")),
+        (
+            "app/order/payment/gateway/gateway_client.py",
+            "def f() -> acme_pay.Client: ...".to_owned(),
+            Some("private_library_exposed"),
+        ),
+        // 공개하지 않은 파일에는 무엇이 드러나도 되고, 프로젝트 안에서 쓰지 않는 진입점도 같다.
+        (
+            "app/order/payment/gateway/retry_policy.py",
+            "import acme_pay\ndef f() -> acme_pay.Client: ...".to_owned(),
+            None,
+        ),
+        ("app/app_main.py", "def handle(body: dict): ...".to_owned(), None),
+        // 어긋났는지 알 수 없는 것이다.
+        (service, "def f(rows) -> None: ...".to_owned(), Some("type_not_written")),
+        (service, format!("{fee}def f() -> None: raise Fee()"), Some("raised_type_not_usable")),
+    ] {
+        let line = code.lines().count();
+        let exit = match expected {
+            None => 0,
+            Some("type_not_written" | "raised_type_not_usable") => 3,
+            Some(_) => 1,
+        };
+        let expected = expected.map(|kind| format!("{kind} {file}:{line}"));
+        assert_eq!(after_adding(file, &code), (exit, Vec::from_iter(expected)), "{code}");
     }
 }
 

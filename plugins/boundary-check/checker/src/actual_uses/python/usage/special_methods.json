@@ -1,0 +1,13 @@
+{
+  "$comment": "Special methods whose arguments and result the language decides, so they show nothing of the class that defines them (rule 3.4). From the Python language reference, 'Special method names', the `pickle` and `os.PathLike` documents, and the methods of `object` in typeshed. Every other special method passes what the class decides, as `__getitem__` does in `basket[key]`, and is read like an ordinary method. Add a method here only when a document says what it takes and returns.",
+  "fixed_by_language": [
+    "__bool__", "__bytes__", "__complex__", "__float__", "__format__", "__fspath__", "__index__", "__int__", "__repr__", "__str__",
+    "__dir__", "__hash__", "__len__", "__length_hint__", "__sizeof__",
+    "__eq__", "__ne__",
+    "__aexit__", "__exit__",
+    "__del__", "__delattr__", "__delete__", "__set_name__",
+    "__instancecheck__", "__mro_entries__", "__subclasscheck__", "__subclasshook__",
+    "__buffer__", "__release_buffer__",
+    "__getnewargs__", "__getnewargs_ex__", "__getstate__", "__reduce__", "__reduce_ex__", "__setstate__"
+  ]
+}

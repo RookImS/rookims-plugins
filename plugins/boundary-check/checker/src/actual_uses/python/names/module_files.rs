@@ -13,6 +13,10 @@ use crate::project_files::project_path::ProjectPath;
 /// 패키지를 불러올 때 실행되는 파일과, 그 타입만 적은 파일.
 const PACKAGE_FILES: [&str; 2] = ["__init__.py", "__init__.pyi"];
 
+/// 타입만 적은 파일의 확장자. 이름이 같은 코드의 옆에 두면, 타입 검사기는 그 모듈의 타입을 이 파일에서만 읽는다(typing 명세의 'Stub
+/// files').
+const STUB: &str = "pyi";
+
 /// 프로젝트의 모듈 하나.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(in crate::actual_uses::python) enum Module {
@@ -150,6 +154,14 @@ impl ModuleFiles {
         self.holders.contains_key(first)
     }
 
+    /// 타입만 적은 파일마다, 같은 모듈의 코드를 담은 파일. 코드가 옆에 없으면 넣지 않는다.
+    pub(in crate::actual_uses::python) fn code_beside_stubs(&self) -> HashMap<&ProjectPath, &ProjectPath> {
+        let (stubs, code): (Vec<_>, Vec<_>) = self.files.iter().partition(|file| is_stub(file));
+        let code: HashMap<_, _> = code.into_iter().map(|file| ((file.parent(), module_name(file)), file)).collect();
+        let beside = |stub: &ProjectPath| code.get(&(stub.parent(), module_name(stub))).copied();
+        stubs.into_iter().filter_map(|stub| Some((stub, beside(stub)?))).collect()
+    }
+
     /// 프로젝트의 Python 파일인지.
     pub(in crate::actual_uses::python) fn has(&self, file: &ProjectPath) -> bool {
         self.files.contains(file)
@@ -253,7 +265,7 @@ pub(in crate::actual_uses::python) fn submodules(module: &Module) -> Option<Proj
 
 /// 타입만 적은 파일인지. Python은 이런 파일을 불러오지 않으므로, 실행할 코드는 라이브러리나 다른 언어로 만든 모듈에 있다.
 fn is_stub(file: &ProjectPath) -> bool {
-    file.extension() == Some("pyi")
+    file.extension() == Some(STUB)
 }
 
 fn is_python(file: &ProjectPath) -> bool {

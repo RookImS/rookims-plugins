@@ -3,18 +3,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
-use crate::actual_uses::python::names::definitions::{Definitions, Target};
+use crate::actual_uses::python::names::definitions::{DefinedName, Definitions, Target};
 use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::state_names::named_states::StateNames;
 use crate::actual_uses::use_list::uses::{
-    FileMention, FileUse, LibraryUse, StateMention, Unresolved, UseList, UsedItem,
+    ExposedType, FileMention, FileUse, LibraryUse, StateMention, TypeSource, Unresolved, UseList, UsedItem,
 };
 use crate::project_files::project_path::ProjectPath;
 
 pub(super) struct Recorder<'a> {
     user: &'a ProjectPath,
     definitions: &'a Definitions<'a>,
-    state_names: &'a StateNames<'a>,
+    pub(super) state_names: &'a StateNames<'a>,
     /// 쓰는 이름마다 처음 나오는 줄.
     items: BTreeMap<(ProjectPath, UsedItem), NonZeroU32>,
     /// 통째로 쓴 모듈의 파일마다 처음 나오는 줄.
@@ -29,6 +29,8 @@ pub(super) struct Recorder<'a> {
     /// 이름이 나온 상태마다 처음 나오는 줄.
     states: BTreeMap<String, NonZeroU32>,
     unlisted: BTreeMap<String, NonZeroU32>,
+    exposed: BTreeSet<ExposedType>,
+    pub(super) type_variables: BTreeSet<DefinedName>,
     unresolved: Vec<Unresolved>,
 }
 
@@ -37,6 +39,9 @@ pub(in crate::actual_uses::python) struct FileFindings {
     pub(in crate::actual_uses::python) list: UseList,
     /// 프로젝트에도 라이브러리의 목록에도 없는 최상위 이름과, 처음 나오는 줄.
     pub(in crate::actual_uses::python) unlisted: BTreeMap<String, NonZeroU32>,
+    /// 타입으로 쓴 변수(예: `Cost = dict[str, Money]`). 어느 변수가 타입인지는 쓰는 곳을 모두 보아야 알므로, 그 변수가 드러내는 타입은
+    /// 파일을 모두 본 뒤에 찾는다.
+    pub(in crate::actual_uses::python) type_variables: BTreeSet<DefinedName>,
 }
 
 impl<'a> Recorder<'a> {
@@ -57,6 +62,8 @@ impl<'a> Recorder<'a> {
             libraries: BTreeMap::new(),
             states: BTreeMap::new(),
             unlisted: BTreeMap::new(),
+            exposed: BTreeSet::new(),
+            type_variables: BTreeSet::new(),
             unresolved: Vec::new(),
         }
     }
@@ -126,6 +133,17 @@ impl<'a> Recorder<'a> {
         }
     }
 
+    /// `line`에서 `name`이 `defined`의 타입을 드러낸다고 적는다. `raised`는 직접 내는 예외인지다.
+    pub(super) fn expose(&mut self, line: NonZeroU32, name: &str, defined: TypeSource, raised: bool) {
+        let (file, name) = (self.user.clone(), name.to_owned());
+        self.exposed.insert(ExposedType { file, line, name, defined, raised });
+    }
+
+    /// 지금까지 찾은, 드러난 타입과 타입으로 쓴 변수.
+    pub(super) fn shown(self) -> (BTreeSet<ExposedType>, BTreeSet<DefinedName>) {
+        (self.exposed, self.type_variables)
+    }
+
     pub(super) fn unresolved(&mut self, line: NonZeroU32, reason: String) {
         self.unresolved.push(Unresolved { file: self.user.clone(), line: Some(line), reason });
     }
@@ -158,8 +176,9 @@ impl<'a> Recorder<'a> {
             .collect();
         list.states =
             self.states.into_iter().map(|(state, line)| StateMention { file: user.clone(), line, state }).collect();
+        list.exposed_types = self.exposed;
         list.unresolved = self.unresolved.into_iter().collect();
-        FileFindings { list, unlisted: self.unlisted }
+        FileFindings { list, unlisted: self.unlisted, type_variables: self.type_variables }
     }
 }
 
