@@ -14,6 +14,7 @@ use ruff_text_size::{Ranged, TextSize};
 use crate::actual_uses::python::names::definitions::{Definitions, Target};
 use crate::actual_uses::python::names::module_files::{Module, ModuleFiles};
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin};
+use crate::actual_uses::python::source::doc_examples::doc_examples;
 use crate::actual_uses::python::source::source_file::SourceFile;
 use crate::actual_uses::python::usage::places::Place;
 use crate::actual_uses::python::usage::recorder::{FileFindings, Recorder};
@@ -31,13 +32,18 @@ pub(in crate::actual_uses::python) fn findings<'a>(
 ) -> FileFindings {
     let outline = definitions.source(&source.path).map(|(_, outline)| outline);
     let heirs = outline.map(|outline| heirs(outline, |name| definitions.hides(&source.path, name)));
+    let docstrings = outline.map_or_else(Vec::new, |outline| doc_examples(source, outline));
     let mut walk = CodeWalk::new(source, modules, definitions, state_names, Rc::new(heirs.unwrap_or_default()));
     walk.visit_body(source.body());
     if let Some(at) = definitions.unreadable_exports(&source.path) {
         let reason = "which names `__all__` holds is decided at run time";
         walk.recorder.unresolved(source.line(at), reason.to_owned());
     }
-    walk.recorder.finish()
+    let in_code = std::mem::replace(&mut walk.recorder, Recorder::new(&source.path, definitions, state_names));
+    for examples in &docstrings {
+        walk.doc_examples(examples);
+    }
+    in_code.finish().with_examples(&source.path, walk.recorder.finish().list)
 }
 
 pub(super) struct CodeWalk<'a> {

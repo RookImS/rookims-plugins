@@ -264,7 +264,7 @@
     "kind": "unjudged",
     "rule": "3",
     "message": "The text here names `{named}`. Whether the program loads that file by the name cannot be told from the code. If it does, see rule {rule}: {problem}",
-    "fix": "Find out what the text is for. If it is only a name, such as the name of a logger, nothing needs fixing. If the program loads the file by it: {fix}"
+    "fix": "Find out what the text is for. If it is only a name, such as the name of a logger, or an example that is never run, nothing needs fixing. If the program loads the file by it: {fix}"
   },
   "private_library_used": {
     "kind": "violation",

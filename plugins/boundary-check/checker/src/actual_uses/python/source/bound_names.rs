@@ -74,6 +74,13 @@ impl BoundNames {
         found.finish()
     }
 
+    /// docstring 하나에 적은 예시들이 차례로 묶는 이름.
+    pub(in crate::actual_uses::python) fn of_examples<'c>(examples: impl Iterator<Item = &'c [Stmt]>) -> Self {
+        let mut found = Collector::default();
+        examples.for_each(|body| found.visit_body(body));
+        found.finish()
+    }
+
     pub(in crate::actual_uses::python) fn of_comprehension(generators: &[Comprehension]) -> Self {
         let mut found = Collector::default();
         for generator in generators {

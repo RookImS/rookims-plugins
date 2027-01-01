@@ -27,10 +27,10 @@ pub(super) fn used_by(list: &UseList, user: &str) -> Vec<String> {
     .collect()
 }
 
-/// `file`에 이름이 나오는 파일을 `줄 파일`로 줄인 것.
+/// `file`에 이름이 나오는 파일을 `줄 파일`로 줄인 것. 구현 파일 안에 함께 적은 테스트에 나오면 `(test)`를 붙인다.
 pub(super) fn mentioned_by(list: &UseList, file: &str) -> Vec<String> {
     let own = list.mentioned_files.iter().filter(|one| one.file.to_string() == file);
-    own.map(|one| format!("{} {}", one.line, one.mentioned)).collect()
+    own.map(|one| format!("{} {}{}", one.line, one.mentioned, if one.user_is_test { " (test)" } else { "" })).collect()
 }
 
 /// `user`가 쓰는 라이브러리의 이름.

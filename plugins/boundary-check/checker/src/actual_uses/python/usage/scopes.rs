@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 use ruff_python_ast::Expr;
 
 use crate::actual_uses::python::names::definitions::Target;
-use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::source::bound_names::{BoundNames, Origin, dotted};
 use crate::actual_uses::python::usage::code_walk::CodeWalk;
 
@@ -48,7 +47,6 @@ impl CodeWalk<'_> {
     /// 점으로 이은 이름이 가리키는 것. 이 파일의 값이나 내장된 이름이면 비어 있다.
     pub(super) fn resolve(&self, names: &[String], depth: usize) -> BTreeSet<Target> {
         let Some((first, rest)) = names.split_first() else { return BTreeSet::new() };
-        let own = Module::File(self.source.path.clone());
         let targets: BTreeSet<Target> = match self.binding(first) {
             Some((_, origins)) => {
                 let imported = |origin: &Origin| match origin {
@@ -60,17 +58,15 @@ impl CodeWalk<'_> {
                 };
                 origins.iter().flat_map(imported).collect()
             }
-            None if self.has_stars() => {
-                let found = self.definitions.member(&own, first).into_iter();
-                found.filter(|target| !matches!(target, Target::Unknown { .. })).collect()
-            }
-            None => BTreeSet::new(),
+            None => self.starred(first),
         };
         targets.into_iter().flat_map(|target| self.definitions.attributes(target, rest)).collect()
     }
 
-    fn has_stars(&self) -> bool {
-        self.definitions.names(&self.source.path).is_some_and(|names| !names.stars.is_empty())
+    /// `import *`로 가져온 `name`이 가리키는 것.
+    fn starred(&self, name: &str) -> BTreeSet<Target> {
+        let found = self.scopes.iter().map(|scope| self.definitions.starred(&self.source.path, &scope.names, name));
+        found.flatten().collect()
     }
 
     /// 이름이나 `a.b.c`처럼 점으로 이은 이름이면, 그 이름과 가리키는 것.

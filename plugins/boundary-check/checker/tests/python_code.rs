@@ -267,6 +267,22 @@ fn what_cannot_be_judged_is_not_a_pass() {
 }
 
 #[test]
+fn an_example_in_a_docstring_is_to_be_looked_at_when_a_test_could_not_use_the_file() {
+    let shipping = "app/order/shipping/shipping_service.py";
+    for (example, found) in [
+        ("from app.order.payment.fee_calculator import calc_fee", true),
+        // 테스트는 다른 경계가 공개한 파일을 선언 없이 쓴다.
+        ("from app.order.payment.payment_service import pay", false),
+        ("from app.order.shipping.address_parser import parse", false),
+        ("from app.order.payment.fee_calculator import calc_fee  # doctest: +SKIP", false),
+    ] {
+        let expected = found.then(|| format!("named_file_not_usable {shipping}:2"));
+        let code = format!("\"\"\"\n>>> {example}\n\"\"\"");
+        assert_eq!(after_adding(shipping, &code), (if found { 3 } else { 0 }, Vec::from_iter(expected)), "{example}");
+    }
+}
+
+#[test]
 fn a_listed_violation_passes_until_the_code_no_longer_has_it() {
     let project = shop();
     let listed = "[[violations]]\nuser = 'app/order/order_service.py'\nused = 'app/order/payment/fee_calculator.py'\n\

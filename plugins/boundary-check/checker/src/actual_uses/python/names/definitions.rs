@@ -277,6 +277,16 @@ impl<'a> Definitions<'a> {
         targets
     }
 
+    /// `file`에서 `names`를 묶은 범위의 `import *`로 가져온 `name`이 가리키는 것.
+    pub(in crate::actual_uses::python) fn starred(
+        &self,
+        file: &ProjectPath,
+        names: &BoundNames,
+        name: &str,
+    ) -> BTreeSet<Target> {
+        self.through_stars(file, names, name, &mut Seen::new())
+    }
+
     /// `import *`로 가져온 모듈 가운데 `name`을 내보내는 것에서 찾는다.
     fn through_stars(&self, file: &ProjectPath, names: &BoundNames, name: &str, seen: &mut Seen) -> BTreeSet<Target> {
         let mut found = BTreeSet::new();

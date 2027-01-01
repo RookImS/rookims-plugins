@@ -27,7 +27,7 @@ pub struct UseList {
     pub read_files: BTreeSet<ProjectPath>,
     /// 다른 파일을 쓰는 곳.
     pub uses: BTreeSet<FileUse>,
-    /// 다른 파일의 이름을 글로 적었지만, 그 글로 파일을 불러오는지는 알 수 없는 곳.
+    /// 다른 파일의 이름이 글로 나오지만, 그 파일을 정말 쓰는지는 알 수 없는 곳.
     pub mentioned_files: BTreeSet<FileMention>,
     /// 외부 라이브러리를 쓰는 곳.
     pub libraries: BTreeSet<LibraryUse>,
@@ -81,7 +81,8 @@ pub struct UsedItem {
 }
 
 /// 다른 파일의 이름이 글로 나오는 곳(예: 프레임워크의 함수에 넘긴 `"app.payment.urls"`). 이름만 보고 찾으므로, 그 글로 파일을
-/// 불러오는지는 알 수 없다. 불러오는 것이 확실하면 `uses`에 적고, 불러오지 않는 것이 확실하면(예: 로거의 이름) 적지 않는다.
+/// 불러오는지는 알 수 없다. 불러오는 것이 확실하면 `uses`에 적고, 불러오지 않는 것이 확실하면(예: 로거의 이름) 적지 않는다. 설명에 적은
+/// 예시 코드처럼, 실행하는지 알 수 없는 코드가 쓰는 파일도 여기에 적는다.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileMention {
