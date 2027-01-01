@@ -139,7 +139,7 @@ fn a_worktree_of_a_repository_inside_the_project_is_left_out() {
 }
 
 #[test]
-fn a_repository_checked_out_only_once_stays() {
+fn a_repository_from_outside_the_project_stays() {
     let library = SampleProject::new(&[("library.py", "")]);
     library.git(&["init", "-q"]);
     commit(&library, ".");
@@ -148,10 +148,13 @@ fn a_repository_checked_out_only_once_stays() {
     let source = library.path().to_str().unwrap();
     project.git(&["-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "vendor/submodule"]);
     commit(&project, ".");
-    add_worktree(&library, ".", project.path().join("vendor/worktree").to_str().unwrap());
+    // 같은 저장소의 것이 둘이어도, 어느 것이 이 프로젝트의 코드인지 알 수 없다.
+    for place in ["vendor/new", "vendor/old"] {
+        add_worktree(&library, ".", project.path().join(place).to_str().unwrap());
+    }
     let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
-    let expected = [".gitmodules", "main.py", "vendor/submodule/library.py", "vendor/worktree/library.py"];
-    assert_eq!(listed(&files), expected);
+    let vendored = ["vendor/new/library.py", "vendor/old/library.py", "vendor/submodule/library.py"];
+    assert_eq!(listed(&files), [&[".gitmodules", "main.py"], &vendored[..]].concat());
 }
 
 #[test]

@@ -62,7 +62,8 @@ pub(super) fn added_worktrees(project: Option<&Path>, nested: &[PathBuf]) -> Res
             in_project.insert(data.shared);
         }
     }
-    // 저장소의 다른 작업 디렉터리가 프로젝트에 없으면, 그 코드는 여기에만 있다.
+    // 프로젝트에 없는 저장소의 것이면 모두 둔다. 그 코드는 더한 작업 디렉터리에만 있고, 둘 이상이어도 어느 것이 이 프로젝트에서 고치는
+    // 코드인지 알 수 없다.
     Ok(added.into_iter().filter(|(_, shared)| in_project.contains(shared)).map(|(place, _)| place.clone()).collect())
 }
 
