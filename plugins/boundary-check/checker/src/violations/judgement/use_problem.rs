@@ -67,7 +67,7 @@ pub(in crate::violations) enum UseProblem {
     /// 사용 목록에 적힌 파일이 프로젝트에 없다. 옛 코드나 다른 디렉터리를 기준으로 만든 목록이다.
     ListedFilesMissing { files: String },
     /// 코드를 담은 파일인데 읽지 않았다.
-    FilesNotRead { files: String },
+    FileNotRead {},
     /// 이런 종류의 파일은 하나도 읽지 않았다. 코드가 아닐 수 있다.
     KindsNotRead { kinds: String },
     /// 목록에 적은 위반이 경계 사이에 순환을 만든다.

@@ -54,7 +54,7 @@ fn a_list_fills_in_for_the_languages_the_checker_does_not_read() {
     run(at, &["record", "--write"], "");
     let (code, text) = run(at, &["check"], "");
     assert_eq!(code, 3, "읽지 않은 코드가 있으면 통과가 아니다");
-    assert!(text.contains("files_not_read") && text.contains("`app/view.ts`"), "{text}");
+    assert!(text.starts_with("unjudged  app/view.ts  file_not_read (rule 3)\n"), "{text}");
 
     let with = |used: &str, unresolved: &str| run(at, &["check", "--uses", "-"], &list(used, unresolved));
     assert_eq!(with("app/user/profile.py", "").0, 0);
@@ -67,6 +67,59 @@ fn a_list_fills_in_for_the_languages_the_checker_does_not_read() {
     // 목록을 넘겨도 Python 코드는 검사기가 읽는다.
     project.write("app/main.py", "from app.user.password import find\n");
     assert!(with("app/user/profile.py", "").1.contains("app/main.py:1  not_published"));
+}
+
+#[test]
+fn what_cannot_be_judged_is_gathered_by_kind() {
+    let project = SampleProject::new(&FILES);
+    let at = project.path();
+    project.write("app/user/profile.py", "import absent\ndef one(a): ...\ndef two(a): ...\ndef three(a): ...\n");
+    run(at, &["record", "--write"], "");
+    let (code, text) = run(at, &["check"], "");
+    assert_eq!(code, 3);
+    assert_eq!(text.matches("type_not_written (rule").count(), 1, "{text}");
+    assert!(text.contains("app/user/profile.py:2  type_not_written"), "{text}");
+    assert!(text.contains("And 2 more of this kind: add `--only type_not_written`"), "{text}");
+    assert!(text.contains("app/user/profile.py:1  unresolved"), "{text}");
+    assert_eq!(text.matches("more of this kind").count(), 1, "하나뿐이면 더 있다고 하지 않는다: {text}");
+    assert!(text.ends_with("violations: 0, not judged: 4, notices: 0\n"), "{text}");
+
+    // 위반은 모으지 않는다.
+    project.write("app/main.py", "from app.user.password import find\n");
+    project.write("app/other.py", "from app.user.password import find\n");
+    let (code, text) = run(at, &["check"], "");
+    assert_eq!((code, text.matches("not_published (rule").count()), (1, 2), "{text}");
+}
+
+#[test]
+fn one_kind_of_finding_is_shown_place_by_place() {
+    let project = SampleProject::new(&FILES);
+    let at = project.path();
+    project.write("app/user/profile.py", "import absent\ndef one(a): ...\ndef two(a): ...\n");
+    project.write("app/main.py", "from app.user.password import find\n");
+    run(at, &["record", "--write"], "");
+    let (code, text) = run(at, &["check", "--only", "type_not_written"], "");
+    assert_eq!(code, 3, "보인 것만으로 정한다");
+    assert!(
+        text.contains("profile.py:2  type_not_written") && text.contains("profile.py:3  type_not_written"),
+        "{text}"
+    );
+    assert!(text.ends_with("violations: 0, not judged: 2, notices: 0\n"), "{text}");
+    assert_eq!(run(at, &["check", "--only", "cycle"], "").0, 0);
+    assert!(run(at, &["check"], "").1.contains("And 1 more of this kind: add `--only type_not_written`"));
+
+    let codes = |arguments: &[&str]| {
+        let found: Vec<serde_json::Value> = serde_json::from_str(&run(at, arguments, "").1).unwrap();
+        found.iter().map(|one| one["code"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    // 비어 있는 `password.py`에는 `find`가 없어 `unresolved`도 나온다.
+    let all = ["not_published", "unresolved", "unresolved", "type_not_written", "type_not_written"];
+    assert_eq!(codes(&["check", "--format", "json"]), all, "JSON에는 하나씩 모두 있다");
+    assert_eq!(codes(&["check", "--format", "json", "--only", "type_not_written"]), all[3..]);
+
+    let wrong = output(at, &["check", "--only", "type_not"], "");
+    assert_eq!(wrong.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("`type_not`"), "{wrong:?}");
 }
 
 #[test]

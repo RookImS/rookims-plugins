@@ -58,7 +58,6 @@ impl Templates {
     }
 
     /// 글이 있는 종류의 이름.
-    #[cfg(test)]
     pub(super) fn codes(&self) -> impl Iterator<Item = &String> {
         self.0.keys()
     }
