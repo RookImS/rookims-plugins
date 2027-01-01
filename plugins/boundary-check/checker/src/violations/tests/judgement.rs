@@ -183,7 +183,7 @@ fn a_hidden_name_is_private_even_in_an_open_file() {
     for user in [order, refund, "app/order/order_test.py"] {
         let uses = [file_use(user, 1, Some("pay"), payment), file_use(user, 2, Some("_retry"), payment)].into();
         let found = findings(&UseList { uses, ..sound() }, "");
-        assert_eq!(codes(&found), ["hidden_name_used"], "{user}");
+        assert_eq!((codes(&found), found[0].line), (vec!["hidden_name_used"], Some(2)), "{user}");
         assert!(!found[0].message.contains("`pay`"), "{}", found[0].message);
     }
     let inside = [file_use("app/order/payment/webhook.py", 1, Some("_retry"), payment)].into();
