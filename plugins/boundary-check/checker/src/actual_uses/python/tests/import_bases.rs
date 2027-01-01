@@ -38,6 +38,32 @@ fn a_name_our_module_does_not_have_comes_from_a_library() {
 }
 
 #[test]
+fn a_name_that_may_be_ours_is_reported_with_the_modules_it_may_mean() {
+    let report = |files: &[(&str, &str)]| {
+        let list = found(files);
+        let [unlisted] = &unresolved(&list)[..] else { panic!("{:?}", unresolved(&list)) };
+        unlisted.clone()
+    };
+    let code = "import redis\nredis.Redis()";
+    let (far, near) = (("clients/redis.py", "class Backend: ..."), ("app/worker/redis.py", "class Backend: ..."));
+    // 라이브러리를 감싸는 파일에서는 자기 자신을 적지 않는다.
+    for wrapper in ["app/redis.py", "app/redis/__init__.py"] {
+        let alone = report(&[(wrapper, code)]);
+        assert!(alone.contains("`redis` is not in the project, the standard library"), "{alone}");
+        let beside = report(&[(wrapper, code), far]);
+        assert!(beside.contains("it is unclear whether it means `clients/redis.py` in the project"), "{beside}");
+    }
+    // 여럿이면, 프로젝트의 모듈로 볼 때 고를 것을 적는다.
+    let closest = report(&[("app/worker/run.py", code), far, near]);
+    assert!(closest.contains("it is unclear whether it means `app/worker/redis.py` in the project"), "{closest}");
+    let equal = report(&[("run.py", code), ("a/redis.py", near.1), ("b/redis.py", near.1)]);
+    assert!(
+        equal.contains("it is unclear whether it means any of `a/redis.py`, `b/redis.py` in the project"),
+        "{equal}"
+    );
+}
+
+#[test]
 fn a_package_is_a_base_when_it_has_what_is_taken() {
     // 스크립트를 직접 실행하면 그 디렉터리가 기준이 된다. 패키지로도 쓰이는 디렉터리에서도 그렇다.
     let files = [

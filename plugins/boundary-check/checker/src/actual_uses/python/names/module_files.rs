@@ -94,13 +94,6 @@ impl ModuleFiles {
         self.files.contains(&directory.file(PACKAGE_FILES[0]))
     }
 
-    /// 이름이 `first`인 모듈 하나의 경로.
-    pub(in crate::actual_uses::python) fn namesake(&self, first: &str) -> Option<&ProjectPath> {
-        self.holders(first).first().map(|holder| match &holder.module {
-            Module::File(path) | Module::Folder(path) => path,
-        })
-    }
-
     /// 이름이 `first`인 모듈을 바로 담은 디렉터리.
     pub(super) fn holders(&self, first: &str) -> &[Holder] {
         self.holders.get(first).map_or(&[], Vec::as_slice)

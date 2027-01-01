@@ -122,6 +122,11 @@ impl<'a> Definitions<'a> {
         self.bases.find_anywhere(importer, path)
     }
 
+    /// `importer`에서 불러오는 `path`와 이름이 같아, 그것을 가리키는지 확인해 보아야 하는 프로젝트의 모듈.
+    pub(in crate::actual_uses::python) fn namesakes(&self, importer: &ProjectPath, path: &[String]) -> Vec<Module> {
+        self.bases.namesakes(importer, path)
+    }
+
     /// 점 없이 적은 이름이 가리키는 것. `text`는 `path`를 점으로 이은 글, `first`는 그 첫 이름이다.
     fn absolute(&self, importer: &ProjectPath, path: &[String], first: &str, text: &str) -> Target {
         let found = self.bases.find(importer, path);
@@ -368,7 +373,7 @@ fn undefined(name: &str, module: &Module) -> Target {
     Target::Unknown { reason: format!("`{name}` is not defined in `{place}`"), file }
 }
 
-fn listed(modules: &[Module]) -> String {
+pub(in crate::actual_uses::python) fn listed(modules: &[Module]) -> String {
     let place = |module: &Module| {
         let (Module::File(place) | Module::Folder(place)) = module;
         format!("`{place}`")

@@ -118,6 +118,14 @@ impl<'a> ImportBases<'a> {
         if let [place] = found[..] { Some(place.module.clone()) } else { None }
     }
 
+    /// `importer`에서 불러오는 `path`를 프로젝트의 모듈로 본다면 고를 곳. 똑같이 알맞은 곳이 여럿이면 모두 돌려준다. 어느 쪽인지 확인하라고
+    /// 알릴 때 쓰므로, `importer` 자신은 뺀다.
+    pub(super) fn namesakes(&self, importer: &ProjectPath, path: &[String]) -> Vec<Module> {
+        let sought = self.sought(path);
+        let is_other = |place: &Place, _| !matches!(&place.module, Module::File(file) if file == importer);
+        self.closest(importer, path, &sought, is_other).into_iter().map(|place| place.module.clone()).collect()
+    }
+
     /// 라이브러리일 수 없는 이름을 찾은 결과에서, 기준으로 쓰이는 디렉터리를 모은다.
     fn find_in_use(&self, imports: &[(&ProjectPath, ModuleName)]) -> HashSet<ProjectPath> {
         let mut in_use = HashSet::new();

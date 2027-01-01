@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::panic::resume_unwind;
-use std::thread;
+use std::{slice, thread};
 
 use crate::actual_uses::python::libraries::known_libraries::KnownLibraries;
-use crate::actual_uses::python::names::definitions::Definitions;
+use crate::actual_uses::python::names::definitions::{Definitions, listed};
 use crate::actual_uses::python::names::import_bases::ImportBases;
 use crate::actual_uses::python::names::module_files::ModuleFiles;
 use crate::actual_uses::python::source::bound_names::BoundNames;
@@ -92,10 +92,15 @@ pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
     list.exposed_types = shown_by_code(list.exposed_types, &modules, &definitions);
     for (name, (file, line)) in unlisted {
         let places = "the standard library or a list of dependencies such as `pyproject.toml`";
-        let absent = modules.namesake(&name).map_or_else(
-            || format!("`{name}` is not in the project, {places}"),
-            |own| format!("`{name}` is not in {places}, and it is unclear whether it means `{own}` in the project"),
-        );
+        let namesakes = definitions.namesakes(&file, slice::from_ref(&name));
+        let any = if namesakes.len() > 1 { "any of " } else { "" };
+        let absent = match &namesakes[..] {
+            [] => format!("`{name}` is not in the project, {places}"),
+            _ => format!(
+                "`{name}` is not in {places}, and it is unclear whether it means {any}{} in the project",
+                listed(&namesakes)
+            ),
+        };
         let reason = format!(
             "{absent} (if it is a library listed under another name, add the comment `# import {name}` to the line \
              that lists it)"
