@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::io::{self, ErrorKind};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use ignore::WalkBuilder;
@@ -238,6 +238,26 @@ impl ProjectFiles {
     pub fn locate(&self, path: &Path) -> Option<ProjectPath> {
         let place = fs::canonicalize(self.project.join(path)).ok()?;
         ProjectPath::from_disk(&self.project, &place).filter(|found| self.has_file(found))
+    }
+
+    /// 명령줄에 적은 경로에 아직 아무것도 없으면, 거기에 만들 파일의 경로. 이미 무엇이 있거나 프로젝트 밖이면 `None`.
+    #[must_use]
+    pub fn vacant(&self, path: &Path) -> Option<ProjectPath> {
+        let place = self.project.join(path);
+        // 있는 디렉터리까지는 디스크에서 실제 위치를 찾고, 그 아래는 적은 대로 읽는다.
+        let (written, mut found) =
+            place.ancestors().skip(1).find_map(|above| Some((above, fs::canonicalize(above).ok()?)))?;
+        for part in place.strip_prefix(written).ok()?.components() {
+            match part {
+                Component::Normal(name) => found.push(name),
+                Component::ParentDir => {
+                    found.pop();
+                }
+                Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
+            }
+        }
+        let is_free = fs::symlink_metadata(&found).is_err_and(|error| error.kind() == ErrorKind::NotFound);
+        is_free.then(|| ProjectPath::from_disk(&self.project, &found)).flatten()
     }
 
     /// 디스크에 그 이름 그대로 있는 것의 종류. 대소문자를 구분하지 않는 디스크에서 다르게 적은 이름을 거르려고,

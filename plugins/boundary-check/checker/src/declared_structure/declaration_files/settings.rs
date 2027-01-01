@@ -27,7 +27,7 @@ pub struct Settings {
 
 /// 규칙을 다르게 적용하는 코드의 분류(규칙 3.7절). 한 파일이 여러 분류에 해당할 수 있고, 그러면 모두 적용한다(규칙 2.4절).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FileClass {
+pub enum FileClass {
     /// 실험용 코드. 규칙을 따르지 않아도 되지만 다른 코드가 쓸 수 없다.
     Experiment,
     /// 드러나지 않는 관계를 확인하는 테스트. 다른 경계의 비공개 파일도 읽을 수 있다.
@@ -42,7 +42,8 @@ impl FileClass {
     const ALL: [Self; 4] = [Self::Experiment, Self::HiddenRelationTest, Self::Test, Self::DoNotEdit];
 
     /// 검사 설정에서 이 분류의 패턴을 적는 표의 이름.
-    fn key(self) -> &'static str {
+    #[must_use]
+    pub fn key(self) -> &'static str {
         match self {
             Self::Experiment => "experiments",
             Self::HiddenRelationTest => "hidden_relation_tests",
@@ -111,8 +112,20 @@ impl Settings {
         self.is_in(FileClass::HiddenRelationTest, file)
     }
 
+    /// 다른 경계의 파일을 선언한 대로만 쓸 수 있는 코드인지. 테스트와 실험용 코드는 그렇지 않다.
+    #[must_use]
+    pub fn is_implementation(&self, file: &ProjectPath) -> bool {
+        !self.is_test(file) && !self.is_experiment(file)
+    }
+
     fn is_in(&self, class: FileClass, file: &ProjectPath) -> bool {
-        self.patterns.iter().any(|(written, pattern, _)| *written == class && pattern.matches(file))
+        self.classes(file).any(|(found, _)| found == class)
+    }
+
+    /// 파일의 분류와, 그 분류의 패턴 옆에 적은 설명. 여러 패턴에 맞으면 모두 나온다.
+    pub fn classes(&self, file: &ProjectPath) -> impl Iterator<Item = (FileClass, &str)> {
+        let matched = self.patterns.iter().filter(move |(_, pattern, _)| pattern.matches(file));
+        matched.map(|(class, _, note)| (*class, note.as_str()))
     }
 
     /// 적힌 패턴 가운데 `files`의 어느 파일에도 맞지 않는 것. (분류의 표 이름, 패턴)으로 돌려준다.

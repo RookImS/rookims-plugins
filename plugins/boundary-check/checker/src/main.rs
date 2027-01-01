@@ -14,7 +14,6 @@ use boundary_check::declared_structure::declaration_problem::DeclarationProblem;
 use boundary_check::declared_structure::declarations::{DeclarationError, Declarations};
 use boundary_check::declared_structure::overview::{structure_diagram, structure_record};
 use boundary_check::project_files::files::{ProjectFiles, find_project, read_text_at};
-use boundary_check::project_files::project_path::ProjectPath;
 use boundary_check::violations::check::{check, declaration_findings};
 use boundary_check::violations::finding::{Finding, FindingKind, MessageError};
 use clap::{Parser, Subcommand};
@@ -124,8 +123,14 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
             println!("{place}");
         }
         Command::Diagram => print!("{}", structure_diagram::render(structure)?),
-        Command::Usable { file } => print!("{}", output.usable(&files, structure, &locate(&files, file, &output)?)?),
-        Command::Scope { file } => print!("{}", output.scope(&declarations, &locate(&files, file, &output)?)?),
+        Command::Usable { file } => {
+            let place = files.locate(file).or_else(|| files.vacant(file)).ok_or_else(|| output.no_file(file))?;
+            print!("{}", output.usable(&files, &declarations, &place)?);
+        }
+        Command::Scope { file } => {
+            let place = files.locate(file).ok_or_else(|| output.no_file(file))?;
+            print!("{}", output.scope(&declarations, &place)?);
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -141,10 +146,6 @@ fn has_problems(declarations: &Declarations) -> Result<bool, MessageError> {
     let record = structure_record::path(&declarations.structure);
     let findings = declaration_findings(&declarations.problems)?;
     Ok(findings.iter().any(|finding| finding.kind == FindingKind::Violation && finding.file != record))
-}
-
-fn locate(files: &ProjectFiles, file: &Path, output: &Output) -> Result<ProjectPath, String> {
-    files.locate(file).ok_or_else(|| output.no_file(file))
 }
 
 fn read_uses(place: &Path) -> Result<UseList, Box<dyn Error>> {

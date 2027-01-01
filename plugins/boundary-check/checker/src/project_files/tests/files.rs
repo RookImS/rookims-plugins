@@ -145,6 +145,30 @@ fn symbolic_links_are_not_files() {
 }
 
 #[test]
+fn a_place_with_nothing_in_it_can_become_a_file_of_the_project() {
+    let project = SampleProject::new(&[("app/main.py", "")]);
+    let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
+    let vacant = |place: &str| files.vacant(Path::new(place));
+    assert_eq!(vacant("app/order/place.py"), Some(path("app/order/place.py")));
+    assert_eq!(vacant("app/order/../user/./find.py"), Some(path("app/user/find.py")));
+    assert_eq!(vacant(project.path().join("find.py").to_str().unwrap()), Some(path("find.py")));
+    for taken_or_outside in ["app/main.py", "app", "", "app/main.py/find.py", "app/none/../../../find.py", "/find.py"] {
+        assert_eq!(vacant(taken_or_outside), None, "{taken_or_outside}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_vacant_place_is_named_by_where_it_really_is() {
+    let project = SampleProject::new(&[("app/payment/fee.py", "")]);
+    std::os::unix::fs::symlink(project.path().join("app/payment"), project.path().join("pay")).unwrap();
+    std::os::unix::fs::symlink(project.path().join("gone.py"), project.path().join("app/broken.py")).unwrap();
+    let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
+    assert_eq!(files.vacant(Path::new("pay/refund.py")), Some(path("app/payment/refund.py")));
+    assert_eq!(files.vacant(Path::new("app/broken.py")), None, "가리키는 곳이 없어도 심볼릭 링크가 이미 있다");
+}
+
+#[test]
 fn text_is_read_and_written_inside_the_project() {
     let project = SampleProject::new(&[("app/main.py", "print()")]);
     let files = ProjectFiles::scan(project.path(), MARKER).unwrap();

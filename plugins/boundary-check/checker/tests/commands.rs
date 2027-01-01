@@ -75,7 +75,7 @@ fn what_cannot_run_is_not_a_pass() {
     let at = project.path();
     assert_eq!(run(at, &["check", "--uses", "missing.json"], "").0, 2);
     assert_eq!(run(at, &["check", "--uses", "-"], "{}").0, 2);
-    assert_eq!(run(at, &["usable", "app/none.py"], "").0, 2);
+    assert_eq!(run(at, &["scope", "app/none.py"], "").0, 2, "아직 없는 파일에는 바꿀 약속도 없다");
     assert_eq!(run(at, &["check", "--uses", "-", "--declarations-only"], "").0, 2);
     project.write("boundary-check.toml", "");
     let (code, text) = run(at, &["check"], "");
@@ -184,4 +184,108 @@ fn files_are_shown_with_what_opens_them() {
     let findings = json(&["check", "--declarations-only"]);
     assert_eq!(findings[0]["code"], "record_missing");
     assert!(run(at, &["diagram"], "").1.contains("subgraph b0[\"app\"]"));
+}
+
+#[test]
+fn a_file_that_is_not_there_yet_is_answered_for_the_place_it_will_have() {
+    let project = SampleProject::new(&FILES);
+    let at = project.path();
+    let usable = |file: &str| run(at, &["usable", file], "");
+    let (code, text) = usable("app/user/rules/age.py");
+    assert_eq!(code, 0);
+    assert!(text.starts_with("`app/user/rules/age.py` is not there yet. It will belong to `app/user`.\n"), "{text}");
+    assert!(text.contains("  app/user/_interface.toml\n  app/_interface.toml\n"), "{text}");
+    let absolute = at.join("app/rules/../user/age.py");
+    assert!(usable(absolute.to_str().unwrap()).1.starts_with("`app/user/age.py` is not there yet."));
+    assert_eq!(usable("notes.md").1, "`notes.md` is not there yet. It will belong to no boundary.\n");
+
+    let exists = |file: &str| -> serde_json::Value {
+        serde_json::from_str::<serde_json::Value>(&run(at, &["--format", "json", "usable", file], "").1).unwrap()
+            ["exists"]
+            .clone()
+    };
+    assert_eq!((exists("app/main.py"), exists("app/age.py")), (true.into(), false.into()));
+    for not_a_file in ["app/user", "app/main.py/age.py", "../age.py", "/age.py"] {
+        assert_eq!(usable(not_a_file).0, 2, "{not_a_file}");
+    }
+}
+
+/// 규칙을 다르게 적용하는 코드와, 경계 사이의 숨은 관계를 적어 둔 프로젝트.
+const MARKED: [(&str, &str); 14] = [
+    (
+        "boundary-check.toml",
+        "top = 'app'\n[tests]\n'**/tests/' = 'pytest'\n'app/ship/tests/*.py' = 'labels'\n[hidden_relation_tests]\n'app/checks/' = 'the queue'\n\
+         [experiments]\n'app/lab/' = 'not decided'\n[do_not_edit]\n'**/*_pb2.py' = 'protoc makes it from a.proto'\n\
+         [split_later]\n'app/old' = 'one boundary for each screen'\n",
+    ),
+    (
+        "app/_interface.toml",
+        "role = 'shop'\n[hidden_relations]\n'old <-> ship' = 'the name of the queue'\n\
+         'ship <-> billing:app/invoice' = 'the format of the invoice'\n",
+    ),
+    ("app/main.py", ""),
+    ("app/old/_interface.toml", "role = 'screens'\n"),
+    ("app/old/cart.py", ""),
+    ("app/ship/_interface.toml", "role = 'shipping'\n"),
+    ("app/ship/label.py", ""),
+    ("app/ship/label_pb2.py", ""),
+    ("app/ship/tests/test_label.py", ""),
+    ("app/ship/box/_interface.toml", "role = 'boxes'\n"),
+    ("app/ship/box/size.py", ""),
+    ("app/checks/test_queue.py", ""),
+    ("app/lab/drone.py", ""),
+    ("notes.md", ""),
+];
+
+#[test]
+fn what_to_know_before_editing_a_file_is_shown() {
+    let project = SampleProject::new(&MARKED);
+    let notes = |file: &str| -> Vec<(String, String)> {
+        let (code, text) = run(project.path(), &["--format", "json", "usable", file], "");
+        assert_eq!(code, 0, "{text}");
+        let found: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let told = |note: &serde_json::Value, key: &str| note[key].as_str().unwrap().to_owned();
+        found["notes"].as_array().unwrap().iter().map(|note| (told(note, "code"), told(note, "message"))).collect()
+    };
+    let codes = |file: &str| -> Vec<String> { notes(file).into_iter().map(|(code, _)| code).collect() };
+    let is_told = |file: &str, code: &str, words: &[&str]| {
+        let found = notes(file);
+        let is_it = |(one, message): &(String, String)| one == code && words.iter().all(|word| message.contains(word));
+        assert!(found.iter().any(is_it), "{file} {code} {words:?}: {found:?}");
+    };
+
+    assert_eq!(codes("app/main.py"), Vec::<String>::new());
+    assert_eq!(codes("app/old/cart.py"), ["split_later", "hidden_relations"]);
+    is_told("app/old/cart.py", "split_later", &["`app/old`", "one boundary for each screen"]);
+    is_told("app/old/cart.py", "hidden_relations", &["`app/ship`", "the name of the queue"]);
+    // 하위의 파일을 고치는 것도 그 경계를 고치는 것이다.
+    for file in ["app/ship/label.py", "app/ship/box/size.py", "app/ship/box/weight.py"] {
+        assert_eq!(codes(file), ["hidden_relations", "hidden_relations"], "{file}");
+        is_told(file, "hidden_relations", &["`app/old`", "the name of the queue"]);
+        is_told(file, "hidden_relations", &["`billing:app/invoice`", "the format of the invoice"]);
+    }
+    assert_eq!(codes("app/ship/label_pb2.py"), ["do_not_edit", "hidden_relations", "hidden_relations"]);
+    is_told("app/ship/label_pb2.py", "do_not_edit", &["by hand", "protoc makes it from a.proto"]);
+    // 테스트를 고쳐도 숨은 관계는 어긋나지 않는다. 패턴 둘에 맞아도 같은 말은 한 번만 한다.
+    assert_eq!(codes("app/ship/tests/test_label.py"), ["tests"]);
+    is_told("app/ship/tests/test_label.py", "tests", &["published files", "tests of every boundary"]);
+    assert_eq!(codes("app/checks/test_queue.py"), ["hidden_relation_tests"]);
+    is_told("app/checks/test_queue.py", "hidden_relation_tests", &["private"]);
+    assert_eq!(codes("app/lab/drone.py"), ["experiments"]);
+    assert_eq!(codes("notes.md"), Vec::<String>::new());
+
+    // 선언한 대로만 쓰지 않아도 되는 코드에는, 선언에 따라 쓸 수 있는 파일을 보이지 않는다.
+    let lists_files =
+        |file: &str| run(project.path(), &["usable", file], "").1.contains("Files of other boundaries it may use:");
+    assert!(lists_files("app/ship/label.py") && lists_files("app/ship/label_pb2.py"));
+    for file in ["app/ship/tests/test_label.py", "app/checks/test_queue.py", "app/lab/drone.py"] {
+        assert!(!lists_files(file), "{file}");
+    }
+
+    let (_, text) = run(project.path(), &["usable", "app/old/cart.py"], "");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "`app/old/cart.py` belongs to `app/old`.");
+    assert!(lines[1].contains("one boundary for each screen") && lines[1].ends_with("(rule 9.1)"), "{text}");
+    assert!(lines[2].contains("`app/ship`") && lines[2].ends_with("(rule 8)"), "{text}");
+    assert_eq!(lines[3], "Read these before editing it:");
 }

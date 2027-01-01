@@ -1,6 +1,7 @@
 //! 인터페이스 파일 하나에 적힌 내용. 항목의 뜻은 규칙 문서의 2.2절에 있다.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use crate::declared_structure::declaration_files::toml_table::TomlTable;
 use crate::declared_structure::declaration_problem::ProblemKind;
@@ -87,6 +88,15 @@ pub enum HiddenSide {
     Boundary(ProjectPath),
     /// 다른 저장소의 경계. `저장소 이름:경계의 경로`로 적는다.
     OtherRepository(String),
+}
+
+impl fmt::Display for HiddenSide {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Boundary(path) => path.fmt(formatter),
+            Self::OtherRepository(name) => name.fmt(formatter),
+        }
+    }
 }
 
 /// 라이브러리의 이름을 비교할 때 쓰는 글. 적는 곳마다 달라질 수 있는 대소문자와 `-`, `_`를 구분하지 않는다.

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::declared_structure::access::graph::{Edges, cycles, shortest_path};
 use crate::declared_structure::access::openings::{Opening, child_containing, openings};
-use crate::declared_structure::declaration_files::interface::{Interface, PublicList, Relation};
+use crate::declared_structure::declaration_files::interface::{HiddenSide, Interface, PublicList, Relation};
 use crate::project_files::project_path::ProjectPath;
 
 /// 최상위 경계와 그 아래의 모든 경계.
@@ -239,6 +239,20 @@ impl Structure {
         self.openings_for(boundary)
             .filter(|(_, opening)| self.exposes(&opening.used, file))
             .map(|(directory, opening)| (directory, &self.interfaces[directory].relations[opening.relation]))
+    }
+
+    /// `boundary`에 속한 코드를 바꿀 때 함께 확인할 숨은 관계의 다른 쪽과, 적어 둔 이유. 하위에 속한 코드를 바꾸는 것은 상위가
+    /// 맡은 일을 바꾸는 것이기도 하므로, 상위가 가진 숨은 관계도 나온다.
+    pub fn hidden_relations<'a>(
+        &'a self,
+        boundary: &'a ProjectPath,
+    ) -> impl Iterator<Item = (&'a HiddenSide, &'a str)> {
+        let is_this = |side: &HiddenSide| matches!(side, HiddenSide::Boundary(one) if one.contains(boundary));
+        self.interfaces.values().flat_map(|interface| &interface.hidden_relations).filter_map(move |relation| {
+            let [first, second] = &relation.sides;
+            let other = if is_this(first) { second } else { is_this(second).then_some(first)? };
+            Some((other, relation.reason.as_str()))
+        })
     }
 
     /// 인터페이스 파일마다 선언한 관계 사이의 순환. 선언한 경계와, 한 바퀴 도는 길을 돌려준다.
