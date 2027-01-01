@@ -177,6 +177,11 @@ impl ModuleFiles {
         self.children.get(directory)?.get(name).cloned()
     }
 
+    /// `file`이 패키지의 `__init__.py`이면, 그 패키지의 하위 모듈 `name`.
+    pub(super) fn submodule(&self, file: &ProjectPath, name: &str) -> Option<Module> {
+        is_package_file(file).then(|| self.child(&file.parent()?, name)).flatten()
+    }
+
     /// `directory`를 기준으로 `path`가 끝까지 맞는 모듈. `path`가 비었으면 그 디렉터리의 패키지다.
     pub(in crate::actual_uses::python) fn under(&self, directory: &ProjectPath, path: &[String]) -> Option<Module> {
         let Some((first, rest)) = path.split_first() else {

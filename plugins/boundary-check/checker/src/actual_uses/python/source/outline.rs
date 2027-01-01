@@ -56,6 +56,10 @@ impl<'a> Outline<'a> {
         self.get(path).iter().filter_map(value).collect()
     }
 
+    pub(in crate::actual_uses::python) fn definitions(&self) -> impl Iterator<Item = Definition<'a>> {
+        self.0.values().flatten().copied()
+    }
+
     pub(in crate::actual_uses::python) fn paths(&self) -> impl Iterator<Item = &str> {
         self.0.keys().map(String::as_str)
     }

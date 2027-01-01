@@ -182,6 +182,28 @@ impl<'a> Recorder<'a> {
     }
 }
 
+impl FileFindings {
+    /// `file`의 docstring에 적은 예시에서 찾은 `examples`를 더한다. 예시를 테스트로 실행하는지, 설명으로만 적었는지는 코드만 보아서는 알 수
+    /// 없으므로, 예시가 쓰는 파일은 테스트가 글로 이름만 적은 파일로 본다. 상태의 이름 말고는 더 넣지 않는다. 설명에는 지어낸 이름도 적어,
+    /// 찾지 못한 것까지 알리면 대부분 틀린다.
+    pub(super) fn with_examples(mut self, file: &ProjectPath, examples: UseList) -> Self {
+        let used = examples.uses.into_iter().map(|one| (one.used, one.line));
+        let mentioned = examples.mentioned_files.into_iter().map(|one| (one.mentioned, one.line));
+        let mut lines = BTreeMap::new();
+        for (mentioned, line) in used.chain(mentioned) {
+            first(&mut lines, mentioned, line);
+        }
+        self.list.mentioned_files.extend(lines.into_iter().map(|(mentioned, line)| FileMention {
+            file: file.clone(),
+            line,
+            mentioned,
+            user_is_test: true,
+        }));
+        self.list.states.extend(examples.states);
+        self
+    }
+}
+
 /// `key`가 처음 나오는 줄만 남긴다.
 fn first<K: Ord>(lines: &mut BTreeMap<K, NonZeroU32>, key: K, line: NonZeroU32) {
     lines.entry(key).and_modify(|known| *known = line.min(*known)).or_insert(line);
