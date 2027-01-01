@@ -47,6 +47,9 @@ fn a_module_named_like_the_standard_library_is_ours_only_where_we_import_from() 
     // `app/`을 기준으로 다른 모듈도 불러오면, `logging`도 거기에서 찾는다.
     let list = found(&[ours, ("app/order.py", "import logging\nlogging.f()\nimport user"), ("app/user.py", "")]);
     assert_eq!(used_by(&list, "app/order.py"), ["2 app/logging/__init__.py f", "3 app/user.py"]);
+    // `__init__.py`가 없는 폴더보다는 표준 라이브러리가 먼저다.
+    let folder = [("app/logging/setup.py", ""), ("app/order.py", "import logging\nimport user"), ("app/user.py", "")];
+    assert_eq!(libraries_of(&found(&folder), "app/order.py"), ["logging"]);
 }
 
 #[test]

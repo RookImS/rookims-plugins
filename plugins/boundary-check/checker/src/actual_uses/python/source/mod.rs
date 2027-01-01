@@ -5,3 +5,4 @@ pub(super) mod doc_examples;
 pub(super) mod exported_names;
 pub(super) mod outline;
 pub(super) mod source_file;
+pub(super) mod taken_names;

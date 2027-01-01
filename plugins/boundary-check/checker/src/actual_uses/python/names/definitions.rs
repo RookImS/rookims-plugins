@@ -5,7 +5,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use crate::actual_uses::python::libraries::known_libraries::{KnownLibraries, is_standard};
 use crate::actual_uses::python::names::exports::Exported;
-use crate::actual_uses::python::names::module_files::{Found, Module, ModuleFiles, submodules};
+use crate::actual_uses::python::names::import_bases::{Found, ImportBases};
+use crate::actual_uses::python::names::module_files::{Module, ModuleFiles, submodules};
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin, is_dunder};
 use crate::actual_uses::python::source::outline::Outline;
 use crate::actual_uses::python::source::source_file::SourceFile;
@@ -50,12 +51,13 @@ pub(in crate::actual_uses::python) struct DefinedName {
 pub(in crate::actual_uses::python) struct Definitions<'a> {
     files: &'a ProjectFiles,
     modules: &'a ModuleFiles,
-    libraries: KnownLibraries,
+    libraries: &'a KnownLibraries,
+    bases: ImportBases<'a>,
     /// 읽은 파일마다 모듈의 범위에서 묶은 이름.
-    pub(super) names: HashMap<ProjectPath, BoundNames>,
+    pub(super) names: &'a HashMap<ProjectPath, BoundNames>,
     sources: HashMap<&'a ProjectPath, (&'a SourceFile, Outline<'a>)>,
-    /// (불러오는 파일의 디렉터리, 점 없이 적은 이름)마다 찾은 것. 같은 디렉터리의 파일에서는 같은 것을 가리키므로 한 번만 찾는다. 다만
-    /// 자기 이름을 불러오는 파일은 자기를 빼고 찾으므로, 디렉터리 대신 그 파일로 적는다.
+    /// (불러오는 파일, 점 없이 적은 이름)마다 찾은 것. 이름이 같은 모듈이 프로젝트에 없으면 같은 디렉터리의 파일에서는 언제나 같은 것을
+    /// 가리키므로, 파일 대신 디렉터리로 적어 한 번만 찾는다.
     found: RefCell<HashMap<(ProjectPath, String), Target>>,
     /// 디렉터리마다 디스크에 있는 이름. 파일마다 디스크를 다시 읽지 않게 한다.
     on_disk: RefCell<HashMap<ProjectPath, BTreeSet<String>>>,
@@ -67,17 +69,18 @@ pub(in crate::actual_uses::python) struct Definitions<'a> {
 type Seen = BTreeSet<(Module, String)>;
 
 impl<'a> Definitions<'a> {
-    /// `sources`는 읽은 파일이다.
+    /// `sources`는 읽은 파일이고, `names`는 그 파일마다 모듈의 범위에서 묶은 이름이다.
     pub(in crate::actual_uses::python) fn new(
         files: &'a ProjectFiles,
         modules: &'a ModuleFiles,
-        libraries: KnownLibraries,
+        libraries: &'a KnownLibraries,
+        bases: ImportBases<'a>,
+        names: &'a HashMap<ProjectPath, BoundNames>,
         sources: &'a [SourceFile],
     ) -> Self {
-        let names = sources.iter().map(|one| (one.path.clone(), BoundNames::of_module(one.body()))).collect();
         let sources = sources.iter().map(|one| (&one.path, (one, Outline::of(one.body())))).collect();
         let (found, on_disk, exported) = (RefCell::default(), RefCell::default(), RefCell::default());
-        Self { files, modules, libraries, names, sources, found, on_disk, exported }
+        Self { files, modules, libraries, bases, names, sources, found, on_disk, exported }
     }
 
     /// `importer`에 적은 모듈의 이름이 가리키는 것.
@@ -91,8 +94,7 @@ impl<'a> Definitions<'a> {
             return found.map_or_else(|| not_in_project(&format!("{dots}{text}")), Target::Module);
         }
         let Some(first) = name.path.first() else { return not_in_project(&text) };
-        let names_itself = importer.file_name().split_once('.').is_some_and(|(stem, _)| stem == text);
-        let from = if names_itself { importer.clone() } else { importer.parent().unwrap_or_default() };
+        let from = if self.modules.has_top(first) { importer.clone() } else { importer.parent().unwrap_or_default() };
         let key = (from, text);
         if let Some(found) = self.found.borrow().get(&key) {
             return found.clone();
@@ -104,26 +106,25 @@ impl<'a> Definitions<'a> {
 
     /// 점 없이 적은 이름 `path`가 가리키는 프로젝트의 모듈. 하나로 정할 수 없으면 `None`.
     pub(in crate::actual_uses::python) fn own_module(&self, importer: &ProjectPath, path: &[String]) -> Option<Module> {
-        match self.in_project(importer, path) {
+        match self.bases.find(importer, path) {
             Found::One(module) => Some(module),
             Found::Several(_) | Found::OnlyBeginning | Found::Nowhere => None,
         }
     }
 
-    /// 점 없이 적은 이름으로 프로젝트에서 찾은 것. 라이브러리의 이름이기도 하면, 프로젝트의 것으로 볼 근거가 있을 때만 찾는다.
-    fn in_project(&self, importer: &ProjectPath, path: &[String]) -> Found {
-        if path.first().is_some_and(|first| is_standard(first)) {
-            self.modules.shadowing(importer, path)
-        } else if self.libraries.lists(path) {
-            self.modules.beside_library(importer, path)
-        } else {
-            self.modules.absolute(importer, path)
-        }
+    /// 글로 적은 이름 `path`가 가리킬 수 있는 프로젝트의 모듈. `own_module`과 달리, 무엇을 기준으로 적은 이름인지 알 수 없는 것까지
+    /// 찾는다.
+    pub(in crate::actual_uses::python) fn perhaps_module(
+        &self,
+        importer: &ProjectPath,
+        path: &[String],
+    ) -> Option<Module> {
+        self.bases.find_anywhere(importer, path)
     }
 
     /// 점 없이 적은 이름이 가리키는 것. `text`는 `path`를 점으로 이은 글, `first`는 그 첫 이름이다.
     fn absolute(&self, importer: &ProjectPath, path: &[String], first: &str, text: &str) -> Target {
-        let found = self.in_project(importer, path);
+        let found = self.bases.find(importer, path);
         match found {
             Found::One(module) => Target::Module(module),
             Found::Several(modules) => unknown(format!("`{text}` can be any of {}", listed(&modules))),
@@ -131,6 +132,9 @@ impl<'a> Definitions<'a> {
                 Some(module) => Target::Module(module),
                 None if self.rest_is_library(importer, path) => Target::Library(text.to_owned()),
                 None if found == Found::Nowhere => Target::Unlisted(first.to_owned()),
+                None if self.bases.has_module(path) => {
+                    unknown(format!("the module `{text}` in the project does not have the names taken from it"))
+                }
                 None => not_in_project(text),
             },
         }
@@ -141,11 +145,11 @@ impl<'a> Definitions<'a> {
     /// Python은 앞부분을 찾은 패키지 안에서만 나머지를 찾으므로, 앞부분이 프로젝트의 것이면 라이브러리일 수 없다. 다만 `__init__.py`가
     /// 없는 패키지는 라이브러리와 나눠 쓰는 것일 수 있다.
     fn rest_is_library(&self, importer: &ProjectPath, path: &[String]) -> bool {
-        let beginnings = (1..path.len()).rev().map(|length| (length, self.in_project(importer, &path[..length])));
+        let beginnings = (1..path.len()).rev().map(|length| (length, self.bases.find(importer, &path[..length])));
         match beginnings.into_iter().find(|(_, found)| matches!(found, Found::One(_) | Found::Several(_))) {
             Some((length, Found::One(Module::Folder(folder)))) => self.library_part(&folder, &path[length]).is_some(),
             Some(_) => false,
-            None => self.libraries.may_be(path),
+            None => self.libraries.kind(path).is_some(),
         }
     }
 
@@ -324,7 +328,7 @@ impl<'a> Definitions<'a> {
         let is_listed = self.libraries.lists(path);
         let (path, as_file) = (path.join("/"), format!("{first}.py"));
         let mut on_disk = self.on_disk.borrow_mut();
-        let (packages, others): (Vec<_>, Vec<_>) = importer.ancestors().partition(|base| self.modules.is_package(base));
+        let (packages, others): (Vec<_>, Vec<_>) = importer.ancestors().partition(|base| self.bases.is_package(base));
         let bases = others.into_iter().chain(packages).filter(|base| {
             let names = on_disk.entry(base.clone()).or_insert_with(|| self.files.names_in(base));
             let is_there = names.contains(first) || names.contains(&as_file);

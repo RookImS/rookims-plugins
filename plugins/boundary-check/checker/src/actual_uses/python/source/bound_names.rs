@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_pattern, walk_stmt};
 use ruff_python_ast::{
-    Comprehension, Decorator, ExceptHandler, Expr, Parameters, Pattern, Stmt, StmtFunctionDef, StmtImport,
+    Comprehension, Decorator, ExceptHandler, Expr, Identifier, Parameters, Pattern, Stmt, StmtFunctionDef, StmtImport,
     StmtImportFrom,
 };
 
@@ -258,16 +258,20 @@ impl<'a> Visitor<'a> for Collector {
     }
 
     fn visit_pattern(&mut self, pattern: &'a Pattern) {
-        let name = match pattern {
-            Pattern::MatchAs(one) => one.name.as_ref(),
-            Pattern::MatchStar(one) => one.name.as_ref(),
-            Pattern::MatchMapping(one) => one.rest(),
-            _ => None,
-        };
-        if let Some(name) = name {
+        if let Some(name) = captured_name(pattern) {
             self.bind(name, Origin::Value);
         }
         walk_pattern(self, pattern);
+    }
+}
+
+/// `case` 문의 패턴이 바로 묶는 이름. 안쪽의 패턴이 묶는 것은 넣지 않는다.
+pub(super) fn captured_name(pattern: &Pattern) -> Option<&Identifier> {
+    match pattern {
+        Pattern::MatchAs(one) => one.name.as_ref(),
+        Pattern::MatchStar(one) => one.name.as_ref(),
+        Pattern::MatchMapping(one) => one.rest(),
+        _ => None,
     }
 }
 

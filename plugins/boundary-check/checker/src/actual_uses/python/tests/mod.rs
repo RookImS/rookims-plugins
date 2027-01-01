@@ -4,6 +4,7 @@ mod dependency_lists;
 mod doc_examples;
 mod exports;
 mod exposed_types;
+mod import_bases;
 mod loading;
 mod mentions;
 mod modules;

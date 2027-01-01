@@ -36,9 +36,19 @@ struct DependencyFile {
     own_name: Vec<String>,
 }
 
-/// 의존 목록에 적힌 라이브러리. 프로젝트 자신의 이름은 뺀다.
+/// 이름이 어떤 라이브러리의 것인지.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::actual_uses::python) enum LibraryKind {
+    Standard,
+    /// 의존 목록에 적힌 라이브러리.
+    Listed,
+}
+
+/// 의존 목록에 적힌 라이브러리.
 pub(in crate::actual_uses::python) struct KnownLibraries {
     listed: BTreeSet<String>,
+    /// 프로젝트 자신의 이름.
+    own: BTreeSet<String>,
     unreadable: Vec<(ProjectPath, String)>,
     rules: ListingRules,
 }
@@ -63,7 +73,7 @@ impl KnownLibraries {
             }
         }
         listed.retain(|name| !own.contains(name));
-        Self { listed, unreadable, rules }
+        Self { listed, own, unreadable, rules }
     }
 
     /// 형식에 맞지 않아 읽지 못한 의존 목록 파일과 그 까닭.
@@ -71,14 +81,20 @@ impl KnownLibraries {
         &self.unreadable
     }
 
-    /// 프로젝트에 이름이 같은 모듈이 있어도 라이브러리일 수 있는 이름인지.
-    pub(in crate::actual_uses::python) fn may_be(&self, path: &[String]) -> bool {
-        path.first().is_some_and(|first| is_standard(first)) || self.lists(path)
+    /// `path`가 라이브러리의 이름일 수 있으면, 어떤 라이브러리인지. 프로젝트에 이름이 같은 모듈이 있는지는 보지 않는다.
+    pub(in crate::actual_uses::python) fn kind(&self, path: &[String]) -> Option<LibraryKind> {
+        if path.first().is_some_and(|first| is_standard(first)) {
+            Some(LibraryKind::Standard)
+        } else {
+            self.lists(path).then_some(LibraryKind::Listed)
+        }
     }
 
-    /// `path`나 그 앞부분이 의존 목록에 있는지.
+    /// `path`나 그 앞부분이 의존 목록에 있는지. 프로젝트 자신의 이름은, 그 이름이나 비슷한 이름(예: `shop`과 `shop-plugin`)이 적혀
+    /// 있어도 라이브러리가 아니다.
     pub(in crate::actual_uses::python) fn lists(&self, path: &[String]) -> bool {
-        (1..=path.len()).any(|length| self.lists_whole(&path[..length]))
+        let is_own = path.first().is_some_and(|first| self.own.contains(&normalized(first)));
+        !is_own && (1..=path.len()).any(|length| self.lists_whole(&path[..length]))
     }
 
     /// `path`가 통째로 의존 목록에 있는지. 배포하는 이름은 불러오는 이름보다 길거나(예: `google-cloud-storage`와 `google.cloud`,
@@ -131,9 +147,10 @@ fn inside<'v>(outer: &'v Value, name: &str) -> Vec<&'v Value> {
     }
 }
 
-/// 표준 라이브러리의 모듈인지. `name`은 최상위 이름이다. `__future__`도 표준 라이브러리에 있지만 분석기의 목록에는 없다.
+/// 표준 라이브러리의 모듈인지. `name`은 최상위 이름이다. `__future__`와 `__main__`도 표준 라이브러리에 있지만 분석기의 목록에는 없다.
 pub(in crate::actual_uses::python) fn is_standard(name: &str) -> bool {
-    name == "__future__" || MINOR_VERSIONS.into_iter().any(|version| is_known_standard_library(version, name))
+    matches!(name, "__future__" | "__main__")
+        || MINOR_VERSIONS.into_iter().any(|version| is_known_standard_library(version, name))
 }
 
 /// 불러오지 않아도 쓸 수 있는, 언어에 내장된 이름인지(예: `filter`).
