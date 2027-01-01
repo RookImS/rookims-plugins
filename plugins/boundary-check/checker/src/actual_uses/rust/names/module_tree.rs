@@ -36,8 +36,8 @@ pub(in crate::actual_uses::rust) struct Node<'a> {
     pub(super) order: usize,
     /// 이 자리에 이름을 두는 (파일, 범위). `include!`로 넣은 파일이 있으면 여럿이다.
     pub(super) parts: Vec<(usize, usize)>,
-    /// 하위 모듈의 파일이 있는 디렉터리.
-    pub(super) folder: ProjectPath,
+    /// 하위 모듈의 파일이 있는 디렉터리. 프로젝트 밖이면 `None`.
+    pub(super) folder: Option<ProjectPath>,
     /// 모듈의 정의마다, 그 모듈의 자리.
     pub(super) modules: HashMap<DefinitionAt, Vec<usize>>,
     /// 이 자리에 이름을 두지만 읽지 않은 파일.
@@ -202,7 +202,7 @@ impl<'a> ModuleTree<'a> {
             module: parent.filter(|_| is_block).map_or(number, |outer| self.nodes[outer].module),
             order,
             parts: Vec::new(),
-            folder: ProjectPath::default(),
+            folder: None,
             modules: HashMap::new(),
             unread: Vec::new(),
         });
@@ -306,8 +306,8 @@ impl<'a> ModuleTree<'a> {
     ) -> Option<ProjectPath> {
         let package = self.crates[krate].package;
         match loaded {
-            LoadedFile::Beside(path) => self.files[file].path.parent()?.join_loosely(path).ok(),
-            LoadedFile::InPackage(path) => package?.directory.join_loosely(path).ok(),
+            LoadedFile::Beside(path) => self.files[file].path.parent()?.join_loosely(path),
+            LoadedFile::InPackage(path) => package?.directory.join_loosely(path),
             LoadedFile::Program(name) => package?.programs.get(name).cloned(),
             LoadedFile::Unknown(_) => None,
         }
@@ -324,29 +324,36 @@ impl<'a> ModuleTree<'a> {
         let (line, is_test_only) = (definition.line, start.is_test_only);
         let mut tried = Vec::new();
         let mut found = Vec::new();
-        let mut is_found = false;
+        let mut reached = Vec::new();
         for written in &module.paths {
-            let Ok(path) = start.directory.folder.join_loosely(written) else {
+            let Some(path) = start.directory.written(written) else {
                 tried.push(format!("`{written}`"));
                 continue;
             };
-            if !start.directory.reaches_by_name(&path) && self.project.has_file(&path) {
-                self.loaded_by_path.push(ModuleNote { file, line, found: path.clone(), is_test_only });
-            }
-            is_found |= self.add_module_at(&path, &ModuleDirectory::beside(&path), start, &mut found);
             tried.push(format!("`{path}`"));
+            if self.add_module_at(&path, &ModuleDirectory::beside(&path), start, &mut found) {
+                reached.push(path);
+            }
         }
         if module.by_name {
-            let places: Vec<_> = start.directory.by_name(&definition.name).collect();
+            let places = start.directory.by_name(&definition.name);
             tried.extend(places.iter().map(|(path, _)| format!("`{path}`")));
             // 두 자리에 모두 있으면 컴파일되지 않으므로, 찾았으면 나머지는 보지 않는다.
-            is_found |= places.iter().any(|(path, directory)| self.add_module_at(path, directory, start, &mut found));
+            let mut places = places.into_iter();
+            let place = places.find(|(path, directory)| self.add_module_at(path, directory, start, &mut found));
+            reached.extend(place.map(|(path, _)| path));
         }
-        if !is_found {
-            let reason =
-                format!("`mod {};` leads to no file in the project (tried {})", definition.name, tried.join(", "));
+        if reached.is_empty() {
+            let tried = if tried.is_empty() {
+                "its directory is outside the project".to_owned()
+            } else {
+                format!("tried {}", tried.join(", "))
+            };
+            let reason = format!("`mod {};` leads to no file in the project ({tried})", definition.name);
             self.missing.push(ModuleNote { file, line, found: reason, is_test_only });
         }
+        let moved = reached.into_iter().filter(|path| !start.directory.reaches_by_name(path));
+        self.loaded_by_path.extend(moved.map(|found| ModuleNote { file, line, found, is_test_only }));
         found
     }
 

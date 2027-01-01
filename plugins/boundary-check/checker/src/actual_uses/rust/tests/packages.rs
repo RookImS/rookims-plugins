@@ -51,6 +51,7 @@ fn a_package_of_the_project_is_followed_into_its_files() {
     for (root, pay, name) in [
         ("[dependencies]\nacme-pay = { path = 'pay' }", pay.to_owned(), "acme_pay"),
         ("[dependencies]\nacme-pay = { path = './pay/' }", pay.to_owned(), "acme_pay"),
+        ("[dependencies]\nacme-pay = { path = '.\\pay' }", pay.to_owned(), "acme_pay"),
         ("[dependencies]\npay = { path = 'pay', package = 'acme-pay' }", pay.to_owned(), "pay"),
         ("[dependencies]\nacme-pay = { path = 'pay' }", format!("{pay}[lib]\nname = 'paylib'\n"), "paylib"),
         (
@@ -120,7 +121,7 @@ fn members_of_a_workspace_use_what_the_workspace_sets() {
 #[test]
 fn a_member_follows_the_workspace_it_names() {
     // 위의 디렉터리에 없는 워크스페이스도 가리킬 수 있다.
-    let used = |edition: &str| {
+    let used = |edition: &str, place: &str| {
         let root = format!(
             "[workspace]\nmembers = ['../app']\n[workspace.package]\nedition = '{edition}'\n[workspace.dependencies]\nacme-pay = {{ path = '../pay' }}\n"
         );
@@ -128,7 +129,9 @@ fn a_member_follows_the_workspace_it_names() {
             ("root/Cargo.toml", &root),
             (
                 "app/Cargo.toml",
-                "[package]\nname = 'app'\nedition.workspace = true\nworkspace = '../root'\n[dependencies]\nacme-pay.workspace = true\n",
+                &format!(
+                    "[package]\nname = 'app'\nedition.workspace = true\nworkspace = '{place}'\n[dependencies]\nacme-pay.workspace = true\n"
+                ),
             ),
             ("app/src/lib.rs", "extern crate acme_pay;\nmod order;\nmod user;\n"),
             ("app/src/order.rs", "pub fn place() {}\n"),
@@ -140,8 +143,10 @@ fn a_member_follows_the_workspace_it_names() {
         assert_eq!(unresolved(&list), Vec::<String>::new());
         used_by(&list, "app/src/user.rs")
     };
-    assert_eq!(used("2015"), ["1 pay/src/lib.rs pay", "3 app/src/order.rs place"]);
-    assert_eq!(used("2021"), ["1 pay/src/lib.rs pay", "3 app/src/user/order.rs place"]);
+    for place in ["../root", "..\\root"] {
+        assert_eq!(used("2015", place), ["1 pay/src/lib.rs pay", "3 app/src/order.rs place"], "{place}");
+        assert_eq!(used("2021", place), ["1 pay/src/lib.rs pay", "3 app/src/user/order.rs place"], "{place}");
+    }
 }
 
 #[test]
@@ -308,15 +313,50 @@ fn a_dependency_that_is_not_where_the_manifest_says_is_reported() {
     };
     assert_eq!(reported("[dependencies]\npay = { path = 'vendor/pay' }"), lost("vendor/pay"));
     assert_eq!(reported("[target.'cfg(unix)'.dev-dependencies]\npay = { path = 'tool' }"), lost("tool"));
-    let unreadable = "Cargo.toml the path of the dependency `pay` cannot be read (it must use `/`)";
     assert_eq!(
-        reported("[build-dependencies]\npay = { path = 'vendor\\pay' }\n[dependencies]\npay = '1'"),
-        [unreadable]
+        reported("[build-dependencies]\npay = { path = 'vendor/pay' }\n[dependencies]\npay = '1'"),
+        lost("vendor/pay")
     );
     // 프로젝트 밖의 것은 외부 라이브러리와 같다.
     for outside in ["{ path = '../pay' }", "{ path = '/pay' }", "'1'"] {
         assert_eq!(reported(&format!("[dependencies]\npay = {outside}")), Vec::<String>::new(), "{outside}");
     }
+}
+
+#[test]
+fn what_a_member_takes_from_a_workspace_outside_the_project_is_reported() {
+    let member = "[package]\nname = 'app'\nedition.workspace = true\n";
+    let reason = |names: &str| {
+        [format!(
+            "app/Cargo.toml no workspace in the project lists these dependencies, so what they are is unknown: {names}"
+        )]
+    };
+    let check = |root: &[(&str, &str)], manifest: &str, expected: &[String]| {
+        let list = found(
+            &[
+                root,
+                &[
+                    ("app/Cargo.toml", manifest),
+                    ("app/src/lib.rs", "mod order;\nmod user;\n"),
+                    ("app/src/order.rs", "pub fn place() {}\n"),
+                    // 첫 에디션이면 크레이트의 시작에 있는 `order`를 가리킨다.
+                    ("app/src/user.rs", "mod order;\nuse order::place;\n"),
+                    ("app/src/user/order.rs", "pub fn place() {}\n"),
+                ],
+            ]
+            .concat(),
+        );
+        assert_eq!(unresolved(&list), expected, "{manifest}");
+        assert_eq!(used_by(&list, "app/src/user.rs"), ["2 app/src/user/order.rs place"], "{manifest}");
+    };
+    let inherits = "[dependencies]\npay.workspace = true\nserde = '1'\n[dev-dependencies]\nacme = { workspace = true }\npay = { workspace = true }\n";
+    check(&[], &format!("{member}{inherits}"), &reason("`acme`, `pay`"));
+    // 프로젝트에 있어도 그 의존을 적지 않았으면 같다.
+    let root = ("Cargo.toml", "[workspace]\n[workspace.dependencies]\nacme = '1'\n");
+    check(&[root], &format!("{member}{inherits}"), &reason("`pay`"));
+    check(&[root], &format!("{member}workspace = '../../root'\n{inherits}"), &reason("`acme`, `pay`"));
+    // 물려받은 의존이 없으면 알릴 것이 없다.
+    check(&[], &format!("{member}[dependencies]\nserde = '1'\n"), &[]);
 }
 
 #[test]

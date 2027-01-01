@@ -64,6 +64,7 @@ fn every_place_of_the_interface_shows_its_types() {
         ("struct A;\nimpl A { pub fn b(_: super::fee::Fee) {} }", &[]),
         ("pub struct A;\nimpl A { fn b(_: super::fee::Fee) {} }", &[]),
         ("mod inside { pub fn f(_: crate::order::fee::Fee) {} }", &[]),
+        ("#[path = \"../../../outside\"]\npub mod inside { fn f(_: crate::order::fee::Fee) {} }", &[]),
         ("pub fn f() { pub fn g(_: super::fee::Fee) {} }", &[]),
         ("pub fn f() { let _: super::fee::Fee; }", &[]),
         // 문서에서 숨긴 것은 공개한 것이 아니다.

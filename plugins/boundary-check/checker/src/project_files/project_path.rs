@@ -69,32 +69,34 @@ impl ProjectPath {
         if relative.contains('\\') {
             return Err(PathError::Backslash);
         }
+        if relative.split('/').any(str::is_empty) {
+            return Err(PathError::EmptySegment);
+        }
+        self.follow(relative).ok_or(PathError::OutsideProject)
+    }
+
+    /// 이 디렉터리를 기준으로, 우리가 정하지 않은 글(예: 코드, 다른 도구의 설정 파일)에 적힌 경로를 읽는다. 프로젝트 밖이면
+    /// `None`이다. 운영체제처럼, 겹쳐 적거나 끝에 붙인 `/`는 없는 것으로 본다. 빈 글은 이 디렉터리다(예: Cargo가 읽는 `path = ""`).
+    /// `\`는 Windows에서 `/`와 같으므로 `/`로 읽는다.
+    #[must_use]
+    pub fn join_loosely(&self, written: &str) -> Option<Self> {
+        let written = written.replace('\\', "/");
+        if written.starts_with('/') { None } else { self.follow(&written) }
+    }
+
+    /// 이 디렉터리에서 `relative`에 적힌 이름을 차례로 따라간 곳. 프로젝트 밖이면 `None`.
+    fn follow(&self, relative: &str) -> Option<Self> {
         let mut segments: Vec<&str> = self.0.split('/').filter(|segment| !segment.is_empty()).collect();
         for segment in relative.split('/') {
             match segment {
-                "" => return Err(PathError::EmptySegment),
-                "." => {}
+                "" | "." => {}
                 ".." => {
-                    segments.pop().ok_or(PathError::OutsideProject)?;
+                    segments.pop()?;
                 }
                 name => segments.push(name),
             }
         }
-        Ok(Self(segments.join("/")))
-    }
-
-    /// 이 디렉터리를 기준으로, 우리가 정하지 않은 글(예: 코드, 다른 도구의 설정 파일)에 적힌 경로를 읽는다. 운영체제처럼, 겹쳐
-    /// 적거나 끝에 붙인 `/`는 없는 것으로 본다. 빈 글은 이 디렉터리다(예: Cargo가 읽는 `path = ""`).
-    ///
-    /// # Errors
-    /// 상대 경로가 아니거나 프로젝트 밖을 가리키면 그 까닭을 돌려준다.
-    pub fn join_loosely(&self, written: &str) -> Result<Self, PathError> {
-        if written.is_empty() {
-            return Ok(self.clone());
-        }
-        let start = if written.starts_with('/') { "/" } else { "" };
-        let segments: Vec<&str> = written.split('/').filter(|segment| !segment.is_empty()).collect();
-        self.join(&format!("{start}{}", segments.join("/")))
+        Some(Self(segments.join("/")))
     }
 
     /// 이 디렉터리에 바로 둔 파일. `name`은 코드에 정해 둔 파일 이름이라 `/`가 없다.

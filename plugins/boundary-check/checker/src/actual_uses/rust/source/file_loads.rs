@@ -44,7 +44,8 @@ pub(super) fn loaded_file(arguments: &TokenStream) -> LoadedFile {
     let mut written = Written::default();
     match written.add(&path) {
         Err(reason) => LoadedFile::Unknown(reason),
-        Ok(()) if written.starts_at_package => LoadedFile::InPackage(written.text.trim_start_matches('/').to_owned()),
+        // 패키지의 디렉터리에 글을 그대로 이어 붙인 것이므로, 그 디렉터리를 `.`으로 적으면 거기에서부터의 경로가 된다.
+        Ok(()) if written.starts_at_package => LoadedFile::InPackage(format!(".{}", written.text)),
         Ok(()) => LoadedFile::Beside(written.text),
     }
 }

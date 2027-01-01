@@ -114,6 +114,11 @@ fn loading_a_file_a_plain_mod_would_not_reach_is_a_use() {
         ("src/pay.rs", "#[path = \"pay/fee.rs\"]\nmod cost;\n", &[]),
         ("src/pay/mod.rs", "#[path = \"fee.rs\"]\nmod cost;\n", &[]),
         ("src/pay.rs", "#[path = \"pay/tax/mod.rs\"]\nmod cost;\n", &[]),
+        // 바깥의 모듈에 붙인 `#[path]` 때문에 다른 자리로 간 것도 같다.
+        ("src/order.rs", "#[path = \"pay\"]\nmod own { mod fee; }\n", &["2 src/pay/fee.rs"]),
+        ("src/order.rs", "#[path = \"pay\"]\nmod own { #[path = \"fee.rs\"] mod cost; }\n", &["2 src/pay/fee.rs"]),
+        ("src/order.rs", "#[path = \".\"]\nmod own { mod pay { mod fee; } }\n", &["2 src/pay/fee.rs"]),
+        ("src/pay.rs", "#[path = \"pay/tax\"]\nmod tax { #[path = \"mod.rs\"] mod cost; }\n", &[]),
     ] {
         let module = if user == "src/order.rs" { "mod order;\n" } else { "mod pay;\n" };
         let (list, reported) = reported(&[
@@ -128,6 +133,14 @@ fn loading_a_file_a_plain_mod_would_not_reach_is_a_use() {
             "{user}"
         );
     }
+    // 다른 자리로 간 파일에서 이름대로 이어지는 파일은, 그 파일에게는 보통의 `mod`가 찾는 자리에 있다.
+    let (list, _) = reported(&[
+        ("src/lib.rs", "#[path = \"pay\"]\nmod own { mod fee; }\n"),
+        ("src/pay/fee.rs", "mod rate;\n"),
+        ("src/pay/fee/rate.rs", ""),
+    ]);
+    assert_eq!(used_by(&list, "src/lib.rs"), ["2 src/pay/fee.rs"]);
+    assert_eq!(used_by(&list, "src/pay/fee.rs"), Vec::<String>::new());
 }
 
 #[test]
@@ -150,6 +163,27 @@ fn a_module_that_cannot_be_read_is_reported_once() {
     assert!(reported[0].starts_with("src/broken.rs:2 the file is not valid Rust ("), "{}", reported[0]);
     assert_eq!(used_by(&list, "src/user.rs"), ["2 src/broken.rs"]);
     assert!(!list.read_files.iter().any(|file| file.to_string() == "src/broken.rs"));
+}
+
+#[test]
+fn a_module_outside_the_project_is_reported() {
+    let (list, reported) = reported(&[
+        (
+            "src/lib.rs",
+            "#[path = \"../../shared/own.rs\"]\nmod own;\n#[path = \"../../shared\"]\nmod more {\n    mod fee;\n    mod deep { mod fee; }\n}\n",
+        ),
+        // 이름이 같은 파일이 프로젝트에 있어도, 밖의 파일을 부른 것이다.
+        ("src/fee.rs", ""),
+        ("src/more/fee.rs", ""),
+        ("src/more/deep/fee.rs", ""),
+    ]);
+    let outside = "`mod fee;` leads to no file in the project (its directory is outside the project)";
+    let expected = [
+        "src/lib.rs:2 `mod own;` leads to no file in the project (tried `../../shared/own.rs`)".to_owned(),
+        format!("src/lib.rs:5 {outside}"),
+        format!("src/lib.rs:6 {outside}"),
+    ];
+    assert_eq!((used_by(&list, "src/lib.rs"), reported), (vec![], expected.to_vec()));
 }
 
 #[test]

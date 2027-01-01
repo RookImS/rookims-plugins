@@ -85,7 +85,9 @@ impl NameSearch<'_> {
     pub(in crate::actual_uses::rust) fn leaves(&self, reach: Reach, folder: &ProjectPath) -> bool {
         match reach {
             Reach::Everywhere => true,
-            Reach::Within(module) => !folder.contains(&self.tree.nodes[module].folder),
+            Reach::Within(module) => {
+                self.tree.nodes[module].folder.as_ref().is_some_and(|inside| !folder.contains(inside))
+            }
         }
     }
 }

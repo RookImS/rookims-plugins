@@ -40,6 +40,26 @@ fn a_file_loaded_by_a_macro_is_used_whole() {
 }
 
 #[test]
+fn a_path_written_for_windows_is_read() {
+    for (code, expected) in [
+        (r#"const A: &str = include_str!("..\\data\\rates.json");"#, "1 data/rates.json"),
+        (r#"const A: &str = include_str!(r"..\data\rates.json");"#, "1 data/rates.json"),
+        (
+            r#"const A: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "\\data\\rates.json"));"#,
+            "1 data/rates.json",
+        ),
+        (r#"include!("..\\code\\pay.rs");"#, "1 code/pay.rs"),
+        (r#"#[path = "..\\code\\pay.rs"] mod pay;"#, "1 code/pay.rs"),
+        (r#"#[path = "..\\code"] mod own { mod pay; }"#, "1 code/pay.rs"),
+        (r#"#[debugger_visualizer(natvis_file = "..\\data\\shown.natvis")] mod own {}"#, "1 data/shown.natvis"),
+    ] {
+        let list =
+            found(&[("src/lib.rs", code), ("data/rates.json", ""), ("data/shown.natvis", ""), ("code/pay.rs", "")]);
+        assert_eq!((used_by(&list, "src/lib.rs"), unresolved(&list)), (vec![expected.to_owned()], vec![]), "{code}");
+    }
+}
+
+#[test]
 fn an_expression_in_an_included_file_sees_the_names_around_the_call() {
     let list = found(&[
         ("src/lib.rs", "mod shape;\nmod user;\n"),

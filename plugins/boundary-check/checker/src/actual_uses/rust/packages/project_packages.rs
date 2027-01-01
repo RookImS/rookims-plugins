@@ -6,7 +6,7 @@ use crate::actual_uses::rust::packages::manifest::{
     BuildScript, Dependencies, Dependency, Inherited, Manifest, PackageTable, TargetTable,
 };
 use crate::project_files::files::ProjectFiles;
-use crate::project_files::project_path::{PathError, ProjectPath};
+use crate::project_files::project_path::ProjectPath;
 
 const MANIFEST_FILE: &str = "Cargo.toml";
 const LIBRARY_FILE: &str = "src/lib.rs";
@@ -108,11 +108,13 @@ struct Manifests<'a> {
 impl Manifests<'_> {
     fn package(&self, directory: &ProjectPath, manifest: &Manifest, table: &PackageTable) -> Package {
         let root = self.workspace_root(directory, table);
-        let edition = match &table.edition {
-            None => None,
-            Some(Inherited::Here(edition)) => Some(edition.as_str()),
+        let is_first_edition = match &table.edition {
+            None => true,
+            Some(Inherited::Here(edition)) => edition == FIRST_EDITION,
+            // 워크스페이스의 `Cargo.toml`이 프로젝트에 없으면 첫 에디션이 아니라고 본다. 물려받는 기능은 2022년(Cargo 1.64)에 생겼다.
             Some(Inherited::Workspace { .. }) => {
-                root.as_ref().and_then(|(_, root)| root.workspace.as_ref()?.package.edition.as_deref())
+                let inherited = root.as_ref().and_then(|(_, root)| root.workspace.as_ref()?.package.edition.as_deref());
+                inherited == Some(FIRST_EDITION)
             }
         };
         let library = self.library(directory);
@@ -133,7 +135,6 @@ impl Manifests<'_> {
             let (name, called) = self.dependency(directory, root.as_ref(), name, dependency);
             build_externs.insert(name, called);
         }
-        let is_first_edition = edition.unwrap_or(FIRST_EDITION) == FIRST_EDITION;
         let targets = |folder, written: &[TargetTable], finds: Option<bool>| {
             self.targets(directory, folder, written, finds.unwrap_or(!is_first_edition || written.is_empty()))
         };
@@ -163,7 +164,7 @@ impl Manifests<'_> {
             Some((directory, manifest))
         };
         match &table.workspace {
-            Some(written) => has_workspace(directory.join_loosely(written).ok()?),
+            Some(written) => has_workspace(directory.join_loosely(written)?),
             None => [directory.clone()].into_iter().chain(directory.ancestors()).find_map(has_workspace),
         }
     }
@@ -176,7 +177,7 @@ impl Manifests<'_> {
             return None;
         }
         let path = written.and_then(|one| one.path.as_deref()).unwrap_or(LIBRARY_FILE);
-        let file = directory.join_loosely(path).ok().filter(|file| self.files.has_file(file))?;
+        let file = directory.join_loosely(path).filter(|file| self.files.has_file(file))?;
         let name =
             written.and_then(|one| one.name.as_deref()).or_else(|| Some(manifest.package.as_ref()?.name.as_str()))?;
         Some((crate_name(name), file))
@@ -191,7 +192,7 @@ impl Manifests<'_> {
         written: &[TargetTable],
         finds: bool,
     ) -> Vec<(String, ProjectPath)> {
-        let file_at = |path: &str| directory.join_loosely(path).ok().filter(|file| self.files.has_file(file));
+        let file_at = |path: &str| directory.join_loosely(path).filter(|file| self.files.has_file(file));
         let by_name = |name: &str| {
             file_at(&format!("{folder}/{name}.rs")).or_else(|| file_at(&format!("{folder}/{name}/main.rs")))
         };
@@ -215,7 +216,7 @@ impl Manifests<'_> {
             Some(BuildScript::Path(path)) => vec![path.clone()],
             Some(BuildScript::Paths(paths)) => paths.clone(),
         };
-        let files = paths.iter().filter_map(|path| directory.join_loosely(path).ok());
+        let files = paths.iter().filter_map(|path| directory.join_loosely(path));
         files.filter(|file| self.files.has_file(file)).collect()
     }
 
@@ -227,34 +228,39 @@ impl Manifests<'_> {
         name: &str,
         dependency: &Dependency,
     ) -> (String, Extern) {
-        let written = written(directory, root, name, dependency);
-        let place = written.place(root, name).and_then(Result::ok);
-        match place.and_then(|place| self.library(&place)) {
+        let found = written(directory, root, name, dependency).and_then(|written| {
+            let (own_name, file) = self.library(&written.place(root, name)?)?;
             // 이름을 바꾸지 않았으면, 그 라이브러리가 스스로 정한 이름으로 부른다.
-            Some((own_name, file)) => {
-                let is_renamed = written.dependency.renamed_from().is_some();
-                (if is_renamed { crate_name(name) } else { own_name }, Extern::Project(file))
-            }
-            None => (crate_name(name), Extern::Library),
-        }
+            let called = if written.dependency.renamed_from().is_some() { crate_name(name) } else { own_name };
+            Some((called, Extern::Project(file)))
+        });
+        found.unwrap_or_else(|| (crate_name(name), Extern::Library))
     }
 
-    /// `directory`의 패키지가 프로젝트의 디렉터리에서 쓰도록 적었지만, 거기에서 라이브러리 크레이트를 찾지 못한 의존마다 그 까닭.
-    /// 알리지 않으면 그 크레이트를 외부 라이브러리로 보게 된다.
+    /// `directory`의 패키지가 의존하는 것 가운데, 프로젝트의 크레이트일 수 있는데 어느 것인지 알아내지 못한 까닭. 알리지 않으면 그
+    /// 크레이트를 외부 라이브러리로 보게 된다.
     fn lost_dependencies(&self, directory: &ProjectPath, manifest: &Manifest) -> BTreeSet<String> {
         let Some(table) = &manifest.package else { return BTreeSet::new() };
         let root = self.workspace_root(directory, table);
-        let reason =
-            |(name, dependency): (&String, &Dependency)| match written(directory, root.as_ref(), name, dependency)
-                .place(root.as_ref(), name)?
-            {
-                Ok(place) if self.library(&place).is_none() => {
-                    Some(format!("the dependency `{name}` is in `{place}`, where the project has no library crate"))
-                }
-                Ok(_) | Err(PathError::OutsideProject | PathError::Absolute) => None,
-                Err(error) => Some(format!("the path of the dependency `{name}` cannot be read ({error})")),
+        let mut reasons = BTreeSet::new();
+        let mut unlisted = BTreeSet::new();
+        for (name, dependency) in manifest.all_dependencies() {
+            let Some(written) = written(directory, root.as_ref(), name, dependency) else {
+                unlisted.insert(format!("`{name}`"));
+                continue;
             };
-        manifest.all_dependencies().filter_map(reason).collect()
+            if let Some(place) = written.place(root.as_ref(), name).filter(|place| self.library(place).is_none()) {
+                let reason = format!("the dependency `{name}` is in `{place}`, where the project has no library crate");
+                reasons.insert(reason);
+            }
+        }
+        if !unlisted.is_empty() {
+            let names = unlisted.into_iter().collect::<Vec<_>>().join(", ");
+            let reason =
+                format!("no workspace in the project lists these dependencies, so what they are is unknown: {names}");
+            reasons.insert(reason);
+        }
+        reasons
     }
 }
 
@@ -264,37 +270,39 @@ struct Written<'a> {
     dependency: &'a Dependency,
 }
 
-/// `directory`의 패키지에 `dependency`로 적은 `name`. 워크스페이스에 적은 것을 물려받으면 그것이다.
+/// `directory`의 패키지에 `dependency`로 적은 `name`. 워크스페이스에 적은 것을 물려받으면 그것이고, 프로젝트에서 그것을 찾지 못하면
+/// `None`이다.
 fn written<'a>(
     directory: &'a ProjectPath,
     root: Option<&'a (ProjectPath, &Manifest)>,
     name: &str,
     dependency: &'a Dependency,
-) -> Written<'a> {
-    let inherited = root.filter(|_| dependency.is_inherited()).and_then(|(root, manifest)| {
-        let dependency = manifest.workspace.as_ref()?.dependencies.get(name)?;
-        Some(Written { directory: root, dependency })
-    });
-    inherited.unwrap_or(Written { directory, dependency })
+) -> Option<Written<'a>> {
+    if !dependency.is_inherited() {
+        return Some(Written { directory, dependency });
+    }
+    let (root, manifest) = root?;
+    let dependency = manifest.workspace.as_ref()?.dependencies.get(name)?;
+    Some(Written { directory: root, dependency })
 }
 
 impl Written<'_> {
-    /// 의존 `name`을 받아 오지 않고 쓰도록 적은 디렉터리. 적지 않았으면 `None`.
-    fn place(&self, root: Option<&(ProjectPath, &Manifest)>, name: &str) -> Option<Result<ProjectPath, PathError>> {
+    /// 의존 `name`을 받아 오지 않고 쓰도록 적은 디렉터리. 적지 않았거나 프로젝트 밖이면 `None`.
+    fn place(&self, root: Option<&(ProjectPath, &Manifest)>, name: &str) -> Option<ProjectPath> {
         match self.dependency.path() {
-            Some(path) => Some(self.directory.join_loosely(path)),
+            Some(path) => self.directory.join_loosely(path),
             None => overridden(root?, self.dependency.renamed_from().unwrap_or(name)),
         }
     }
 }
 
 /// 패키지 `name` 대신 쓰라고 워크스페이스에 적은 디렉터리.
-fn overridden((root, manifest): &(ProjectPath, &Manifest), name: &str) -> Option<Result<ProjectPath, PathError>> {
+fn overridden((root, manifest): &(ProjectPath, &Manifest), name: &str) -> Option<ProjectPath> {
     let is_named = |(key, one): &(&String, &Dependency)| one.renamed_from().unwrap_or(key) == name;
     let patched = manifest.patch.values().flat_map(Dependencies::iter).filter(is_named);
     let replaced = manifest.replace.iter().filter(|(key, _)| key.split(':').next() == Some(name));
     let path = patched.chain(replaced).find_map(|(_, one)| one.path())?;
-    Some(root.join_loosely(path))
+    root.join_loosely(path)
 }
 
 /// 패키지의 이름을 코드에서 부르는 이름으로 바꾼다.
