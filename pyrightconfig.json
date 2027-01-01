@@ -8,6 +8,10 @@
       "pythonVersion": "3.9"
     },
     {
+      "root": "plugins/boundary-check/hooks",
+      "pythonVersion": "3.9"
+    },
+    {
       "root": "plugins/boundary-check/tests",
       "pythonVersion": "3.9"
     }

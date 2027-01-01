@@ -1,0 +1,6 @@
+role = "타입이 정해진 JSON: JSON을 dataclass에 적은 타입으로 읽고, 여러 프로세스가 함께 쓰는 파일에 적는다"
+hides = "타입을 확인하고 파일을 잠그는 방법"
+
+[public]
+"typed_json.py" = "JSON과 타입이 정해진 값을 서로 바꾼다"
+"json_file.py" = "JSON 파일을 잠그고, 읽고, 쓴다"
