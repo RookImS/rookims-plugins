@@ -134,7 +134,7 @@ impl<'a> Recorder<'a> {
         let user = self.user;
         let mut list = UseList::default();
         for ((used, item), line) in self.items {
-            list.uses.insert(FileUse { user: user.clone(), line, used, item: Some(item) });
+            list.uses.insert(FileUse::new(user.clone(), line, used, Some(item)));
         }
         // 임포트한 모듈을 거쳐 이름을 썼으면 쓴 것은 그 이름이다. 그런 이름이 없으면 모듈을 통째로 쓴 것으로 본다.
         for (module, line) in self.imported.into_iter().filter(|(module, _)| !self.passed.contains(module)) {
@@ -143,7 +143,7 @@ impl<'a> Recorder<'a> {
         for (used, line) in self.whole {
             // 그 모듈의 이름을 쓴 곳이 있으면, 무엇을 쓰는지 이미 적었다.
             if !list.uses.iter().any(|one| one.used == used) {
-                list.uses.insert(FileUse { user: user.clone(), line, used, item: None });
+                list.uses.insert(FileUse::new(user.clone(), line, used, None));
             }
         }
         list.uses.retain(|one| one.used != *user);

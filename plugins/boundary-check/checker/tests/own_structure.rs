@@ -197,7 +197,7 @@ fn uses_of(files: &ProjectFiles, file: &ProjectPath, text: &str) -> UseList {
         };
         if let Some(used) = file_of(files, &modules) {
             let item = names.last().map(|name| UsedItem { name: name.clone(), hidden: false });
-            list.uses.insert(FileUse { user: file.clone(), line, used, item });
+            list.uses.insert(FileUse::new(file.clone(), line, used, item));
         }
     }
     list

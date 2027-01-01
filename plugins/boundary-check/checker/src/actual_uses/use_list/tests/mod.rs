@@ -5,7 +5,10 @@ use super::uses::{TypeSource, UseList};
 const LIST: &str = r#"{
   "version": 2,
   "read_files": ["app/a.py"],
-  "uses": [{"user": "app/a.py", "line": 3, "used": "app/x/b.py", "item": {"name": "run", "hidden": false}}],
+  "uses": [
+    {"user": "app/a.py", "line": 3, "used": "app/x/b.py", "item": {"name": "run", "hidden": false}},
+    {"user": "app/a.py", "line": 20, "used": "app/x/b.py", "item": null, "user_is_test": true, "used_is_test": true}
+  ],
   "mentioned_files": [{"file": "app/a.py", "line": 4, "mentioned": "app/x/c.py"}],
   "libraries": [{"user": "app/a.py", "line": 1, "library": "requests"}],
   "exposed_types": [
@@ -24,6 +27,8 @@ const LIST: &str = r#"{
 fn a_list_reads_back_as_it_was_written() {
     let list = UseList::from_json(LIST).unwrap();
     assert_eq!(list.exposed_types.last().unwrap().defined, TypeSource::Untyped);
+    let in_tests: Vec<(bool, bool)> = list.uses.iter().map(|one| (one.user_is_test, one.used_is_test)).collect();
+    assert_eq!(in_tests, [(false, false), (true, true)]);
     assert_eq!(UseList::from_json(&list.to_json().unwrap()).unwrap(), list);
 }
 

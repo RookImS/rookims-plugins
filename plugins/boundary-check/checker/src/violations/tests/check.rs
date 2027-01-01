@@ -22,7 +22,7 @@ fn codes(user_interface: &str, looks_at_uses: bool) -> Vec<String> {
     let files = ProjectFiles::scan(project.path(), SETTINGS_FILE).unwrap();
     let path = |text: &str| ProjectPath::parse(text).unwrap();
     let (main, hash) = (path("app/main.py"), path("app/user/password_hash.py"));
-    let one = FileUse { user: main.clone(), line: NonZeroU32::MIN, used: hash.clone(), item: None };
+    let one = FileUse::new(main.clone(), NonZeroU32::MIN, hash.clone(), None);
     let list = UseList { read_files: [main, hash].into(), uses: [one].into(), ..UseList::default() };
     let found = check(&files, &Declarations::read(&files).unwrap(), looks_at_uses.then_some(&list)).unwrap();
     found.into_iter().map(|finding| finding.code).collect()

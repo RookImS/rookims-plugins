@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
+use std::ops::Not;
 
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +53,21 @@ pub struct FileUse {
     /// 그 파일에서 쓰는 함수나 타입. 경로로 열 때처럼 파일을 통째로 쓸 때만 없다. 무엇을 쓰는지 알아내지 못했으면 `unresolved`에
     /// 적는다.
     pub item: Option<UsedItem>,
+    /// 쓰는 코드가 구현 파일 안에 함께 적은 테스트인지(규칙 3.7절). 적지 않으면 일반 코드로 본다. 파일 전체가 테스트인지는 검사
+    /// 설정으로 정하므로 적지 않아도 된다.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub user_is_test: bool,
+    /// 쓰이는 것이 구현 파일 안에 함께 적은 테스트에 정의된 것인지. 적지 않으면 일반 코드에 정의된 것으로 본다.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub used_is_test: bool,
+}
+
+impl FileUse {
+    /// 일반 코드가 일반 코드에 정의된 것을 쓰는 곳.
+    #[must_use]
+    pub fn new(user: ProjectPath, line: NonZeroU32, used: ProjectPath, item: Option<UsedItem>) -> Self {
+        Self { user, line, used, item, user_is_test: false, used_is_test: false }
+    }
 }
 
 /// 쓰이는 함수나 타입.
@@ -91,7 +107,7 @@ pub struct LibraryUse {
 
 /// 파일의 함수나 타입에 드러나는 타입 하나. 인자, 반환값, 필드, 상속한 타입, 직접 내는 예외가 해당하고(규칙 3.4절), 그 안에 담긴
 /// 타입(예: 목록의 원소)도 하나씩 적는다. 언어의 관례로 숨긴 함수나 타입에 드러나는 것은 넣지 않는다. 공개 파일에 있어도 공개한
-/// 것이 아니다(규칙 2.1절).
+/// 것이 아니다(규칙 2.1절). 구현 파일 안에 함께 적은 테스트에 드러나는 것도 넣지 않는다.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExposedType {

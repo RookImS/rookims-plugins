@@ -1,6 +1,6 @@
 //! 규칙 문서 2.1절의 구조에서, 코드가 쓰는 것을 규칙대로 판정하는지 본다.
 
-use crate::actual_uses::use_list::uses::{ExposedType, TypeSource, UseList};
+use crate::actual_uses::use_list::uses::{ExposedType, FileUse, TypeSource, UseList};
 use crate::violations::finding::FindingKind;
 use crate::violations::tests::example_project::{
     at, codes, file_mention, file_use, findings, library, mention, path, sound, unresolved,
@@ -57,6 +57,37 @@ fn each_use_is_judged_by_the_boundary_and_the_kind_of_code() {
         let uses = UseList { uses: [file_use(user, 1, Some("name"), used)].into(), ..sound() };
         assert_eq!(codes(&findings(&uses, "")), expected.as_slice(), "{user} -> {used}");
     }
+}
+
+#[test]
+fn a_test_written_inside_a_code_file_follows_the_rules_for_tests() {
+    let (shipping, payment) = ("app/order/shipping/shipping_service.py", "app/order/payment/payment_service.py");
+    let fee = "app/order/payment/fee_calculator.py";
+    let code = |used: &str| file_use(shipping, 4, Some("pay"), used);
+    let test = |used: &str| FileUse { user_is_test: true, ..file_use(shipping, 9, Some("pay"), used) };
+    let in_test = |one: FileUse| FileUse { used_is_test: true, ..one };
+    for (uses, expected) in [
+        (vec![code(payment)], vec![(4, "not_declared")]),
+        (vec![test(payment)], vec![]),
+        (vec![test(fee)], vec![(9, "test_uses_private")]),
+        (vec![test("app/lab/new_order.py")], vec![(9, "uses_experiment")]),
+        // 비공개 파일에 있어도, 쓰는 것이 테스트에 정의된 것이면 테스트끼리 쓰는 것이다.
+        (vec![in_test(test(fee))], vec![]),
+        (vec![in_test(code(payment))], vec![(4, "uses_test")]),
+        // 같은 파일의 나머지 코드는 그대로 판정한다.
+        (vec![code(payment), test(payment)], vec![(4, "not_declared")]),
+        (vec![code(fee), test(fee), in_test(test(fee))], vec![(4, "not_published"), (9, "test_uses_private")]),
+    ] {
+        let found = findings(&UseList { uses: uses.iter().cloned().collect(), ..sound() }, "");
+        let found: Vec<(u32, &str)> = found.iter().map(|one| (one.line.unwrap(), one.code.as_str())).collect();
+        assert_eq!(found, expected, "{uses:?}");
+    }
+    // 검사 설정에 테스트로 적은 파일이면 표시가 있든 없든 같으므로, 한 번만 알린다.
+    let listed = "tests/payment/test_payment.py";
+    let plain = file_use(listed, 3, Some("f"), "app/user/password_hash.py");
+    let marked = FileUse { user_is_test: true, line: at(7), ..plain.clone() };
+    let found = findings(&UseList { uses: [plain, marked].into(), ..sound() }, "");
+    assert_eq!((codes(&found), found[0].line), (vec!["test_uses_private"], Some(3)));
 }
 
 #[test]
@@ -211,6 +242,10 @@ fn a_type_in_a_public_file_must_be_usable_by_its_users() {
         let list = UseList { uses, exposed_types: [exposed].into(), ..sound() };
         assert_eq!(codes(&findings(&list, "")), expected.as_slice(), "{case}");
     }
+    // 구현 파일 안의 테스트는 드러난 타입을 받는 쪽으로 세지 않는다.
+    let test = FileUse { user_is_test: true, ..file_use("app/order/order_service.py", 1, Some("pay"), webhook) };
+    let exposed_types = [exposed_type(webhook, file(fee))].into();
+    assert_eq!(findings(&UseList { uses: [test].into(), exposed_types, ..sound() }, ""), []);
 }
 
 fn exposed_type(exposing: &str, defined: TypeSource) -> ExposedType {
