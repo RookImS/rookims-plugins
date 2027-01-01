@@ -4,14 +4,15 @@ use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{Expr, Stmt, StmtAnnAssign, StmtClassDef, StmtFunctionDef, StmtRaise, StmtTypeAlias};
 use ruff_text_size::Ranged;
 
-use crate::actual_uses::python::source::bound_names::{dotted, is_dunder};
+use crate::actual_uses::python::source::bound_names::dotted;
 use crate::actual_uses::python::usage::code_walk::CodeWalk;
 use crate::actual_uses::python::usage::places::Place;
 use crate::actual_uses::python::usage::showing::{is_hidden_member, without_arguments};
+use crate::actual_uses::python::usage::special_methods::is_fixed_by_language;
 use crate::actual_uses::use_list::uses::TypeSource;
 
-/// 부르는 쪽이 인자를 적는 특수 메서드. 나머지는 언어가 부르고, 주고받는 것도 언어가 정한다.
-const CALLED_WITH_ARGUMENTS: [&str; 3] = ["__call__", "__init__", "__new__"];
+/// 객체를 만드는 특수 메서드. 부르는 쪽이 받는 것은 언제나 그 클래스의 객체다.
+const CONSTRUCTORS: [&str; 2] = ["__init__", "__new__"];
 
 impl CodeWalk<'_> {
     /// 지금 보는 모듈이나 클래스에 정의한 `name`을 밖에서 부르는 이름.
@@ -57,11 +58,11 @@ impl CodeWalk<'_> {
 
     /// 부르는 쪽이 넘기는 인자와 반환값의 타입을 모두 적었는지. 본문을 보아 값을 돌려주지 않는 함수이면 반환값은 적지 않아도 된다.
     fn writes_types(&self, function: &StmtFunctionDef) -> bool {
-        let is_fixed = is_dunder(&function.name) && !CALLED_WITH_ARGUMENTS.contains(&&*function.name);
-        let parameters = function.parameters.iter().skip(self.bound_parameters(function));
-        let is_known = is_dunder(&function.name) || !is_left_to_others(function) && !gives_value(&function.body);
+        let mut parameters = function.parameters.iter().skip(self.bound_parameters(function));
+        let is_known =
+            CONSTRUCTORS.contains(&&*function.name) || !is_left_to_others(function) && !gives_value(&function.body);
         let is_returned = function.returns.is_some() || is_known;
-        is_fixed || is_returned && parameters.into_iter().all(|one| one.annotation().is_some())
+        is_fixed_by_language(&function.name) || is_returned && parameters.all(|one| one.annotation().is_some())
     }
 
     /// 첫 인자로 인스턴스나 클래스를 받는 함수인지.

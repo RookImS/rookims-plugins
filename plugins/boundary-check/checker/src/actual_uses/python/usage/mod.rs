@@ -8,6 +8,7 @@ mod places;
 mod recorder;
 mod scopes;
 mod showing;
+mod special_methods;
 pub(super) mod stub_types;
 mod text_names;
 mod type_arguments;

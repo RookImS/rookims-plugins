@@ -309,11 +309,20 @@ fn a_function_that_does_not_write_its_types_is_told_once() {
         ("@abc.abstractmethod\n    def b(self): pass", true),
         ("@abc.abstractmethod\n    def b(self) -> None: pass", false),
         ("def __init__(self, c): ...", true),
-        ("def __call__(self, c): ...", true),
+        ("def __init__(self, c: int): ...", false),
         ("def __new__(cls): return 1", false),
-        // 언어가 부르는 특수 메서드는 주고받는 것도 언어가 정한다.
+        // 언어가 부르더라도 무엇을 주고받을지는 클래스가 정하는 특수 메서드가 많다.
+        ("def __call__(self, c: int): return c", true),
+        ("def __getitem__(self, c: int): return c", true),
+        ("def __getitem__(self, c) -> int: ...", true),
+        ("def __add__(self, c: int): return c", true),
+        ("def __enter__(self): return self", true),
+        ("def __iter__(self): yield 1", true),
+        ("def __setitem__(self, c: int, d: int): self.e = d", false),
+        // 언어가 정하는 것이면 적지 않아도 안다.
         ("def __eq__(self, c): return True", false),
         ("def __str__(self): return ''", false),
+        ("def __exit__(self, kind, error, trace): return None", false),
     ] {
         let found = exposed(&format!("class A:\n    {method}"));
         assert_eq!(found.iter().any(|one| one.ends_with("not written")), expected, "{method} {found:?}");
