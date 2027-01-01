@@ -66,6 +66,7 @@ pub(super) fn exposed_by(list: &UseList, file: &str) -> Vec<String> {
             TypeSource::File { path, hidden } => format!("{path}{}", if *hidden { " (hidden)" } else { "" }),
             TypeSource::Library(library) => format!("library {library}"),
             TypeSource::Untyped => "untyped".to_owned(),
+            TypeSource::NotWritten => "not written".to_owned(),
         };
         format!("{} {} -> {defined}", one.line, one.name)
     })

@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroU32;
+use std::rc::Rc;
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
 use ruff_python_ast::{
@@ -12,15 +13,14 @@ use ruff_text_size::{Ranged, TextSize};
 
 use crate::actual_uses::python::names::definitions::{Definitions, Target};
 use crate::actual_uses::python::names::module_files::{Module, ModuleFiles};
-use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin, dotted};
+use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin};
 use crate::actual_uses::python::source::source_file::SourceFile;
 use crate::actual_uses::python::usage::places::Place;
 use crate::actual_uses::python::usage::recorder::{FileFindings, Recorder};
+use crate::actual_uses::python::usage::scopes::{ALIAS_DEPTH, Named, Scope};
+use crate::actual_uses::python::usage::showing::{Heirs, Showing, heirs};
 use crate::actual_uses::python::usage::text_names::text_naming_no_code;
 use crate::actual_uses::state_names::named_states::StateNames;
-
-/// 다른 이름을 대입한 이름을 따라가는 깊이. `x = x.y`처럼 자기를 가리키는 것에서 멈추게 한다.
-pub(super) const ALIAS_DEPTH: usize = 8;
 
 /// `source`에서 쓰는 것과, `state_names`가 나오는 곳을 모두 찾는다.
 pub(in crate::actual_uses::python) fn findings<'a>(
@@ -29,19 +29,9 @@ pub(in crate::actual_uses::python) fn findings<'a>(
     definitions: &'a Definitions<'a>,
     state_names: &'a StateNames<'a>,
 ) -> FileFindings {
-    let mut walk = CodeWalk {
-        source,
-        modules,
-        definitions,
-        recorder: Recorder::new(&source.path, definitions, state_names),
-        scopes: Vec::new(),
-        module_names: HashSet::new(),
-        place: Place::Value,
-        text_line: None,
-    };
-    if let Some(names) = definitions.names(&source.path) {
-        walk.scopes.push(Scope { names: Cow::Borrowed(names), is_class: false });
-    }
+    let outline = definitions.source(&source.path).map(|(_, outline)| outline);
+    let heirs = outline.map(|outline| heirs(outline, |name| definitions.hides(&source.path, name)));
+    let mut walk = CodeWalk::new(source, modules, definitions, state_names, Rc::new(heirs.unwrap_or_default()));
     walk.visit_body(source.body());
     if let Some(at) = definitions.unreadable_exports(&source.path) {
         let reason = "which names `__all__` holds is decided at run time";
@@ -50,34 +40,46 @@ pub(in crate::actual_uses::python) fn findings<'a>(
     walk.recorder.finish()
 }
 
-struct Scope<'a> {
-    names: Cow<'a, BoundNames>,
-    /// 클래스의 몸에서 묶은 이름은 그 안의 함수에서 보이지 않는다.
-    is_class: bool,
-}
-
 pub(super) struct CodeWalk<'a> {
     pub(super) source: &'a SourceFile,
     pub(super) modules: &'a ModuleFiles,
     pub(super) definitions: &'a Definitions<'a>,
     pub(super) recorder: Recorder<'a>,
     /// 바깥 범위부터 안쪽 범위까지.
-    scopes: Vec<Scope<'a>>,
+    pub(super) scopes: Vec<Scope<'a>>,
     /// 지금까지 나온 임포트 문이 프로젝트의 모듈에 붙인 이름.
     module_names: HashSet<String>,
     /// 지금 보는 식이 놓인 자리.
     pub(super) place: Place,
     /// 글로 적은 타입을 읽는 동안, 그 글이 있는 줄.
     pub(super) text_line: Option<NonZeroU32>,
+    /// 지금 보는 것이 밖에 무엇을 드러내는지.
+    pub(super) showing: Showing,
 }
 
-/// 점으로 이은 이름과, 그 이름이 가리키는 것.
-pub(super) struct Named {
-    pub(super) names: Vec<String>,
-    pub(super) targets: BTreeSet<Target>,
-}
+impl<'a> CodeWalk<'a> {
+    pub(super) fn new(
+        source: &'a SourceFile,
+        modules: &'a ModuleFiles,
+        definitions: &'a Definitions<'a>,
+        state_names: &'a StateNames<'a>,
+        heirs: Rc<Heirs>,
+    ) -> Self {
+        let module =
+            definitions.names(&source.path).map(|names| Scope { names: Cow::Borrowed(names), is_class: false });
+        Self {
+            source,
+            modules,
+            definitions,
+            recorder: Recorder::new(&source.path, definitions, state_names),
+            scopes: module.into_iter().collect(),
+            module_names: HashSet::new(),
+            place: Place::Value,
+            text_line: None,
+            showing: Showing::new(heirs),
+        }
+    }
 
-impl CodeWalk<'_> {
     pub(super) fn line(&self, offset: TextSize) -> NonZeroU32 {
         self.text_line.unwrap_or_else(|| self.source.line(offset))
     }
@@ -86,55 +88,6 @@ impl CodeWalk<'_> {
         for target in targets {
             self.recorder.target(line, &target);
         }
-    }
-
-    /// 안쪽 범위부터 찾은, `name`을 묶은 범위의 깊이와 출처. 모듈의 범위는 깊이가 0이다.
-    fn binding(&self, name: &str) -> Option<(usize, &[Origin])> {
-        let innermost = self.scopes.len().checked_sub(1)?;
-        let visible = self.scopes.iter().enumerate().rev().filter(|(at, scope)| !scope.is_class || *at == innermost);
-        visible.into_iter().find_map(|(at, scope)| Some((at, scope.names.get(name)?)))
-    }
-
-    pub(super) fn is_bound(&self, name: &str) -> bool {
-        self.binding(name).is_some()
-    }
-
-    /// 점으로 이은 이름이 가리키는 것. 이 파일의 값이나 내장된 이름이면 비어 있다.
-    pub(super) fn resolve(&self, names: &[String], depth: usize) -> BTreeSet<Target> {
-        let Some((first, rest)) = names.split_first() else { return BTreeSet::new() };
-        let own = Module::File(self.source.path.clone());
-        let targets: BTreeSet<Target> = match self.binding(first) {
-            Some((_, origins)) => {
-                let imported = |origin: &Origin| match origin {
-                    Origin::Module(_) | Origin::Member { .. } => {
-                        self.definitions.imported(&self.source.path, first, origin)
-                    }
-                    Origin::Alias(names) if depth > 0 => self.resolve(names, depth - 1),
-                    Origin::Code | Origin::Value | Origin::Alias(_) => BTreeSet::new(),
-                };
-                origins.iter().flat_map(imported).collect()
-            }
-            None if self.has_stars() => {
-                let found = self.definitions.member(&own, first).into_iter();
-                found.filter(|target| !matches!(target, Target::Unknown { .. })).collect()
-            }
-            None => BTreeSet::new(),
-        };
-        targets.into_iter().flat_map(|target| self.definitions.attributes(target, rest)).collect()
-    }
-
-    fn has_stars(&self) -> bool {
-        self.definitions.names(&self.source.path).is_some_and(|names| !names.stars.is_empty())
-    }
-
-    /// 이름이나 `a.b.c`처럼 점으로 이은 이름이면, 그 이름과 가리키는 것.
-    pub(super) fn named(&self, expr: &Expr) -> Option<Named> {
-        dotted(expr).map(|names| self.find(names))
-    }
-
-    pub(super) fn find(&self, names: Vec<String>) -> Named {
-        let targets = self.resolve(&names, ALIAS_DEPTH);
-        Named { names, targets }
     }
 
     /// 이름이나 `a.b.c`를 쓰는 곳. 임포트한 이름을 그대로 쓰는 것은 임포트 문에서 이미 적었다.
@@ -182,36 +135,32 @@ impl CodeWalk<'_> {
         self.own_name(&function.name, self.line(function.name.start()));
         function.decorator_list.iter().for_each(|one| self.visit_decorator(one));
         // 인자의 타입과 기본값, 반환 타입은 함수의 바깥에서 계산한다.
-        self.visit_parameters(&function.parameters);
-        if let Some(returns) = &function.returns {
-            self.visit_annotation(returns);
-        }
-        if let Some(parameters) = &function.type_params {
-            self.visit_type_params(parameters);
-        }
+        let names = self.signature(function);
         self.requested_fixtures(function);
-        self.inside(BoundNames::of_function(Some(&function.parameters), &function.body), false, |walk| {
-            walk.visit_body(&function.body);
+        self.function_body(function, names, |walk| {
+            walk.inside(BoundNames::of_function(Some(&function.parameters), &function.body), false, |walk| {
+                walk.visit_body(&function.body);
+            });
         });
     }
 
     fn class(&mut self, class: &StmtClassDef) {
         self.own_name(&class.name, self.line(class.name.start()));
         class.decorator_list.iter().for_each(|one| self.visit_decorator(one));
-        if let Some(parameters) = &class.type_params {
-            self.visit_type_params(parameters);
-        }
-        if let Some(arguments) = &class.arguments {
-            self.visit_arguments(arguments);
-        }
-        self.inside(BoundNames::of_class(&class.body), true, |walk| walk.visit_body(&class.body));
+        let names = self.bases(class);
+        self.class_body(class, names, |walk| {
+            walk.inside(BoundNames::of_class(&class.body), true, |walk| walk.visit_body(&class.body));
+        });
     }
 
     /// `x = a.b`처럼 이름만 새로 붙이는 대입이면, 붙인 것의 이름. `x`를 쓰는 곳에서 따라간다. 클래스 안에서 붙인 이름은 `self.x`로 쓰므로
     /// 따라갈 수 없다.
     fn alias(&self, assign: &StmtAssign) -> Option<Named> {
-        let in_class = self.scopes.last().is_some_and(|scope| scope.is_class);
-        if in_class || !assign.targets.iter().all(Expr::is_name_expr) { None } else { self.named(&assign.value) }
+        if self.is_in_class() || !assign.targets.iter().all(Expr::is_name_expr) {
+            None
+        } else {
+            self.named(&assign.value)
+        }
     }
 
     fn comprehension(&mut self, generators: &[Comprehension], expr: &Expr) {
@@ -220,12 +169,6 @@ impl CodeWalk<'_> {
             self.visit_expr(&first.iter);
         }
         self.inside(BoundNames::of_comprehension(generators), false, |walk| walk_expr(walk, expr));
-    }
-
-    fn inside(&mut self, names: BoundNames, is_class: bool, walk: impl FnOnce(&mut Self)) {
-        self.scopes.push(Scope { names: Cow::Owned(names), is_class });
-        walk(self);
-        self.scopes.pop();
     }
 }
 
@@ -261,15 +204,11 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
                 assign.targets.iter().for_each(|target| self.visit_expr(target));
                 self.name(named, self.line(assign.value.start()));
             }
-            Stmt::TypeAlias(alias) => {
-                self.visit_in(Place::Type, &alias.value);
-                alias.type_params.iter().for_each(|parameters| self.visit_type_params(parameters));
-                self.visit_expr(&alias.name);
-            }
-            Stmt::AnnAssign(assign) if self.is_type_alias(&assign.annotation) => {
-                self.visit_expr(&assign.target);
-                self.visit_annotation(&assign.annotation);
-                assign.value.iter().for_each(|value| self.visit_in(Place::Type, value));
+            Stmt::TypeAlias(alias) => self.type_alias(alias),
+            Stmt::AnnAssign(assign) => self.typed_variable(assign, self.is_type_alias(&assign.annotation)),
+            Stmt::Raise(raise) => {
+                self.raised(raise);
+                walk_stmt(self, stmt);
             }
             Stmt::If(one) => {
                 self.visit_in(Place::Inspected, &one.test);
@@ -293,11 +232,11 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
     }
 
     fn visit_annotation(&mut self, expr: &'ast Expr) {
-        self.visit_in(Place::Type, expr);
+        self.annotation(|walk| walk.visit_in(Place::Type, expr));
     }
 
     fn visit_type_param(&mut self, parameter: &'ast TypeParam) {
-        self.placed(Place::Type, |walk| walk_type_param(walk, parameter));
+        self.annotation(|walk| walk.placed(Place::Type, |walk| walk_type_param(walk, parameter)));
     }
 
     fn visit_elif_else_clause(&mut self, clause: &'ast ElifElseClause) {
@@ -323,6 +262,9 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
         if let Some(named) = self.named(expr) {
             if matches!(self.place, Place::Value | Place::PerhapsType) && is_read(expr) {
                 self.loader_as_value(&named, line);
+            }
+            if self.place == Place::Type {
+                self.show(&named.names, line, true);
             }
             return self.name(named, line);
         }

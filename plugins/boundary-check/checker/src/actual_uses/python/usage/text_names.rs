@@ -10,9 +10,10 @@ use crate::actual_uses::python::libraries::known_libraries::is_standard;
 use crate::actual_uses::python::names::definitions::Target;
 use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::source::bound_names::ModuleName;
-use crate::actual_uses::python::usage::code_walk::{CodeWalk, Named};
+use crate::actual_uses::python::usage::code_walk::CodeWalk;
 use crate::actual_uses::python::usage::known_functions::{Effect, effect, method_effect};
 use crate::actual_uses::python::usage::places::Place;
+use crate::actual_uses::python::usage::scopes::Named;
 
 impl CodeWalk<'_> {
     /// 어떤 코드를 불러올지 정하는 함수를 부르는 곳. 인자가 놓이는 자리를 돌려준다.

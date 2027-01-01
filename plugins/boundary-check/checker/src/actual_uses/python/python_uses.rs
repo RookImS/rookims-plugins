@@ -8,9 +8,11 @@ use std::thread;
 use crate::actual_uses::python::libraries::known_libraries::KnownLibraries;
 use crate::actual_uses::python::names::definitions::Definitions;
 use crate::actual_uses::python::names::module_files::ModuleFiles;
-use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, imported_modules};
+use crate::actual_uses::python::source::bound_names::{ModuleName, imported_modules};
 use crate::actual_uses::python::source::source_file::{SourceFile, Unreadable};
 use crate::actual_uses::python::usage::code_walk::findings;
+use crate::actual_uses::python::usage::stub_types::shown_by_code;
+use crate::actual_uses::python::usage::type_names::shown_by_variables;
 use crate::actual_uses::state_names::named_states::StateNames;
 use crate::actual_uses::use_list::uses::{Unresolved, UseList};
 use crate::project_files::files::ProjectFiles;
@@ -32,8 +34,8 @@ fn read_all<'a>(
     })
 }
 
-/// `files`의 Python 코드가 쓰는 파일과 라이브러리, 그리고 `states`에 적은 상태의 이름이 나오는 곳. 읽지 못한 파일과 무엇을
-/// 쓰는지 알아내지 못한 곳은 까닭과 함께 `unresolved`에 적는다. 드러나는 타입은 아직 찾지 않는다.
+/// `files`의 Python 코드가 쓰는 파일과 라이브러리, 밖에 드러내는 타입, 그리고 `states`에 적은 상태의 이름이 나오는 곳. 읽지 못한 파일과
+/// 무엇을 쓰는지 알아내지 못한 곳은 까닭과 함께 `unresolved`에 적는다.
 #[must_use]
 pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
     let mut modules = ModuleFiles::new(files);
@@ -50,7 +52,6 @@ pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
             }
         }
     }
-    let names = sources.iter().map(|source| (source.path.clone(), BoundNames::of_module(source.body()))).collect();
     // 라이브러리와 이름이 같은 모듈을 가리려면, 어느 디렉터리를 기준으로 무엇을 불러오는지 먼저 모두 보아야 한다.
     let imports: Vec<(&ProjectPath, ModuleName)> = sources
         .iter()
@@ -62,16 +63,20 @@ pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
         list.unresolved.insert(Unresolved { file: file.clone(), line: None, reason });
     }
     modules.learn(&imports, &libraries);
-    let definitions = Definitions::new(files, &modules, libraries, names);
+    let definitions = Definitions::new(files, &modules, libraries, &sources);
     let state_names = StateNames::new(states);
     let mut unlisted: BTreeMap<String, (ProjectPath, NonZeroU32)> = BTreeMap::new();
+    let mut type_variables = BTreeSet::new();
     for source in &sources {
         let found = findings(source, &modules, &definitions, &state_names);
         list.extend(found.list);
+        type_variables.extend(found.type_variables);
         for (name, line) in found.unlisted {
             unlisted.entry(name).or_insert_with(|| (source.path.clone(), line));
         }
     }
+    list.exposed_types.extend(shown_by_variables(type_variables, &modules, &definitions, &state_names));
+    list.exposed_types = shown_by_code(list.exposed_types, &modules, &definitions);
     for (name, (file, line)) in unlisted {
         let reason = format!(
             "`{name}` is not in the project, the standard library or a list of dependencies such as `pyproject.toml` \

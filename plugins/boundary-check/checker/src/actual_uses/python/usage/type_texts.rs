@@ -9,8 +9,9 @@ use ruff_text_size::Ranged;
 
 use crate::actual_uses::python::names::definitions::Target;
 use crate::actual_uses::python::source::bound_names::dotted;
-use crate::actual_uses::python::usage::code_walk::{CodeWalk, Named};
+use crate::actual_uses::python::usage::code_walk::CodeWalk;
 use crate::actual_uses::python::usage::places::Place;
+use crate::actual_uses::python::usage::scopes::Named;
 use crate::actual_uses::python::usage::type_arguments::{TypeArguments, type_arguments};
 
 /// 타입에 쓰는 것을 담은 모듈. 뒤의 것은 새로 생긴 것을 옛 버전에서도 쓰게 하는 라이브러리라, 담은 것의 이름이 같다.
@@ -58,21 +59,34 @@ impl CodeWalk<'_> {
     pub(super) fn subscript(&mut self, subscript: &ExprSubscript) {
         let inside = if self.place == Place::Type { Place::Type } else { Place::PerhapsType };
         let generic = self.named(&subscript.value);
-        // `typing_extensions`를 의존 목록에 적지 않아 어디에서 온 것인지 모르면, 적힌 이름으로 본다.
-        let form = generic.as_ref().and_then(|one| one.typing_name().or(one.names.last().map(String::as_str)));
-        let form = form.map(str::to_owned);
+        let form = generic.as_ref().and_then(Named::typing_form).map(str::to_owned);
         match generic {
-            Some(generic) => self.name(generic, self.line(subscript.value.start())),
+            Some(generic) => {
+                let line = self.line(subscript.value.start());
+                if self.place == Place::Type {
+                    self.show(&generic.names, line, false);
+                }
+                self.name(generic, line);
+            }
             None => self.visit_expr(&subscript.value),
         }
         match (form.as_deref(), &*subscript.slice) {
-            (Some("Literal"), _) => {}
+            (Some("Literal"), slice) => self.literal(slice),
             (Some("Annotated"), Expr::Tuple(tuple)) => {
                 for (at, one) in tuple.elts.iter().enumerate() {
                     self.visit_in(if at == 0 { inside } else { Place::Value }, one);
                 }
             }
             (_, slice) => self.visit_in(inside, slice),
+        }
+    }
+
+    /// `Literal`의 안에 적은 값. 이름은 열거형의 값이라(예: `Color.RED`) 그 열거형이 드러난다.
+    fn literal(&mut self, value: &Expr) {
+        match value {
+            Expr::Tuple(tuple) => tuple.elts.iter().for_each(|one| self.literal(one)),
+            Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_) => self.visit_expr(value),
+            _ => {}
         }
     }
 
@@ -124,12 +138,17 @@ impl CodeWalk<'_> {
 
 impl Named {
     /// `typing`에서 온 것이면 거기에서의 이름. 다른 이름으로 불러왔어도(예: `from typing import cast as c`) 같다.
-    fn typing_name(&self) -> Option<&str> {
+    pub(super) fn typing_name(&self) -> Option<&str> {
         self.targets.iter().find_map(|target| {
             let Target::Library(library) = target else { return None };
             let (module, name) = library.split_once('.')?;
             TYPING_MODULES.contains(&module).then_some(name)
         })
+    }
+
+    /// `typing`에서 온 것으로 볼 때의 이름. `typing_extensions`를 의존 목록에 적지 않아 어디에서 온 것인지 모르면, 적힌 이름으로 본다.
+    pub(super) fn typing_form(&self) -> Option<&str> {
+        self.typing_name().or(self.names.last().map(String::as_str))
     }
 
     /// `typing`의 함수이면, 타입을 적는 인자.

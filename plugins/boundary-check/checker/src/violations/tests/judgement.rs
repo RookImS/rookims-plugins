@@ -251,6 +251,9 @@ fn a_type_in_a_public_file_must_be_usable_by_its_users() {
         ),
         (webhook, file(fee), Some("app/order/order_service.py"), Some("type_not_usable")),
         (webhook, TypeSource::Untyped, Some("app/order/order_service.py"), Some("untyped_exposed")),
+        (service, TypeSource::NotWritten, None, Some("type_not_written")),
+        (webhook, TypeSource::NotWritten, None, None),
+        (webhook, TypeSource::NotWritten, Some("app/order/order_service.py"), Some("type_not_written")),
         // 직접 고치지 않는 코드도 무엇을 드러내는지와, 다른 공개 파일을 쓰는 쪽인지는 본다.
         (generated, file(fee), None, Some("type_not_usable")),
         (generated, TypeSource::Untyped, None, Some("untyped_exposed")),
@@ -269,6 +272,33 @@ fn a_type_in_a_public_file_must_be_usable_by_its_users() {
     let test = FileUse { user_is_test: true, ..file_use("app/order/order_service.py", 1, Some("pay"), webhook) };
     let exposed_types = [exposed_type(webhook, file(fee))].into();
     assert_eq!(findings(&UseList { uses: [test].into(), exposed_types, ..sound() }, ""), []);
+}
+
+#[test]
+fn an_entry_point_shows_only_the_types_of_what_is_used() {
+    let (order, webhook) = ("app/order/order_service.py", "app/order/payment/webhook.py");
+    let fee = TypeSource::File { path: path("app/order/payment/fee_calculator.py"), hidden: false };
+    for (used, name, expected) in [
+        (Some("pay"), "pay", Some("type_not_usable")),
+        (Some("pay"), "pay.total", Some("type_not_usable")),
+        (Some("pay"), "pay::total", Some("type_not_usable")),
+        (None, "pay", Some("type_not_usable")),
+        // 시작 코드가 등록하려고 가져온 것이다.
+        (Some("router"), "pay", None),
+        (Some("pay"), "pay_all", None),
+        (Some("pay"), "payment", None),
+    ] {
+        let exposed = ExposedType { name: name.to_owned(), ..exposed_type(webhook, fee.clone()) };
+        let uses = [file_use(order, 1, used, webhook)].into();
+        let list = UseList { uses, exposed_types: [exposed].into(), ..sound() };
+        assert_eq!(codes(&findings(&list, "")), expected.as_slice(), "{used:?} {name}");
+    }
+    // 공개 파일은 파일마다 본다.
+    let (refund, result) = ("app/order/refund/form_generated.py", "app/order/payment/payment_result.py");
+    let profile = TypeSource::File { path: path("app/user/user_profile.py"), hidden: false };
+    let uses = [file_use(refund, 1, Some("other"), result)].into();
+    let list = UseList { uses, exposed_types: [exposed_type(result, profile)].into(), ..sound() };
+    assert_eq!(codes(&findings(&list, "")), ["type_not_usable"]);
 }
 
 #[test]

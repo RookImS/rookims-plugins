@@ -79,7 +79,7 @@ pub(in crate::violations) fn has_read_code(boundary: &ProjectPath, uses: &UseLis
 fn listed_files(uses: &UseList) -> impl Iterator<Item = &ProjectPath> {
     let defined = uses.exposed_types.iter().filter_map(|one| match &one.defined {
         TypeSource::File { path, .. } => Some(path),
-        TypeSource::Library(_) | TypeSource::Untyped => None,
+        TypeSource::Library(_) | TypeSource::Untyped | TypeSource::NotWritten => None,
     });
     uses.read_files
         .iter()

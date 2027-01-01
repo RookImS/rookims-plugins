@@ -50,6 +50,8 @@ pub(in crate::violations) enum UseProblem {
     PrivateLibraryExposed { name: String, library: String, owner: String },
     /// 공개 파일이 어느 타입인지 적지 않고 넘긴다.
     UntypedExposed { name: String },
+    /// 공개 파일의 함수가 인자나 반환값의 타입을 적지 않아, 무엇이 드러나는지 알 수 없다.
+    TypeNotWritten { name: String },
     /// 어느 경계에도 속하지 않는 파일과 경계에 속한 파일 사이의 사용이라 판정할 수 없다.
     OwnerUnknown { thing: String, unowned: String },
     /// 상태를 소유하지 않은 경계의 코드에 그 이름이 나온다. 이름만 같을 수도 있다.

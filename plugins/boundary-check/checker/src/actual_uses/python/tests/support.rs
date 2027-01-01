@@ -1,7 +1,7 @@
 //! 테스트에서 프로젝트를 만들어 쓰는 것을 뽑고, 비교하기 쉽게 줄이는 방법.
 
 use crate::actual_uses::python::python_uses::uses;
-use crate::actual_uses::use_list::uses::UseList;
+use crate::actual_uses::use_list::uses::{TypeSource, UseList};
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::tests::sample_project::SampleProject;
 
@@ -36,6 +36,21 @@ pub(super) fn mentioned_by(list: &UseList, file: &str) -> Vec<String> {
 /// `user`가 쓰는 라이브러리의 이름.
 pub(super) fn libraries_of(list: &UseList, user: &str) -> Vec<String> {
     list.libraries.iter().filter(|one| one.user.to_string() == user).map(|one| one.library.clone()).collect()
+}
+
+/// `file`이 드러내는 타입을 `줄 드러내는 이름 -> 정의된 곳`으로 줄인 것. 숨긴 타입에는 `(hidden)`을, 직접 내는 예외에는 `raised`를 붙인다.
+pub(super) fn exposed_by(list: &UseList, file: &str) -> Vec<String> {
+    let own = list.exposed_types.iter().filter(|one| one.file.to_string() == file);
+    own.map(|one| {
+        let defined = match &one.defined {
+            TypeSource::File { path, hidden } => format!("{path}{}", if *hidden { " (hidden)" } else { "" }),
+            TypeSource::Library(library) => format!("library {library}"),
+            TypeSource::Untyped => "untyped".to_owned(),
+            TypeSource::NotWritten => "not written".to_owned(),
+        };
+        format!("{} {} -> {defined}{}", one.line, one.name, if one.raised { " raised" } else { "" })
+    })
+    .collect()
 }
 
 /// 알아내지 못한 곳을 `파일:줄 까닭`으로 줄인 것.
