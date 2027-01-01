@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 
 use crate::actual_uses::python::names::definitions::{DefinedName, Definitions, Target};
 use crate::actual_uses::python::names::module_files::Module;
+use crate::actual_uses::python::usage::project::Project;
 use crate::actual_uses::state_names::named_states::StateNames;
 use crate::actual_uses::use_list::uses::{
     ExposedType, FileMention, FileUse, LibraryUse, StateMention, TypeSource, Unresolved, UseList, UsedItem,
@@ -14,7 +15,7 @@ use crate::project_files::project_path::ProjectPath;
 pub(super) struct Recorder<'a> {
     user: &'a ProjectPath,
     definitions: &'a Definitions<'a>,
-    pub(super) state_names: &'a StateNames<'a>,
+    state_names: &'a StateNames<'a>,
     /// 쓰는 이름마다 처음 나오는 줄.
     items: BTreeMap<(ProjectPath, UsedItem), NonZeroU32>,
     /// 통째로 쓴 모듈의 파일마다 처음 나오는 줄.
@@ -45,15 +46,11 @@ pub(in crate::actual_uses::python) struct FileFindings {
 }
 
 impl<'a> Recorder<'a> {
-    pub(super) fn new(
-        user: &'a ProjectPath,
-        definitions: &'a Definitions<'a>,
-        state_names: &'a StateNames<'a>,
-    ) -> Self {
+    pub(super) fn new(user: &'a ProjectPath, project: &'a Project<'a>) -> Self {
         Self {
             user,
-            definitions,
-            state_names,
+            definitions: project.definitions,
+            state_names: project.state_names,
             items: BTreeMap::new(),
             whole: BTreeMap::new(),
             imported: BTreeMap::new(),

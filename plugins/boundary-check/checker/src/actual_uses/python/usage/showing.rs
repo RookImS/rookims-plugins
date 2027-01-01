@@ -21,8 +21,6 @@ pub(super) struct Showing {
     pub(super) shown: Vec<String>,
     /// 메서드의 본문을 보는 동안, 첫 인자의 이름과 그 클래스.
     pub(super) instance: Option<(String, Vec<String>)>,
-    /// 지금 보는 본문에서 내는 예외를 드러내는 함수.
-    pub(super) raising: Vec<String>,
     /// `@overload`를 붙여 정의한 함수.
     pub(super) overloaded: HashSet<String>,
     /// 대입한 식을 따라가고 있는 변수. 서로를 가리키는 변수에서 멈추게 한다.
@@ -41,7 +39,6 @@ impl Showing {
             annotated: Vec::new(),
             shown: Vec::new(),
             instance: None,
-            raising: Vec::new(),
             overloaded: HashSet::new(),
             following: Vec::new(),
             heirs,

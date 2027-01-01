@@ -96,6 +96,23 @@ impl CodeWalk<'_> {
         Named { names, targets }
     }
 
+    /// `names`를 바인딩한 함수나 내포식의 범위로 들어간다.
+    pub(super) fn enter(&mut self, names: BoundNames) {
+        self.scopes.push(Scope { names: Cow::Owned(names), is_class: false });
+    }
+
+    /// `enter`로 들어간 범위에서 나온다.
+    pub(super) fn leave(&mut self) {
+        self.scopes.pop();
+    }
+
+    /// 지금 보는 클래스의 본문에서 `name`을 아직 바인딩하지 않은 것으로 한다. `date = date(2027, 1, 2)`처럼 적으면, 값 안의 `date`는 바깥의 것이다.
+    pub(super) fn leave_unbound(&mut self, name: &str) {
+        if let Some(class) = self.scopes.last_mut().filter(|scope| scope.is_class) {
+            class.names.to_mut().remove(name);
+        }
+    }
+
     /// 안쪽 범위를 본다.
     pub(super) fn inside(&mut self, names: BoundNames, is_class: bool, walk: impl FnOnce(&mut Self)) {
         self.scopes.push(Scope { names: Cow::Owned(names), is_class });
@@ -105,8 +122,15 @@ impl CodeWalk<'_> {
 
     /// 이 파일의 `path`를 정의한 클래스의 안을 보고 있는 것으로 한다.
     pub(super) fn enter_class_of(&mut self, path: &str) {
+        if let Some((class, _)) = path.rsplit_once('.') {
+            self.enter_class(class);
+        }
+    }
+
+    /// 이 파일의 클래스 `path`의 안을 보고 있는 것으로 한다.
+    pub(super) fn enter_class(&mut self, path: &str) {
         let Some((_, outline)) = self.definitions.source(&self.source.path) else { return };
-        for (end, _) in path.match_indices('.') {
+        for end in path.match_indices('.').map(|(at, _)| at).chain([path.len()]) {
             let Some(class) = outline.class(&path[..end]) else { return };
             self.scopes.push(Scope { names: Cow::Owned(BoundNames::of_class(&class.body)), is_class: true });
             self.showing.within.iter_mut().for_each(|within| within.push(class.name.to_string()));

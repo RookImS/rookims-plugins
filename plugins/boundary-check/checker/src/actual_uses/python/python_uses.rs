@@ -13,6 +13,7 @@ use crate::actual_uses::python::source::bound_names::BoundNames;
 use crate::actual_uses::python::source::source_file::{SourceFile, Unreadable};
 use crate::actual_uses::python::source::taken_names::TakenNames;
 use crate::actual_uses::python::usage::code_walk::findings;
+use crate::actual_uses::python::usage::project::Project;
 use crate::actual_uses::python::usage::stub_types::shown_by_code;
 use crate::actual_uses::python::usage::type_names::shown_by_variables;
 use crate::actual_uses::state_names::named_states::StateNames;
@@ -78,17 +79,18 @@ pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
     let bases = ImportBases::new(&modules, &libraries, &names, &sources, &taken);
     let definitions = Definitions::new(files, &modules, &libraries, bases, &names, &sources);
     let state_names = StateNames::new(states);
+    let project = Project::new(&modules, &definitions, &state_names);
     let mut unlisted: BTreeMap<String, (ProjectPath, NonZeroU32)> = BTreeMap::new();
     let mut type_variables = BTreeSet::new();
     for source in &sources {
-        let found = findings(source, &modules, &definitions, &state_names);
+        let found = findings(source, &project);
         list.extend(found.list);
         type_variables.extend(found.type_variables);
         for (name, line) in found.unlisted {
             unlisted.entry(name).or_insert_with(|| (source.path.clone(), line));
         }
     }
-    list.exposed_types.extend(shown_by_variables(type_variables, &modules, &definitions, &state_names));
+    list.exposed_types.extend(shown_by_variables(type_variables, &project));
     list.exposed_types = shown_by_code(list.exposed_types, &modules, &definitions);
     for (name, (file, line)) in unlisted {
         let places = "the standard library or a list of dependencies such as `pyproject.toml`";

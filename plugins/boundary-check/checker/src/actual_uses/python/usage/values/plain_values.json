@@ -1,0 +1,11 @@
+{
+  "$comment": "What functions give back, for reading the type of a value from the code (rule 3.4). `always_plain` holds the built-in functions and types whose result is always a type of the language that holds nothing else, whatever they are given. It comes from the Python documentation, 'Built-in Functions', with the results in typeshed's `builtins.pyi`, and leaves out on purpose the ones whose result depends on what they are given (e.g., `sorted`, `max`, `abs`). `decided_by_code` holds the functions of the language and its standard library whose result is decided by the code around the call, by code written as text, or by what the code puts in the result later.",
+  "always_plain": [
+    "all", "any", "ascii", "bin", "bool", "bytearray", "bytes", "callable", "chr", "complex", "dir", "float", "format", "hasattr",
+    "hash", "hex", "id", "input", "int", "isinstance", "issubclass", "len", "memoryview", "oct", "open", "ord", "print", "range",
+    "repr", "slice", "str"
+  ],
+  "decided_by_code": [
+    "__import__", "eval", "globals", "locals", "super", "threading.local", "types.SimpleNamespace", "vars"
+  ]
+}

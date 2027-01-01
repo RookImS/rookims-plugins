@@ -48,9 +48,11 @@ pub(in crate::violations) enum UseProblem {
     RaisedTypeNotUsable { name: String, what: String },
     /// 공개 파일에 전용 라이브러리의 타입이 드러난다.
     PrivateLibraryExposed { name: String, library: String, owner: String },
+    /// 공개 파일에서 타입을 적지 않은 것에, 전용 라이브러리로 만든 값이 들어 있다. 그 라이브러리의 타입이 아닐 수도 있다.
+    PrivateLibraryValueExposed { name: String, library: String, owner: String },
     /// 공개 파일이 어느 타입인지 적지 않고 넘긴다.
     UntypedExposed { name: String },
-    /// 공개 파일의 함수가 인자나 반환값의 타입을 적지 않아, 무엇이 드러나는지 알 수 없다.
+    /// 공개 파일의 함수, 필드, 변수가 타입을 적지 않았고 값을 보아도 알 수 없어, 무엇이 드러나는지 모른다.
     TypeNotWritten { name: String },
     /// 어느 경계에도 속하지 않는 파일과 경계에 속한 파일 사이의 사용이라 판정할 수 없다.
     OwnerUnknown { thing: String, unowned: String },

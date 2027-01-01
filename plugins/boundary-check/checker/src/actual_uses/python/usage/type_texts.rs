@@ -59,7 +59,7 @@ impl CodeWalk<'_> {
     pub(super) fn subscript(&mut self, subscript: &ExprSubscript) {
         let inside = if self.place == Place::Type { Place::Type } else { Place::PerhapsType };
         let generic = self.named(&subscript.value);
-        let form = generic.as_ref().and_then(Named::typing_form).map(str::to_owned);
+        let form = generic.as_ref().and_then(Named::typing_name).map(str::to_owned);
         match generic {
             Some(generic) => {
                 let line = self.line(subscript.value.start());
@@ -139,16 +139,15 @@ impl CodeWalk<'_> {
 impl Named {
     /// `typing`에서 온 것이면 거기에서의 이름. 다른 이름으로 불러왔어도(예: `from typing import cast as c`) 같다.
     pub(super) fn typing_name(&self) -> Option<&str> {
-        self.targets.iter().find_map(|target| {
-            let Target::Library(library) = target else { return None };
-            let (module, name) = library.split_once('.')?;
-            TYPING_MODULES.contains(&module).then_some(name)
+        self.targets.iter().find_map(|target| match target {
+            Target::Library(library) => {
+                let (module, name) = library.split_once('.')?;
+                TYPING_MODULES.contains(&module).then_some(name)
+            }
+            // 의존 목록에 적지 않은 라이브러리는 최상위 이름만 안다.
+            Target::Unlisted(module) if TYPING_MODULES.contains(&&**module) => self.names.last().map(String::as_str),
+            _ => None,
         })
-    }
-
-    /// `typing`에서 온 것으로 볼 때의 이름. `typing_extensions`를 의존 목록에 적지 않아 어디에서 온 것인지 모르면, 적힌 이름으로 본다.
-    pub(super) fn typing_form(&self) -> Option<&str> {
-        self.typing_name().or(self.names.last().map(String::as_str))
     }
 
     /// `typing`의 함수이면, 타입을 적는 인자.
@@ -162,15 +161,25 @@ fn parse_type(text: &str) -> Option<Expr> {
     parse_expression(&format!("({text}\n)")).ok().map(Parsed::into_expr)
 }
 
+/// 적힌 타입 `annotation`에 나오는 이름. 문자열로 적은 타입의 안에 나오는 것까지다.
+pub(super) fn names_in_type(annotation: &Expr) -> Vec<Vec<String>> {
+    let mut found = DottedNames::default();
+    found.visit_expr(annotation);
+    found.0
+}
+
 /// 식에 나오는, 점으로 이은 이름.
 #[derive(Default)]
 struct DottedNames(Vec<Vec<String>>);
 
 impl<'a> Visitor<'a> for DottedNames {
     fn visit_expr(&mut self, expr: &'a Expr) {
-        match dotted(expr) {
-            Some(names) => self.0.push(names),
-            None => walk_expr(self, expr),
+        match (dotted(expr), expr) {
+            (Some(names), _) => self.0.push(names),
+            (None, Expr::StringLiteral(text)) => {
+                self.0.extend(parse_type(text.value.to_str()).iter().flat_map(names_in_type));
+            }
+            (None, _) => walk_expr(self, expr),
         }
     }
 }

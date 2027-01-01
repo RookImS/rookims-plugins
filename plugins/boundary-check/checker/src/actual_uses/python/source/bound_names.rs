@@ -93,6 +93,10 @@ impl BoundNames {
         self.origins.get(name).map(Vec::as_slice)
     }
 
+    pub(in crate::actual_uses::python) fn remove(&mut self, name: &str) {
+        self.origins.remove(name);
+    }
+
     /// `name`이라는 픽스처를 정의한 함수의 이름.
     pub(in crate::actual_uses::python) fn fixture(&self, name: &str) -> Option<&str> {
         self.fixtures.get(name).map(String::as_str)

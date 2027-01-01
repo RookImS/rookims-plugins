@@ -50,7 +50,7 @@ fn every_place_of_the_interface_shows_its_types() {
         ("class A:\n    def b(self) -> None:\n        def c(d: int) -> None: self.e: Money = d", &["3 A -> MONEY"]),
         ("class A:\n    class B:\n        c: Money", &["3 A.B -> MONEY"]),
         ("class A:\n    class B: ...\n    def c(self, d: B) -> None: ...", &["3 A.c -> PAY"]),
-        ("class A:\n    B = Money\n    def c(self) -> B: ...", &["3 A.c -> MONEY"]),
+        ("class A:\n    B = Money\n    def c(self) -> B: ...", &["2 A -> MONEY", "3 A.c -> MONEY"]),
         // 필드나 메서드의 이름이 타입의 이름과 같으면, 어노테이션의 이름은 바깥의 타입이다.
         ("class A:\n    Money: Money", &["2 A -> MONEY"]),
         ("class A:\n    Money: Money | None = None", &["2 A -> MONEY"]),
@@ -120,8 +120,14 @@ fn a_name_for_a_type_shows_what_it_stands_for() {
             "A = list['B']\nB = dict[str, 'A | Money']\ndef f() -> A: ...",
             &["1 A -> PAY", "2 B -> MONEY", "2 B -> PAY", "3 f -> PAY"],
         ),
-        ("class A:\n    B = list[Money]\n    def c(self) -> B: ...", &["2 A.B -> MONEY", "3 A.c -> PAY"]),
-        ("class A:\n    class B: ...\n    C = list[B]\n    def d(self) -> C: ...", &["3 A.C -> PAY", "4 A.d -> PAY"]),
+        (
+            "class A:\n    B = list[Money]\n    def c(self) -> B: ...",
+            &["2 A -> MONEY", "2 A.B -> MONEY", "3 A.c -> PAY"],
+        ),
+        (
+            "class A:\n    class B: ...\n    C = list[B]\n    def d(self) -> C: ...",
+            &["3 A -> PAY", "3 A.C -> PAY", "4 A.d -> PAY"],
+        ),
         // 타입으로 쓰는 곳이 없으면 타입인지 알 수 없다.
         ("A = list[Money]", &[]),
     ]);
@@ -183,7 +189,6 @@ fn what_is_not_seen_from_outside_shows_nothing() {
         ("class A:\n    @staticmethod\n    def b(c: Money) -> None: ...", &["3 A.b -> MONEY"]),
         ("def f() -> None:\n    def g(a: Money) -> Money: ...\n    class H:\n        b: Money\n    i: Money", &[]),
         ("_A: Money = x", &[]),
-        ("A = Money()", &[]),
         // `__all__`은 모듈에 바로 정의한 이름만 정한다.
         (
             "__all__ = ['A']\nclass A:\n    class B: ...\n    class _C: ...\n    def d(self, e: B) -> _C: ...",
@@ -281,7 +286,8 @@ fn a_function_that_does_not_write_its_types_is_told_once() {
         ("def f(*a) -> None: ...", true),
         ("def f(**a) -> None: ...", true),
         ("def f(*, a) -> None: ...", true),
-        ("def f(a: int): return a", true),
+        ("def f(a: int): return a", false),
+        ("def f(a: int): return a.b", false),
         ("def f():\n    if x: yield 1", true),
         ("def f(): x = yield", true),
         ("def f() -> int: return 1", false),
@@ -296,7 +302,7 @@ fn a_function_that_does_not_write_its_types_is_told_once() {
         ("def f():\n    'x'\n    raise NotImplementedError('x')", true),
         ("def f(): raise ValueError('x')", false),
         ("def _f(a): return a", false),
-        ("f = lambda a: a", false),
+        ("f = lambda a: a", true),
     ] {
         let told = if expected { vec!["1 f -> not written".to_owned()] } else { vec![] };
         assert_eq!(exposed(code), told, "{code}");
@@ -312,11 +318,12 @@ fn a_function_that_does_not_write_its_types_is_told_once() {
         ("def __init__(self, c: int): ...", false),
         ("def __new__(cls): return 1", false),
         // 언어가 부르더라도 무엇을 주고받을지는 클래스가 정하는 특수 메서드가 많다.
-        ("def __call__(self, c: int): return c", true),
-        ("def __getitem__(self, c: int): return c", true),
+        ("def __call__(self, c: int): return c.d()", false),
+        ("def __call__(self, c: int): return self.gone", true),
+        ("def __getitem__(self, c: int): return self.gone", true),
         ("def __getitem__(self, c) -> int: ...", true),
-        ("def __add__(self, c: int): return c", true),
-        ("def __enter__(self): return self", true),
+        ("def __add__(self, c: int): return self.gone", true),
+        ("def __enter__(self): return self.gone", true),
         ("def __iter__(self): yield 1", true),
         ("def __setitem__(self, c: int, d: int): self.e = d", false),
         // 언어가 정하는 것이면 적지 않아도 안다.
@@ -352,11 +359,31 @@ fn an_error_a_function_raises_itself_is_shown() {
         ("class _E(Exception): ...\ndef f() -> None: raise _E", &["2 f -> PAY (hidden) raised"]),
         ("E = m.NotEnough\ndef f() -> None: raise E()", &["2 f -> MONEY raised"]),
         ("E = (m.NotEnough)\nclass E2(E): ...\ndef f() -> None: raise E2", &["2 E2 -> MONEY", "3 f -> PAY raised"]),
-        // 함수가 돌려준 것과 담아 둔 것은 어떤 타입인지 알 수 없다.
-        ("def f() -> None: raise g()\ndef g() -> int: ...", &[]),
-        ("E = m.NotEnough()\ndef f() -> None: raise E", &[]),
-        ("def f(a: int) -> None: raise a.b", &[]),
-        ("def f() -> None:\n    Money = g()\n    raise Money.Missing", &[]),
+        // 함수가 돌려준 것이나 담아 둔 것을 내면, 그 값을 따라간다.
+        ("def f() -> None: raise g()\ndef g() -> m.NotEnough: ...", &["1 f -> MONEY raised", "2 g -> MONEY"]),
+        ("E = m.NotEnough()\ndef f() -> None: raise E", &["1 E -> MONEY", "2 f -> MONEY raised"]),
+        ("def f() -> None:\n    e = m.NotEnough()\n    raise e", &["3 f -> MONEY raised"]),
+        (
+            "def f() -> None:\n    try: ...\n    except (ValueError, m.NotEnough) as e: raise e",
+            &["3 f -> MONEY raised"],
+        ),
+        ("def f(a: m.NotEnough) -> None: raise a", &["1 f -> MONEY", "1 f -> MONEY raised"]),
+        ("def f(a: int) -> None: raise m.NotEnough(a.b)", &["1 f -> MONEY raised"]),
+        // 알 수 없으면 알 수 없다고 적는다.
+        ("def f(a: Money) -> None: raise a.b", &["1 f -> MONEY", "1 f -> not written raised"]),
+        ("def f(a: t.Iterator[m.NotEnough]) -> None: raise next(a)", &["1 f -> MONEY", "1 f -> not written raised"]),
+        ("def f() -> None: raise Money.Gone()", &["1 f -> not written raised"]),
+        // 클래스의 본문은 함수가 실행되는 동안 실행된다.
+        ("def f() -> None:\n    class A: raise m.NotEnough", &["2 f -> MONEY raised"]),
+        (
+            "def f() -> None:\n    Money = g()\n    raise Money.Missing\ndef g() -> Money: ...",
+            &["3 f -> not written raised", "4 g -> MONEY"],
+        ),
+        ("def f(a: int) -> None: raise a", &[]),
+        // 예외의 클래스를 부르면, 알 수 없는 인자를 넘겨도 그 예외다.
+        ("def f(a: Money) -> None: raise ValueError(a.b)", &["1 f -> MONEY"]),
+        // `@overload`가 따로 있어도, 예외는 구현이 낸다.
+        ("@t.overload\ndef f(a: int) -> int: ...\ndef f(a): raise m.NotEnough", &["3 f -> MONEY raised"]),
         ("def f() -> None: raise ValueError('x')", &[]),
         ("def f() -> None:\n    try: ...\n    except E as e: raise", &[]),
         ("def f() -> None:\n    def g() -> None: raise m.NotEnough", &[]),
@@ -374,6 +401,9 @@ fn a_type_of_a_file_left_out_of_version_control_is_known_by_its_file() {
 
 #[test]
 fn a_type_of_a_library_is_written_like_its_use() {
+    let code = "import json\ndef f(a: str) -> None: raise json.JSONDecodeError(a.b)";
+    let expected = ["1 f -> library json raised", "1 f -> library json.JSONDecodeError raised"];
+    assert_eq!(exposed_by(&found(&[(PAY, code)]), PAY), expected.map(|one| one.replacen('1', "2", 1)));
     let code = "import datetime as dt\nfrom os import PathLike\ndef f(a: dt.datetime, b: PathLike[str]) -> None: ...\n";
     let list = found(&[(PAY, code)]);
     let expected = ["library datetime", "library datetime.datetime", "library os", "library os.PathLike"]
