@@ -42,13 +42,17 @@ pub(in crate::violations) fn problems(
         .collect()
 }
 
-/// 글로 이름만 적은 파일을, 그 글로 통째로 불러오는 것으로 친 사용. 같은 두 파일 사이에 확실한 사용이 있으면 그것으로 판정하므로 뺀다.
+/// 글로 이름만 적은 파일을, 그 글로 통째로 불러오는 것으로 친 사용. 같은 두 파일 사이에 확실한 사용이 있으면 그것으로 판정하므로
+/// 뺀다. 다만 테스트가 쓸 수 있는 파일도 일반 코드는 쓸 수 없을 수 있어, 일반 코드가 적은 이름은 일반 코드의 사용이 있을 때만 뺀다.
 pub(in crate::violations) fn if_loaded(uses: &UseList) -> BTreeSet<FileUse> {
-    let certain: BTreeSet<_> = uses.uses.iter().map(|one| (&one.user, &one.used)).collect();
-    let only_named = uses.mentioned_files.iter().filter(|one| !certain.contains(&(&one.file, &one.mentioned)));
-    only_named
-        .map(|FileMention { file, line, mentioned }| FileUse::new(file.clone(), *line, mentioned.clone(), None))
-        .collect()
+    let certain: BTreeSet<_> = uses.uses.iter().map(|one| (&one.user, &one.used, one.user_is_test)).collect();
+    let is_used_by = |one: &FileMention, is_test| certain.contains(&(&one.file, &one.mentioned, is_test));
+    let is_certain = |one: &FileMention| is_used_by(one, false) || one.user_is_test && is_used_by(one, true);
+    let loaded = |one: &FileMention| {
+        let FileMention { file, line, mentioned, user_is_test } = one.clone();
+        FileUse { user_is_test, ..FileUse::new(file, line, mentioned, None) }
+    };
+    uses.mentioned_files.iter().filter(|one| !is_certain(one)).map(loaded).collect()
 }
 
 impl UsedPair<'_> {

@@ -67,7 +67,7 @@
       {
         "check": "docs/implementation-record.ko.md",
         "part": "'판정에서 정한 것'",
-        "why": "The record says which declarations are stopped because the rules would silently not apply (misnamed or misplaced interface files, nested settings) and that a listed violation may not make a cycle. Changing these checks leaves the stated decision and its reason wrong."
+        "why": "The record says which declarations are stopped because the rules would silently not apply (misnamed or misplaced interface files, nested settings). Changing these checks leaves the stated decision and its reason wrong."
       },
       {
         "check": "docs/implementation-status.ko.md",

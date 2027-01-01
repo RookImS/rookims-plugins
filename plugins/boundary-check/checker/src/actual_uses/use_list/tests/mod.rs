@@ -9,7 +9,10 @@ const LIST: &str = r#"{
     {"user": "app/a.py", "line": 3, "used": "app/x/b.py", "item": {"name": "run", "hidden": false}},
     {"user": "app/a.py", "line": 20, "used": "app/x/b.py", "item": null, "user_is_test": true, "used_is_test": true}
   ],
-  "mentioned_files": [{"file": "app/a.py", "line": 4, "mentioned": "app/x/c.py"}],
+  "mentioned_files": [
+    {"file": "app/a.py", "line": 4, "mentioned": "app/x/c.py"},
+    {"file": "app/a.py", "line": 5, "mentioned": "app/x/c.py", "user_is_test": true}
+  ],
   "libraries": [{"user": "app/a.py", "line": 1, "library": "requests"}],
   "exposed_types": [
     {"file": "app/a.py", "line": 5, "name": "load", "defined": {"file": {"path": "app/x/b.py", "hidden": false}}, "raised": true},

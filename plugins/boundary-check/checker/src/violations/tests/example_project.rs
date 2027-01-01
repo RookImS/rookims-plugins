@@ -142,7 +142,7 @@ pub(super) fn file_use(user: &str, line: u32, name: Option<&str>, used: &str) ->
 }
 
 pub(super) fn file_mention(file: &str, line: u32, mentioned: &str) -> FileMention {
-    FileMention { file: path(file), line: at(line), mentioned: path(mentioned) }
+    FileMention { file: path(file), line: at(line), mentioned: path(mentioned), user_is_test: false }
 }
 
 pub(super) fn codes(found: &[Finding]) -> Vec<&str> {

@@ -1,4 +1,4 @@
-//! 검사 설정에 적은 경로와 경계가 실제로 있고, 목록에 적은 위반이 적어도 되는 것인지 본다.
+//! 검사 설정에 적은 경로와 경계가 실제로 있는지 본다.
 
 use crate::declared_structure::access::structure::Structure;
 use crate::declared_structure::declaration_files::settings::{KnownViolation, SETTINGS_FILE, Settings, UsedThing};
@@ -17,15 +17,7 @@ pub(super) fn problems(files: &ProjectFiles, settings: &Settings, structure: &St
     found.extend(
         settings.split_later.keys().filter_map(|boundary| unknown(structure, "split_later", boundary, boundary)),
     );
-    let mut listed = Vec::new();
-    for violation in &settings.violations {
-        let missing: Vec<ProblemKind> = missing_files(files, violation).collect();
-        if missing.is_empty() {
-            listed.push(violation);
-        }
-        found.extend(missing);
-    }
-    found.extend(listed_violation_cycles(&listed, settings, structure));
+    found.extend(settings.violations.iter().flat_map(|violation| missing_files(files, violation)));
     let unmatched = settings.unmatched_patterns(files.iter()).into_iter();
     found.extend(unmatched.map(|(key, pattern)| ProblemKind::PatternUnmatched { key, pattern }));
     let file = ProjectPath::project().file(SETTINGS_FILE);
@@ -66,29 +58,4 @@ fn missing_files(files: &ProjectFiles, violation: &KnownViolation) -> impl Itera
     written
         .filter(|(_, file)| !files.has_file(file))
         .map(|(key, file)| ProblemKind::PathMissing { key: key.to_owned(), entry: file.to_string() })
-}
-
-/// 목록에 적은 위반을 모두 쓸 수 있다고 쳤을 때 순환에 끼는 것. 순환은 목록에 적어도 허용하지 않는다(규칙 3.5절).
-/// 테스트가 다른 경계를 쓰는 것은 순환으로 치지 않는다.
-fn listed_violation_cycles(listed: &[&KnownViolation], settings: &Settings, structure: &Structure) -> Vec<ProblemKind> {
-    let listed: Vec<(&ProjectPath, &ProjectPath, (ProjectPath, ProjectPath))> = listed
-        .iter()
-        .filter(|violation| !settings.is_test(&violation.user))
-        .filter_map(|violation| match &violation.used {
-            UsedThing::File(used) => Some((&violation.user, used)),
-            UsedThing::Library(_) => None,
-        })
-        .filter_map(|(user, used)| Some((user, used, (structure.owner(user)?.clone(), structure.owner(used)?.clone()))))
-        .collect();
-    let uses: Vec<(ProjectPath, ProjectPath)> = listed.iter().map(|(.., owners)| owners.clone()).collect();
-    let closing = structure.closing_cycles(&uses);
-    listed
-        .into_iter()
-        .zip(closing)
-        .filter(|(_, closes)| *closes)
-        .map(|((user, used, _), _)| ProblemKind::ListedViolationCycle {
-            user: user.to_string(),
-            used: used.to_string(),
-        })
-        .collect()
 }

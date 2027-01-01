@@ -11,7 +11,7 @@ use crate::violations::finding::{Finding, MessageError};
 use crate::violations::judgement::library_uses::PrivateLibraries;
 use crate::violations::judgement::listed_violations::ListedViolations;
 use crate::violations::judgement::use_problem::{FoundUse, UseProblem};
-use crate::violations::judgement::{exposed_types, file_uses, library_uses, list_coverage, states};
+use crate::violations::judgement::{exposed_types, file_uses, library_uses, list_coverage, listed_cycles, states};
 use crate::violations::message_templates::Templates;
 
 /// 어긋난 곳을 모두 찾는다. 막을 것, 판정하지 못한 것, 알릴 것의 차례로, 그 안에서는 파일과 줄의 차례로 돌려준다. `uses`가
@@ -30,8 +30,12 @@ pub fn check(
     let mut found = declaration_findings(&declarations.problems)?;
     if declarations.unreadable().next().is_none() {
         let templates = Templates::load()?;
-        let problems = uses.map(|uses| use_problems(files, declarations, uses, &templates)).transpose()?;
-        for one in problems.into_iter().flatten() {
+        let Declarations { settings, structure, .. } = declarations;
+        let mut problems = listed_cycles::problems(uses, files, settings, structure);
+        if let Some(uses) = uses {
+            problems.extend(use_problems(files, declarations, uses, &templates)?);
+        }
+        for one in problems {
             found.push(templates.finding(one.file, one.line, &one.problem)?);
         }
     }

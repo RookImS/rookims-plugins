@@ -29,6 +29,32 @@ fn codes(user_interface: &str, looks_at_uses: bool) -> Vec<String> {
 }
 
 #[test]
+fn a_listed_violation_is_looked_at_without_the_uses_when_its_files_exist() {
+    for (used, expected) in [
+        ("app/main.py", &["record_missing", "listed_violation_cycle"][..]),
+        ("app/none.py", &["record_missing", "path_missing"]),
+    ] {
+        let listed = format!(
+            "top = 'app'\n[[violations]]\nuser = 'app/user/profile.py'\nused = '{used}'\nreason = 'r'\nfix_when = 'w'\n"
+        );
+        let project = SampleProject::new(&[
+            (SETTINGS_FILE, &listed),
+            ("app/main.py", ""),
+            ("app/user/profile.py", ""),
+            ("app/user/_interface.toml", "role = 'r'"),
+            ("app/_interface.toml", "role = 'r'"),
+        ]);
+        let files = ProjectFiles::scan(project.path(), SETTINGS_FILE).unwrap();
+        let found = check(&files, &Declarations::read(&files).unwrap(), None).unwrap();
+        let mut codes: Vec<&str> = found.iter().map(|finding| finding.code.as_str()).collect();
+        codes.sort_unstable();
+        let mut expected = expected.to_vec();
+        expected.sort_unstable();
+        assert_eq!(codes, expected, "{used}");
+    }
+}
+
+#[test]
 fn uses_are_judged_only_when_every_declaration_can_be_read() {
     assert_eq!(codes("role = 'r'", true), ["record_stale", "not_published"]);
     assert_eq!(codes("role = 'r'", false), ["record_stale"]);

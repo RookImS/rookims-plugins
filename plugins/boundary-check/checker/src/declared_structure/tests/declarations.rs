@@ -107,11 +107,9 @@ fn mistakes() -> Vec<Mistake> {
             vec![(SETTINGS, "boundary_assigned")],
         ),
         one(SETTINGS, violation, "violation_target_unclear"),
-        // 없는 파일을 적은 위반은 그것만 알린다. 순환이 되는지는 파일을 맞게 적은 뒤에 본다.
         one(SETTINGS, &format!("{violation}used = 'app/order/none.py'"), "path_missing"),
         one(SETTINGS, &format!("{violation}used = 'app/order'"), "path_missing"),
         one(SETTINGS, &format!("{}library = 'x'", violation.replace("user_profile", "none")), "path_missing"),
-        one(SETTINGS, &format!("{violation}used = 'app/order/order_service.py'"), "listed_violation_cycle"),
         one(ORDER, "[public.planned]\n'../order/draft.py' = 'd'", "planned_file_exists"),
         (
             vec![

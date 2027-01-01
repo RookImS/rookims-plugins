@@ -91,6 +91,10 @@ pub struct FileMention {
     pub line: NonZeroU32,
     /// 이름이 가리키는 파일.
     pub mentioned: ProjectPath,
+    /// 이름을 적은 코드가 구현 파일 안에 함께 적은 테스트인지. `FileUse`의 것과 같다. 이름은 파일 전체를 가리키므로, 쓰이는 쪽이
+    /// 그런 테스트인지는 적지 않는다.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub user_is_test: bool,
 }
 
 /// 외부 라이브러리를 쓰는 곳.

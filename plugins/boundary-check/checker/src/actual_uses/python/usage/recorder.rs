@@ -148,8 +148,9 @@ impl<'a> Recorder<'a> {
         }
         list.uses.retain(|one| one.used != *user);
         let mentioned = self.mentioned.into_iter().filter(|(mentioned, _)| mentioned != user);
-        list.mentioned_files =
-            mentioned.map(|(mentioned, line)| FileMention { file: user.clone(), line, mentioned }).collect();
+        list.mentioned_files = mentioned
+            .map(|(mentioned, line)| FileMention { file: user.clone(), line, mentioned, user_is_test: false })
+            .collect();
         list.libraries = self
             .libraries
             .into_iter()
