@@ -121,9 +121,16 @@ fn a_directory_with_its_own_marker_is_another_project() {
 
 #[test]
 fn installed_libraries_are_not_the_files_of_the_project() {
-    let project = SampleProject::new(&[("app/main.py", ""), ("env/pyvenv.cfg", ""), ("env/lib/requests/api.py", "")]);
+    let project = SampleProject::new(&[
+        ("app/main.py", ""),
+        ("env/pyvenv.cfg", ""),
+        ("env/lib/requests/api.py", ""),
+        ("vendor/README.md", ""),
+        ("vendor/serde/.cargo-checksum.json", "{}"),
+        ("vendor/serde/src/lib.rs", ""),
+    ]);
     let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
-    assert_eq!(listed(&files), ["app/main.py"]);
+    assert_eq!(listed(&files), ["app/main.py", "vendor/README.md"]);
 }
 
 #[cfg(unix)]

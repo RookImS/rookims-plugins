@@ -140,7 +140,8 @@ pub enum TypeSource {
     },
     /// 외부 라이브러리. 이름은 `LibraryUse`와 같은 것을 쓴다.
     Library(String),
-    /// `any`나 구조를 정하지 않은 `dict`처럼, 어느 타입인지 적지 않았다.
+    /// `any`나 구조를 정하지 않은 `dict`처럼, 어떤 값이든 담도록 언어가 만들어 둔 타입. 라이브러리에 있는 그런 타입은 `Library`로
+    /// 적는다.
     Untyped,
 }
 

@@ -6,6 +6,7 @@
 checker = "규칙 검사기: 프로젝트의 파일을 읽어 디렉터리 경계 규칙에 어긋난 곳을 찾는다"
 "checker/src/actual_uses" = "실제 사용: 코드가 실제로 어느 파일과 라이브러리를 쓰는지 찾는다"
 "checker/src/actual_uses/python" = "Python 코드가 쓰는 것: Python 파일을 읽어, 쓰는 파일과 라이브러리를 찾는다"
+"checker/src/actual_uses/rust" = "Rust 코드가 쓰는 것: Rust 파일을 읽어, 쓰는 파일과 라이브러리, 밖에 드러내는 타입을 찾는다"
 "checker/src/actual_uses/state_names" = "상태의 이름: 코드의 이름이나 문자열이 소유하는 상태를 가리키는지 본다"
 "checker/src/actual_uses/use_list" = "쓰는 것의 목록: 언어마다 찾은 것을 같은 모양으로 적는다"
 "checker/src/declared_structure" = "선언한 구조: 인터페이스 파일과 검사 설정을 읽고, 파일마다 속한 경계와 누가 무엇을 써도 되는지 답한다"
@@ -21,8 +22,10 @@ checker = "규칙 검사기: 프로젝트의 파일을 읽어 디렉터리 경�
 [private_libraries]
 globset = "checker/src/declared_structure"
 ignore = "checker/src/project_files"
+proc_macro2 = "checker/src/actual_uses/rust"
 ruff_python_ast = "checker/src/actual_uses/python"
 ruff_python_parser = "checker/src/actual_uses/python"
 ruff_python_stdlib = "checker/src/actual_uses/python"
 ruff_source_file = "checker/src/actual_uses/python"
 ruff_text_size = "checker/src/actual_uses/python"
+syn = "checker/src/actual_uses/rust"

@@ -6,8 +6,7 @@ use std::num::NonZeroU32;
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
 use ruff_python_ast::{
-    Comprehension, ElifElseClause, Expr, FStringPartRef, InterpolatedStringElement, MatchCase, Stmt, StmtAssign,
-    StmtClassDef, StmtFunctionDef, TypeParam, UnaryOp,
+    Comprehension, ElifElseClause, Expr, MatchCase, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, TypeParam, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextSize};
 
@@ -17,6 +16,7 @@ use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Or
 use crate::actual_uses::python::source::source_file::SourceFile;
 use crate::actual_uses::python::usage::places::Place;
 use crate::actual_uses::python::usage::recorder::{FileFindings, Recorder};
+use crate::actual_uses::python::usage::text_names::text_naming_no_code;
 use crate::actual_uses::state_names::named_states::StateNames;
 
 /// 다른 이름을 대입한 이름을 따라가는 깊이. `x = x.y`처럼 자기를 가리키는 것에서 멈추게 한다.
@@ -333,20 +333,11 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
         if inside != self.place {
             return self.visit_in(inside, expr);
         }
+        if let Some(text) = text_naming_no_code(expr) {
+            self.recorder.text(line, &text);
+        }
         match expr {
-            Expr::FString(text) => {
-                let parts = text.value.iter().map(|part| match part {
-                    FStringPartRef::Literal(literal) => literal.value.to_string(),
-                    FStringPartRef::FString(one) => with_gaps(&one.elements),
-                });
-                self.recorder.text(line, &parts.collect::<String>());
-                self.placed(Place::Inspected, |walk| walk_expr(walk, expr));
-            }
-            Expr::TString(text) => {
-                let parts = text.value.iter().map(|one| with_gaps(&one.elements));
-                self.recorder.text(line, &parts.collect::<String>());
-                walk_expr(self, expr);
-            }
+            Expr::FString(_) => self.placed(Place::Inspected, |walk| walk_expr(walk, expr)),
             Expr::Subscript(subscript) => self.subscript(subscript),
             Expr::Call(call) => {
                 let function = self.named(&call.func);
@@ -389,13 +380,4 @@ fn is_read(expr: &Expr) -> bool {
         Expr::Attribute(attribute) => attribute.ctx.is_load(),
         _ => true,
     }
-}
-
-/// 값을 끼워 넣는 문자열에서, 끼워 넣는 자리를 `{}`로 바꾼 글.
-fn with_gaps(elements: &[InterpolatedStringElement]) -> String {
-    let text = |element: &InterpolatedStringElement| match element {
-        InterpolatedStringElement::Literal(literal) => literal.value.to_string(),
-        InterpolatedStringElement::Interpolation(_) => "{}".to_owned(),
-    };
-    elements.iter().map(text).collect()
 }

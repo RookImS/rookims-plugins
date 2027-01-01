@@ -3,15 +3,30 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use super::support::{allows, interface, path};
-use crate::declared_structure::access::structure::{Refusal, Scope, Structure};
-use crate::declared_structure::declaration_files::interface::Interface;
-use crate::declared_structure::declaration_files::settings::Settings;
-use crate::declared_structure::declaration_problem::ProblemKind;
-use crate::declared_structure::overview::structure_record;
-use crate::project_files::project_path::ProjectPath;
+use boundary_check::declared_structure::access::structure::{Refusal, Scope, Structure};
+use boundary_check::declared_structure::declaration_files::interface::Interface;
+use boundary_check::declared_structure::declaration_files::settings::Settings;
+use boundary_check::declared_structure::declaration_problem::ProblemKind;
+use boundary_check::declared_structure::overview::structure_record;
+use boundary_check::project_files::project_path::ProjectPath;
 
-const RULES: &str = include_str!("../../../../docs/directory-boundary-rules.ko.md");
+const RULES: &str = include_str!("../../../docs/directory-boundary-rules.ko.md");
+
+fn path(text: &str) -> ProjectPath {
+    ProjectPath::parse(text).unwrap()
+}
+
+/// 형식이 맞는 인터페이스 파일을 읽는다.
+fn interface(directory: &str, text: &str) -> Interface {
+    let (interface, problems) = Interface::parse(&path(directory), text).unwrap();
+    assert_eq!(problems, [], "{directory}");
+    interface
+}
+
+/// `user` 파일에서 `used` 파일을 쓸 수 있는지.
+fn allows(structure: &Structure, user: &ProjectPath, used: &ProjectPath) -> bool {
+    structure.refusal(structure.owner(user).unwrap(), used).is_none()
+}
 
 /// 문서의 구조 그림 하나. 파일은 이름만으로 찾는다. 그림에 이름이 같은 파일은 없다.
 struct Drawing {

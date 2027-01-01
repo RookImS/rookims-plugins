@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use crate::actual_uses::python::python_uses;
+use crate::actual_uses::rust::rust_uses;
 use crate::actual_uses::use_list::uses::UseList;
 use crate::project_files::files::ProjectFiles;
 
@@ -10,5 +11,7 @@ use crate::project_files::files::ProjectFiles;
 /// 읽지 못하는 언어의 파일은 `read_files`에 나오지 않는다.
 #[must_use]
 pub fn uses_in_code(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
-    python_uses::uses(files, states)
+    let mut list = python_uses::uses(files, states);
+    list.extend(rust_uses::uses(files, states));
+    list
 }

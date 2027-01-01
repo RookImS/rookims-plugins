@@ -271,6 +271,18 @@ fn a_type_in_a_public_file_must_be_usable_by_its_users() {
     assert_eq!(findings(&UseList { uses: [test].into(), exposed_types, ..sound() }, ""), []);
 }
 
+#[test]
+fn a_boundary_that_must_not_use_the_file_is_not_asked_to_use_its_types() {
+    let (shipping, service) = ("app/order/shipping/shipping_service.py", "app/order/payment/payment_service.py");
+    let defined = TypeSource::File { path: path("app/order/payment/payment_result.py"), hidden: false };
+    let uses = [file_use(shipping, 1, Some("pay"), service)].into();
+    let list = UseList { uses, exposed_types: [exposed_type(service, defined)].into(), ..sound() };
+    assert_eq!(codes(&findings(&list, "")), ["not_declared"]);
+    // 목록에 적어 통과시킨 위반이어도 같다.
+    let listed = format!("[[violations]]\nuser = '{shipping}'\nused = '{service}'\nreason = 'r'\nfix_when = 'f'\n");
+    assert_eq!(findings(&list, &listed), []);
+}
+
 fn exposed_type(exposing: &str, defined: TypeSource) -> ExposedType {
     ExposedType { file: path(exposing), line: at(5), name: "pay".to_owned(), defined, raised: false }
 }

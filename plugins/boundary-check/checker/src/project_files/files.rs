@@ -1,6 +1,6 @@
 //! 프로젝트에 있는 파일의 목록과, 그 파일을 읽고 쓰는 함수. 디스크와 git은 이 파일에서만 다룬다.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -8,11 +8,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ignore::WalkBuilder;
+use serde::Deserialize;
 
 use crate::project_files::project_path::ProjectPath;
 
-/// Python의 가상 환경을 담은 디렉터리에 있는 파일. 그 디렉터리의 코드는 설치한 라이브러리다.
-const ENVIRONMENT_FILE: &str = "pyvenv.cfg";
+/// 프로젝트 안에 설치한 라이브러리를 알아보는 방법. 형식이 틀리면 비어 있게 되는데, 그러지 않는지는 테스트가 본다.
+#[derive(Default, Deserialize)]
+struct InstalledLibraries {
+    /// 라이브러리를 설치한 도구와, 그 도구가 라이브러리의 디렉터리에 남기는 파일의 이름.
+    markers: BTreeMap<String, String>,
+}
 
 /// git에 저장소가 어디인지 알려 주는 환경 변수. git 훅에서 실행하면 그 훅의 저장소가 적혀 있어, 디렉터리의 위치로 저장소를 찾지
 /// 못한다.
@@ -53,7 +58,7 @@ impl fmt::Display for FileError {
 
 impl std::error::Error for FileError {}
 
-/// 프로젝트 하나의 파일. 버전 관리에서 뺀 파일, `.git`, Python의 가상 환경, 심볼릭 링크는 목록에 넣지 않는다. `.gitignore`의 패턴은
+/// 프로젝트 하나의 파일. 버전 관리에서 뺀 파일, `.git`, 설치한 라이브러리, 심볼릭 링크는 목록에 넣지 않는다. `.gitignore`의 패턴은
 /// git이 아직 관리하지 않는 파일에만 적용되므로, 패턴에 맞아도 이미 관리하는 파일은 목록에 있다.
 #[derive(Debug)]
 pub struct ProjectFiles {
@@ -165,13 +170,17 @@ impl ProjectFiles {
                 }
             }
         }
-        let below = |marker: &str| -> BTreeSet<ProjectPath> {
-            let marked = files.iter().filter(|path| path.file_name() == marker).filter_map(ProjectPath::parent);
+        let below = |markers: &[&str]| -> BTreeSet<ProjectPath> {
+            let marked =
+                files.iter().filter(|path| markers.contains(&path.file_name())).filter_map(ProjectPath::parent);
             marked.filter(|directory| *directory != ProjectPath::project()).collect()
         };
-        let (separate_projects, environments) = (below(project_marker), below(ENVIRONMENT_FILE));
+        let installed: InstalledLibraries =
+            serde_json::from_str(include_str!("installed_libraries.json")).unwrap_or_default();
+        let installed: Vec<&str> = installed.markers.values().map(String::as_str).collect();
+        let (separate_projects, libraries) = (below(&[project_marker]), below(&installed));
         let is_left_out =
-            |directory: &ProjectPath| separate_projects.contains(directory) || environments.contains(directory);
+            |directory: &ProjectPath| separate_projects.contains(directory) || libraries.contains(directory);
         files.listed.retain(|path| !path.ancestors().any(|above| is_left_out(&above)));
         files.separate_projects = separate_projects;
         Ok(files)

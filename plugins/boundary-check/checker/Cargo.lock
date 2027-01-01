@@ -99,7 +99,6 @@ dependencies = [
  "globset",
  "ignore",
  "proc-macro2",
- "quote",
  "ruff_python_ast",
  "ruff_python_parser",
  "ruff_python_stdlib",

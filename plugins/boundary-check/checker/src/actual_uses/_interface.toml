@@ -10,3 +10,5 @@ hides = "어떤 분석기로 코드를 어떻게 읽는지"
 [relations]
 "python -> state_names" = "코드에 상태의 이름이 나오는지 본다"
 "python -> use_list" = "찾은 것을 목록의 모양으로 적는다"
+"rust -> state_names" = "코드에 상태의 이름이 나오는지 본다"
+"rust -> use_list" = "찾은 것을 목록의 모양으로 적는다"

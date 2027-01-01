@@ -45,6 +45,7 @@ fn a_name_that_is_no_word_is_looked_for_in_every_text() {
         ("file: data/cache.json", "log('cannot read data/cache.json yet')", Some(1)),
         ("file: data/cache.json", "open('metadata/cache.json')", None),
         ("key: session:", "get(f'session:{user}')", Some(1)),
+        ("key: session:", "get(b'session:' + user)", Some(1)),
         ("table: order_items", "log('order_items is empty')", Some(1)),
     ] {
         assert_eq!(line_of(state, code), expected, "{state}: {code}");
