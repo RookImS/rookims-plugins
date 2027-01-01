@@ -2,6 +2,7 @@
 
 pub mod files;
 pub mod project_path;
+mod repositories;
 
 #[cfg(test)]
 pub(crate) mod tests;
