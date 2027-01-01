@@ -1,0 +1,37 @@
+{
+  "crates": ["std", "core"],
+  "crates_to_declare": ["alloc", "proc_macro", "test"],
+  "prelude": [
+    "Send", "Sized", "Sync", "Unpin", "Copy", "Clone", "Drop", "Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce",
+    "drop", "align_of", "align_of_val", "size_of", "size_of_val",
+    "AsMut", "AsRef", "From", "Into", "TryFrom", "TryInto",
+    "DoubleEndedIterator", "ExactSizeIterator", "Extend", "IntoIterator", "Iterator", "FromIterator", "Future", "IntoFuture",
+    "Option", "None", "Some", "Result", "Err", "Ok",
+    "Debug", "Default", "Eq", "Hash", "Ord", "PartialEq", "PartialOrd",
+    "ToOwned", "Box", "String", "ToString", "Vec",
+    "assert", "assert_eq", "assert_ne", "cfg", "cfg_select", "column", "compile_error", "concat", "concat_bytes",
+    "const_format_args", "dbg", "debug_assert", "debug_assert_eq", "debug_assert_ne", "env", "eprint", "eprintln", "file", "format",
+    "format_args", "include", "include_bytes", "include_str", "is_x86_feature_detected", "line", "log_syntax", "matches",
+    "module_path", "option_env", "panic", "print", "println", "stringify", "thread_local", "todo", "trace_macros", "try",
+    "unimplemented", "unreachable", "vec", "write", "writeln",
+    "derive", "global_allocator", "test", "bench", "test_case", "cfg_accessible", "cfg_eval", "derive_const", "alloc_error_handler"
+  ],
+  "types": [
+    "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+    "f16", "f32", "f64", "f128"
+  ],
+  "types_for_any_value": ["std::any::Any", "core::any::Any"],
+  "attributes": [
+    "cfg", "cfg_attr", "test", "ignore", "should_panic", "derive", "automatically_derived", "macro_export", "macro_use",
+    "proc_macro", "proc_macro_derive", "proc_macro_attribute", "allow", "expect", "warn", "deny", "forbid", "deprecated",
+    "must_use", "link", "link_name", "link_ordinal", "no_link", "repr", "crate_type", "no_main", "export_name", "link_section",
+    "no_mangle", "used", "crate_name", "inline", "cold", "naked", "no_builtins", "target_feature", "track_caller",
+    "instruction_set", "doc", "no_std", "no_core", "no_implicit_prelude", "path", "recursion_limit", "type_length_limit",
+    "panic_handler", "global_allocator", "windows_subsystem", "feature", "non_exhaustive", "debugger_visualizer",
+    "collapse_debuginfo"
+  ],
+  "tools": ["clippy", "rustfmt", "diagnostic", "miri", "rust_analyzer", "rustdoc"],
+  "loading_macros": ["include", "include_str", "include_bytes"],
+  "environment_macros": ["env", "option_env"],
+  "quoting_macros": ["quote", "quote_spanned", "parse_quote", "parse_quote_spanned", "stringify"]
+}

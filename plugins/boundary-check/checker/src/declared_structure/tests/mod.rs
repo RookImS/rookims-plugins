@@ -4,5 +4,4 @@ mod declaration_files;
 mod declarations;
 mod overview;
 mod random_structures;
-mod rules_document;
 mod support;

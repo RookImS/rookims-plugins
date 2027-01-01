@@ -30,11 +30,6 @@ pub(super) fn structure(interfaces: &[(&str, &str)]) -> Structure {
     Structure::new(top, read, BTreeMap::new())
 }
 
-/// `user` 파일에서 `used` 파일을 쓸 수 있는지.
-pub(super) fn allows(structure: &Structure, user: &ProjectPath, used: &ProjectPath) -> bool {
-    structure.refusal(structure.owner(user).unwrap(), used).is_none()
-}
-
 /// 선언을 읽어 볼 임시 프로젝트.
 pub(super) struct Project(SampleProject);
 

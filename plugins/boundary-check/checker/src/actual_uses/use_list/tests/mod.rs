@@ -36,13 +36,6 @@ fn a_list_reads_back_as_it_was_written() {
 }
 
 #[test]
-fn the_example_in_the_readme_is_a_list() {
-    let (_, after) = include_str!("../../../../../README.ko.md").split_once("```json\n").unwrap();
-    let (example, _) = after.split_once("```").unwrap();
-    UseList::from_json(example).unwrap();
-}
-
-#[test]
 fn the_order_and_the_repeats_of_a_list_mean_nothing() {
     let list = UseList::from_json(LIST).unwrap();
     let again = LIST.replace(

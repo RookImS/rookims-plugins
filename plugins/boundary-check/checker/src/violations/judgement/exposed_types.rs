@@ -35,7 +35,8 @@ pub(in crate::violations) fn problems<'a>(
         .collect()
 }
 
-/// `file`을 쓰는 경계. 파일을 연 경계(공개했거나 재공개한 경계)의 바로 상위는 언제든 쓸 수 있으므로, 지금 쓰지 않아도 넣는다.
+/// `file`을 쓰는 경계. 쓰면 안 되는데 쓰는 경계는 그 사용을 따로 알리므로 넣지 않는다. 파일을 연 경계(공개했거나 재공개한
+/// 경계)의 바로 상위는 언제든 쓸 수 있으므로, 지금 쓰지 않아도 넣는다.
 /// 진입점은 밖에서 부르는 것이라 지금 쓰는 경계만 본다.
 fn boundaries_using<'a>(
     file: &'a ProjectPath,
@@ -43,7 +44,8 @@ fn boundaries_using<'a>(
     structure: &'a Structure,
 ) -> BTreeSet<&'a ProjectPath> {
     let Some(owner) = structure.owner(file) else { return BTreeSet::new() };
-    let now = uses.iter().filter(|one| one.used == *file).filter_map(|one| structure.owner(&one.user));
+    let users = uses.iter().filter(|one| one.used == *file).filter_map(|one| structure.owner(&one.user));
+    let now = users.filter(|user| structure.refusal(user, file).is_none());
     let above = structure.opened_by(file).filter_map(|opened| structure.parent(opened));
     let always = above.filter(|_| !structure.is_entry_point(file));
     now.chain(always).filter(|boundary| *boundary != owner).collect()

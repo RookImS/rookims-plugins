@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
-use ruff_python_ast::{Expr, ExprCall};
+use ruff_python_ast::{Expr, ExprCall, FStringPartRef, InterpolatedStringElement, InterpolatedStringElements};
 use ruff_text_size::Ranged;
 
 use crate::actual_uses::python::libraries::known_libraries::is_standard;
@@ -143,6 +143,33 @@ impl CodeWalk<'_> {
         if targets.iter().all(|target| matches!(target, Target::Defined { .. } | Target::Module(_))) {
             self.record(line, targets);
         }
+    }
+}
+
+/// 코드의 이름은 적지 않지만 상태의 이름은 적을 수 있는 글. 실행해야 정해지는 것과 바이트 문자열이며, 값을 끼워 넣는 자리는 `{}`로
+/// 바꾼다.
+pub(super) fn text_naming_no_code(expr: &Expr) -> Option<String> {
+    let with_gaps = |elements: &InterpolatedStringElements| -> String {
+        let text = |element: &InterpolatedStringElement| match element {
+            InterpolatedStringElement::Literal(literal) => literal.value.to_string(),
+            InterpolatedStringElement::Interpolation(_) => "{}".to_owned(),
+        };
+        elements.iter().map(text).collect()
+    };
+    match expr {
+        Expr::FString(text) => {
+            let part = |part: FStringPartRef| match part {
+                FStringPartRef::Literal(literal) => literal.value.to_string(),
+                FStringPartRef::FString(one) => with_gaps(&one.elements),
+            };
+            Some(text.value.iter().map(part).collect())
+        }
+        Expr::TString(text) => Some(text.value.iter().map(|one| with_gaps(&one.elements)).collect()),
+        Expr::BytesLiteral(text) => {
+            let bytes: Vec<u8> = text.value.bytes().collect();
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        }
+        _ => None,
     }
 }
 

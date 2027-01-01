@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 
 use crate::actual_uses::python::names::definitions::{Definitions, Target};
 use crate::actual_uses::python::names::module_files::Module;
-use crate::actual_uses::python::usage::state_names::StateNames;
+use crate::actual_uses::state_names::named_states::StateNames;
 use crate::actual_uses::use_list::uses::{
     FileMention, FileUse, LibraryUse, StateMention, Unresolved, UseList, UsedItem,
 };

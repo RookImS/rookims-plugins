@@ -23,6 +23,7 @@ similar_names = "allow"
 clap = { version = "4.6.10", features = ["derive"] }
 globset = "0.4.22"
 ignore = "0.4.35"
+proc-macro2 = { version = "1.0.113", features = ["span-locations"] }
 ruff_python_ast = "0.0.25"
 ruff_python_parser = "0.0.25"
 ruff_python_stdlib = "0.0.25"
@@ -31,12 +32,10 @@ ruff_text_size = "0.0.25"
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = { version = "3.2.0", default-features = false, features = ["deserialize"] }
 serde_json = "1.0.157"
+syn = { version = "3.0.12", features = ["full", "visit"] }
 toml = "1.2.3"
 
 [dev-dependencies]
 fastrand = "2.5.0"
-proc-macro2 = { version = "1.0.113", features = ["span-locations"] }
-quote = "1.0.42"
 strum = { version = "0.28.0", features = ["derive"] }
-syn = { version = "3.0.12", features = ["full", "visit"] }
 tempfile = "3.27.0"

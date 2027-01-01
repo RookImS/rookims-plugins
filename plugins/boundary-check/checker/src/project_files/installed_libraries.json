@@ -1,0 +1,7 @@
+{
+  "$comment": "The file each tool leaves in a directory that holds the code of an installed library. files.rs leaves such directories out of the project.",
+  "markers": {
+    "Cargo, `cargo vendor`": ".cargo-checksum.json",
+    "Python, a virtual environment": "pyvenv.cfg"
+  }
+}

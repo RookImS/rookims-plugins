@@ -1,0 +1,9 @@
+role = "Rust 코드가 쓰는 것: Rust 파일을 읽어, 쓰는 파일과 라이브러리, 밖에 드러내는 타입을 찾는다"
+hides = "어떤 분석기로 읽는지, `Cargo.toml`과 `mod`로 이어진 모듈을 어떻게 찾고 이름이 정의된 파일을 어떻게 따라가는지"
+
+[public]
+"rust_uses.rs" = "프로젝트의 Rust 파일이 쓰는 것을 사용 목록으로 돌려주는 함수"
+
+[private_libraries]
+"proc_macro2" = "매크로가 받은 글자와, 읽은 자리의 줄 번호"
+"syn" = "Rust 파일을 구문 트리로 읽는다"

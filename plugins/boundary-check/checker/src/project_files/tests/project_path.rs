@@ -30,6 +30,22 @@ fn text_that_cannot_point_inside_the_project_is_refused() {
 }
 
 #[test]
+fn text_written_for_other_tools_is_read_as_the_system_reads_it() {
+    let app = path("app");
+    for text in ["order/", "order//", ".//order", "../app//order/", "order/./", "order\\", "..\\app/order"] {
+        assert_eq!(app.join_loosely(text), Some(path("app/order")), "{text:?}");
+    }
+    for text in ["", ".", "./", ".\\"] {
+        assert_eq!(app.join_loosely(text), Some(app.clone()), "{text:?}");
+    }
+    // `~`를 홈 디렉터리로 바꾸는 것은 셸이다.
+    assert_eq!(app.join_loosely("~/order"), Some(path("app/~/order")));
+    for outside in ["/order/", "\\order", "../../order", "..\\..\\order"] {
+        assert_eq!(app.join_loosely(outside), None, "{outside:?}");
+    }
+}
+
+#[test]
 fn containment_follows_whole_names() {
     assert!(path("app/order").contains(&path("app/order")));
     assert!(path("app/order").contains(&path("app/order/payment/fee.py")));

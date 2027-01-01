@@ -1,11 +1,10 @@
 //! 구현 현황 문서에 기준 문서의 항목과 검사기가 알리는 종류가 빠짐없이 있는지 본다. 적힌 내용이 맞는지는 알 수 없다.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::violations::message_templates::Templates;
-
-const CHECKS: &str = include_str!("../../../../docs/who-checks.ko.md");
-const STATUS: &str = include_str!("../../../../docs/implementation-status.ko.md");
+const CHECKS: &str = include_str!("../../../docs/who-checks.ko.md");
+const MESSAGES: &str = include_str!("../../src/violations/messages.json");
+const STATUS: &str = include_str!("../../../docs/implementation-status.ko.md");
 
 /// `section` 제목부터 다음 큰 제목 전까지의 줄.
 fn lines<'a>(document: &'a str, section: &str) -> Vec<&'a str> {
@@ -59,8 +58,8 @@ fn the_status_has_a_row_for_each_principle_and_each_means() {
 
 #[test]
 fn the_status_names_every_kind_of_finding_and_no_other() {
-    let templates = Templates::load().unwrap();
-    let kinds: BTreeSet<&str> = templates.codes().map(String::as_str).collect();
+    let messages: BTreeMap<String, serde_json::Value> = serde_json::from_str(MESSAGES).unwrap();
+    let kinds: BTreeSet<&str> = messages.keys().map(String::as_str).filter(|code| !code.starts_with('$')).collect();
     // 홀수 번째 조각이 백틱 안의 글이다.
     let named: BTreeSet<&str> = STATUS.split('`').skip(1).step_by(2).collect();
     let is_kind = |name: &&&str| name.contains('_') && name.chars().all(|one| one.is_ascii_lowercase() || one == '_');
