@@ -62,7 +62,9 @@ cd plugins/boundary-check/checker
 cargo build --release
 ```
 
-아래의 명령은 이 실행 파일이 `PATH`에 있을 때를 기준으로 적었다. 검사할 프로젝트가 git 저장소 안에 있으면 git도 필요하다. 어떤 파일을 관리하는지 git에 물어, 그 파일을 빠짐없이 검사하기 때문이다.
+아래의 명령은 `plugins/boundary-check/bin/`이 `PATH`에 있을 때를 기준으로 적었다. 그 안의 `boundary-check`가 빌드한 검사기를 찾아 실행한다. 환경 변수 `CARGO_TARGET_DIR`로 정한 곳에 빌드했으면 그곳에서 먼저 찾고, 검사기가 없으면 빌드하는 방법을 알리며 종료 코드 127로 끝난다. 플러그인을 켠 세션에서는 Claude가 셸에서 바로 `boundary-check`를 실행할 수 있다.
+
+검사할 프로젝트가 git 저장소 안에 있으면 git도 필요하다. 어떤 파일을 관리하는지 git에 물어, 그 파일을 빠짐없이 검사하기 때문이다.
 
 ## 프로젝트에 적용하기
 1. 프로젝트 디렉터리에 검사 설정 `boundary-check.toml`을 만들고, `top = "app"`처럼 최상위 경계로 볼 디렉터리를 적는다. 나머지는 규칙 문서의 2.4절에 있다.

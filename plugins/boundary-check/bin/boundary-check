@@ -1,0 +1,26 @@
+#!/bin/sh
+# 만들어 둔 검사기를 찾아 실행한다. 인자, 표준 입출력, 종료 코드는 검사기의 것을 그대로 잇는다.
+#
+# 훅, 스킬, Claude의 셸은 모두 이 명령으로 검사기를 부르므로, 검사기를 구하는 방법이 바뀌면 이 파일만 고친다.
+# 검사기는 cargo가 결과를 두는 곳에서 찾는다: CARGO_TARGET_DIR을 정했으면 그곳, 그다음은 checker/target/이다.
+# 찾지 못하면 종료 코드 127로 끝난다. 검사기는 이 값으로 끝나지 않는다.
+
+command=$0
+while [ -L "$command" ]; do # 다른 곳에 걸어 둔 링크로 불렀으면 원래 파일의 자리에서 찾는다
+    link=$(readlink "$command")
+    case $link in
+        /*) command=$link ;;
+        *) command=$(dirname "$command")/$link ;;
+    esac
+done
+plugin=$(CDPATH= cd "$(dirname "$command")/.." && pwd -P) || exit 127
+
+for target in "${CARGO_TARGET_DIR:-}" "$plugin/checker/target"; do
+    checker=$target/release/boundary-check
+    if [ -n "$target" ] && [ -f "$checker" ] && [ -x "$checker" ]; then
+        exec "$checker" "$@"
+    fi
+done
+
+echo "boundary-check: the checker is not built. Run \`cargo build --release\` in $plugin/checker" >&2
+exit 127

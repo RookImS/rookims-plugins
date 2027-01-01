@@ -1,0 +1,5 @@
+role = "검사기 명령: 만들어 둔 검사기를 찾아 실행한다"
+hides = "검사기를 어디에서 어떻게 구하는지"
+
+[public.entry_points]
+"boundary-check" = "훅, 스킬, Claude의 셸이 명령으로 실행한다"

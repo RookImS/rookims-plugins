@@ -6,6 +6,10 @@
       "root": "plugins/relations-check",
       "extraPaths": ["plugins/relations-check/scripts"],
       "pythonVersion": "3.9"
+    },
+    {
+      "root": "plugins/boundary-check/tests",
+      "pythonVersion": "3.9"
     }
   ]
 }
