@@ -233,7 +233,13 @@ impl<'a> Definitions<'a> {
             Origin::Code => [here(true)].into(),
             Origin::Value => [here(false)].into(),
             Origin::Module(module) => [self.module(file, module)].into(),
-            Origin::Member { from, name } => self.step(self.module(file, from), name, seen),
+            Origin::Member { from, name } => {
+                let from = self.module(file, from);
+                match self.own_submodule(file, &from, name) {
+                    Some(module) => [Target::Module(module)].into(),
+                    None => self.step(from, name, seen),
+                }
+            }
             Origin::Alias(names) => {
                 let mut targets = self.find(&Module::File(file.clone()), &names[0], seen);
                 for attribute in &names[1..] {
@@ -249,6 +255,14 @@ impl<'a> Definitions<'a> {
                 if targets.is_empty() { [here(false)].into() } else { targets }
             }
         }
+    }
+
+    /// 패키지의 파일 `file`이 자기 하위 모듈에 다른 이름만 붙인 것이면(예: `from . import calc as _calc`) 그 하위 모듈. 붙인 이름은, 하위
+    /// 모듈의 이름을 나중에 `import *`로 다시 묶어도 그대로다.
+    fn own_submodule(&self, file: &ProjectPath, from: &Target, name: &str) -> Option<Module> {
+        let is_own = matches!(from, Target::Module(Module::File(from)) if from == file);
+        let is_named = self.names(file).is_some_and(|names| names.get(name).is_some());
+        self.modules.submodule(file, name).filter(|_| is_own && !is_named)
     }
 
     /// `target`의 속성 `name`이 가리키는 것. 값의 속성은 이름을 따라가서 알 수 있는 것이 아니므로 그 값 그대로 둔다.
@@ -294,6 +308,9 @@ impl<'a> Definitions<'a> {
 
     /// `file`이 이름을 밝히지 않고 묶은 `name`이 가리키는 것. 패키지의 하위 모듈이거나, `import *`로 가져온 모듈이 내보내는 이름이다. 하위
     /// 모듈을 불러오면 Python이 그 이름을 패키지에 묶는다.
+    ///
+    /// 둘의 이름이 같으면 나중에 묶은 것이 남는다. 하위 모듈의 안에서 가져온 것은 언제나 하위 모듈을 불러온 다음에 묶이므로 그것을 고른다. 다른
+    /// 모듈에서 가져온 것은 어느 쪽이 나중인지 여기에서 알 수 없어 하위 모듈을 고른다.
     fn unnamed<'n>(
         &self,
         file: &ProjectPath,
@@ -301,14 +318,13 @@ impl<'a> Definitions<'a> {
         name: &str,
         seen: &mut Seen,
     ) -> BTreeSet<Target> {
-        if let Some(module) = self.modules.submodule(file, name) {
-            return [Target::Module(module)].into();
-        }
+        let submodule = self.modules.submodule(file, name);
+        let is_last = |module: &Module| submodule.as_ref().is_none_or(|submodule| submodule.contains(module));
         let mut found = BTreeSet::new();
         let mut from_libraries = BTreeSet::new();
         for star in stars {
             match self.module(file, star) {
-                Target::Module(module) if self.exports(&module, name) => {
+                Target::Module(module) if is_last(&module) && self.exports(&module, name) => {
                     let targets = self.find(&module, name, seen).into_iter();
                     found.extend(targets.filter(|target| !matches!(target, Target::Unknown { .. })));
                 }
@@ -318,7 +334,11 @@ impl<'a> Definitions<'a> {
                 _ => {}
             }
         }
-        if found.is_empty() { from_libraries } else { found }
+        match submodule {
+            Some(module) if found.is_empty() => [Target::Module(module)].into(),
+            None if found.is_empty() => from_libraries,
+            _ => found,
+        }
     }
 
     /// 버전 관리에서 뺀 파일(예: 생성한 코드)은 목록에 없지만 디스크에 있을 수 있다. 위쪽 디렉터리를 기준으로, 패키지가

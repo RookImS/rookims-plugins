@@ -35,8 +35,8 @@ pub(in crate::violations) fn problems(
     pairs
         .into_iter()
         .filter_map(|(pair, places)| {
-            let problem = pair.problem(&places, settings, structure)?;
-            let line = places.iter().map(|place| place.line.get()).min();
+            let (problem, wrong_places) = pair.problem(places, settings, structure)?;
+            let line = wrong_places.iter().map(|place| place.line.get()).min();
             Some((pair.used.clone(), FoundUse { file: pair.user.clone(), line, problem }))
         })
         .collect()
@@ -56,23 +56,29 @@ pub(in crate::violations) fn if_loaded(uses: &UseList) -> BTreeSet<FileUse> {
 }
 
 impl UsedPair<'_> {
-    /// `places`에서 쓰는 것이 규칙에 어긋나면 그 까닭.
-    fn problem(&self, places: &[&FileUse], settings: &Settings, structure: &Structure) -> Option<UseProblem> {
-        let thing = || thing(places, self.used);
+    /// `places`에서 쓰는 것이 규칙에 어긋나면 그 까닭과, `places` 가운데 어긋난 곳.
+    fn problem<'a>(
+        &self,
+        places: Vec<&'a FileUse>,
+        settings: &Settings,
+        structure: &Structure,
+    ) -> Option<(UseProblem, Vec<&'a FileUse>)> {
+        // 파일을 쓸 수 없으면 쓰는 곳이 모두 어긋난 곳이다.
+        let thing = thing(&places, self.used);
         if settings.is_experiment(self.user) {
             return None;
         }
         if settings.is_experiment(self.used) {
-            return Some(UseProblem::UsesExperiment { thing: thing() });
+            return Some((UseProblem::UsesExperiment { thing }, places));
         }
         if self.used_is_test {
-            return (!self.user_is_test).then(|| UseProblem::UsesTest { thing: thing() });
+            return (!self.user_is_test).then_some((UseProblem::UsesTest { thing }, places));
         }
         let (user_owner, owner) = match (structure.owner(self.user), structure.owner(self.used)) {
             (None, None) => return None,
             (Some(user_owner), Some(owner)) => (user_owner, owner),
-            (None, Some(_)) => return Some(owner_unknown(thing(), self.user)),
-            (Some(_), None) => return Some(owner_unknown(thing(), self.used)),
+            (None, Some(_)) => return Some((owner_unknown(thing, self.user), places)),
+            (Some(_), None) => return Some((owner_unknown(thing, self.used), places)),
         };
         if user_owner == owner || settings.is_hidden_relation_test(self.user) {
             return None;
@@ -80,19 +86,26 @@ impl UsedPair<'_> {
         let refused = if self.user_is_test {
             // 테스트는 다른 경계가 공개한 것을 선언 없이 쓴다.
             let private = !structure.is_published(self.used);
-            private.then(|| UseProblem::TestUsesPrivate { thing: thing(), owner: owner.to_string() })
+            private.then(|| UseProblem::TestUsesPrivate { thing, owner: owner.to_string() })
         } else {
             let refusal = structure.refusal(user_owner, self.used);
-            refusal.map(|refusal| refused(thing(), structure, user_owner, owner, refusal))
+            refusal.map(|refusal| refused(thing, structure, user_owner, owner, refusal))
         };
-        refused.or_else(|| self.hidden_name_used(places, owner))
+        match refused {
+            Some(problem) => Some((problem, places)),
+            None => self.hidden_name_used(places, owner),
+        }
     }
 
-    fn hidden_name_used(&self, places: &[&FileUse], owner: &ProjectPath) -> Option<UseProblem> {
-        let is_hidden = |place: &&FileUse| place.item.as_ref().is_some_and(|item| item.hidden);
-        let hidden: Vec<&FileUse> = places.iter().copied().filter(is_hidden).collect();
-        (!hidden.is_empty())
-            .then(|| UseProblem::HiddenNameUsed { thing: thing(&hidden, self.used), owner: owner.to_string() })
+    /// 쓸 수 있는 파일에서 숨긴 이름을 쓰면, 그 문제와 그 이름을 쓴 곳.
+    fn hidden_name_used<'a>(
+        &self,
+        mut places: Vec<&'a FileUse>,
+        owner: &ProjectPath,
+    ) -> Option<(UseProblem, Vec<&'a FileUse>)> {
+        places.retain(|place| place.item.as_ref().is_some_and(|item| item.hidden));
+        let problem = || UseProblem::HiddenNameUsed { thing: thing(&places, self.used), owner: owner.to_string() };
+        (!places.is_empty()).then(problem).map(|problem| (problem, places))
     }
 }
 

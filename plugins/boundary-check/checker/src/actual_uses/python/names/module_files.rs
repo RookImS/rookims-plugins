@@ -21,6 +21,14 @@ pub(in crate::actual_uses::python) enum Module {
     Folder(ProjectPath),
 }
 
+impl Module {
+    /// `other`가 이 모듈이거나, 이 패키지의 안에 있는지.
+    pub(super) fn contains(&self, other: &Self) -> bool {
+        let (Self::File(place) | Self::Folder(place)) = other;
+        self == other || submodules(self).is_some_and(|directory| directory.contains(place))
+    }
+}
+
 /// 이름 하나의 모듈을 바로 담은 디렉터리. 그 이름을 불러올 때 기준으로 삼을 만한 곳이다.
 #[derive(Clone)]
 pub(super) struct Holder {

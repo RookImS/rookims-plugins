@@ -96,6 +96,41 @@ fn a_package_can_name_the_modules_it_loads() {
 }
 
 #[test]
+fn a_name_taken_from_inside_a_submodule_replaces_the_submodule() {
+    let modules = [
+        ("app/fee.py", "def fee(): ...\ndef _rate(): ..."),
+        ("app/calc/__init__.py", ""),
+        ("app/calc/sums.py", "def calc(): ..."),
+        ("app/other.py", "def fee(): ..."),
+    ];
+    let list = |files: &[(&str, &str)]| found(&[&modules, files].concat());
+    for (code, name, expected) in [
+        // 모듈을 불러와 묶은 다음, 거기에서 가져온 이름을 묶는다.
+        ("from .fee import *", "fee", "2 app/fee.py fee"),
+        ("from . import fee\nfrom .fee import *", "fee", "2 app/fee.py fee"),
+        ("from .calc.sums import *", "calc", "2 app/calc/sums.py calc"),
+        // 가져오지 않았으면 모듈이다.
+        ("from .fee import _rate", "fee", "2 app/fee.py"),
+        // 다른 모듈에서 가져온 것과는 어느 쪽을 나중에 묶는지 알 수 없다.
+        ("from .other import *\nfrom .fee import _rate", "fee", "2 app/fee.py"),
+    ] {
+        let user = format!("import app\nrun(app.{name})");
+        let list = list(&[("app/__init__.py", code), ("app/main.py", &user)]);
+        assert_eq!(used_by(&list, "app/main.py"), [expected], "{code}");
+    }
+    for (code, expected) in [
+        ("from .fee import *\nfee()", "2 app/fee.py fee"),
+        // 모듈에 먼저 붙여 둔 다른 이름은 그대로 모듈을 가리킨다.
+        ("from . import fee as _fee\nfrom .fee import *\n_fee._rate()", "3 app/fee.py _rate (hidden)"),
+        // 다른 모듈에서 가져왔거나 패키지가 직접 묶은 이름이면 그것이다.
+        ("from .other import fee as total\ntotal()", "1 app/other.py fee"),
+        ("from .other import fee\nfrom . import fee as total\ntotal()", "1 app/other.py fee"),
+    ] {
+        assert_eq!(used_by(&list(&[("app/__init__.py", code)]), "app/__init__.py"), [expected], "{code}");
+    }
+}
+
+#[test]
 fn a_builtin_is_not_taken_for_a_module_of_the_same_name() {
     let filter = ("app/filter.py", "def keep(): ...\ndef _internal(): ...");
     let (rows, compat) = (("app/list/rows.py", ""), ("app/compat.py", "def input(): ..."));
