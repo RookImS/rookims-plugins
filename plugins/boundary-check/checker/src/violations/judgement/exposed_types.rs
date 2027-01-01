@@ -18,7 +18,7 @@ pub(in crate::violations) fn problems<'a>(
 ) -> Vec<(&'a TypeSource, FoundUse)> {
     // 테스트와 실험용 코드에는 3.4절을 적용하지 않는다. 직접 고치지 않는 코드는 무엇을 쓰고 밖에 무엇을 드러내는지 본다(규칙 3.7절).
     let judged = |file: &ProjectPath| !settings.is_experiment(file) && !settings.is_test(file);
-    let used_now: Vec<&FileUse> = uses.uses.iter().filter(|one| judged(&one.user)).collect();
+    let used_now: Vec<&FileUse> = uses.uses.iter().filter(|one| judged(&one.user) && !one.user_is_test).collect();
     uses.exposed_types
         .iter()
         .filter(|exposed| structure.is_published(&exposed.file) && judged(&exposed.file))

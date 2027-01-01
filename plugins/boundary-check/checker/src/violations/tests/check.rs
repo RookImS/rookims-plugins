@@ -22,10 +22,36 @@ fn codes(user_interface: &str, looks_at_uses: bool) -> Vec<String> {
     let files = ProjectFiles::scan(project.path(), SETTINGS_FILE).unwrap();
     let path = |text: &str| ProjectPath::parse(text).unwrap();
     let (main, hash) = (path("app/main.py"), path("app/user/password_hash.py"));
-    let one = FileUse { user: main.clone(), line: NonZeroU32::MIN, used: hash.clone(), item: None };
+    let one = FileUse::new(main.clone(), NonZeroU32::MIN, hash.clone(), None);
     let list = UseList { read_files: [main, hash].into(), uses: [one].into(), ..UseList::default() };
     let found = check(&files, &Declarations::read(&files).unwrap(), looks_at_uses.then_some(&list)).unwrap();
     found.into_iter().map(|finding| finding.code).collect()
+}
+
+#[test]
+fn a_listed_violation_is_looked_at_without_the_uses_when_its_files_exist() {
+    for (used, expected) in [
+        ("app/main.py", &["record_missing", "listed_violation_cycle"][..]),
+        ("app/none.py", &["record_missing", "path_missing"]),
+    ] {
+        let listed = format!(
+            "top = 'app'\n[[violations]]\nuser = 'app/user/profile.py'\nused = '{used}'\nreason = 'r'\nfix_when = 'w'\n"
+        );
+        let project = SampleProject::new(&[
+            (SETTINGS_FILE, &listed),
+            ("app/main.py", ""),
+            ("app/user/profile.py", ""),
+            ("app/user/_interface.toml", "role = 'r'"),
+            ("app/_interface.toml", "role = 'r'"),
+        ]);
+        let files = ProjectFiles::scan(project.path(), SETTINGS_FILE).unwrap();
+        let found = check(&files, &Declarations::read(&files).unwrap(), None).unwrap();
+        let mut codes: Vec<&str> = found.iter().map(|finding| finding.code.as_str()).collect();
+        codes.sort_unstable();
+        let mut expected = expected.to_vec();
+        expected.sort_unstable();
+        assert_eq!(codes, expected, "{used}");
+    }
 }
 
 #[test]

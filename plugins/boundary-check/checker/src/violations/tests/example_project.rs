@@ -138,11 +138,11 @@ pub(super) fn mention(file: &str, line: u32, state: &str) -> StateMention {
 
 pub(super) fn file_use(user: &str, line: u32, name: Option<&str>, used: &str) -> FileUse {
     let item = name.map(|name| UsedItem { name: name.to_owned(), hidden: name.starts_with('_') });
-    FileUse { user: path(user), line: at(line), used: path(used), item }
+    FileUse::new(path(user), at(line), path(used), item)
 }
 
 pub(super) fn file_mention(file: &str, line: u32, mentioned: &str) -> FileMention {
-    FileMention { file: path(file), line: at(line), mentioned: path(mentioned) }
+    FileMention { file: path(file), line: at(line), mentioned: path(mentioned), user_is_test: false }
 }
 
 pub(super) fn codes(found: &[Finding]) -> Vec<&str> {

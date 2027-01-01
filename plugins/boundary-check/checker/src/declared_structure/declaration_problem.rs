@@ -75,8 +75,6 @@ pub enum ProblemKind {
     BoundaryAssigned { entry: String },
     /// 고치지 못한 위반에 쓰이는 것을 적지 않았거나 둘 다 적었다.
     ViolationTargetUnclear { number: String },
-    /// 목록에 적은 위반이 경계 사이의 순환을 만든다.
-    ListedViolationCycle { user: String, used: String },
     /// 구조 기록이 없다.
     RecordMissing {},
     /// 구조 기록이 인터페이스 파일과 다르다.

@@ -68,6 +68,8 @@ pub(in crate::violations) enum UseProblem {
     FilesNotRead { files: String },
     /// 이런 종류의 파일은 하나도 읽지 않았다. 코드가 아닐 수 있다.
     KindsNotRead { kinds: String },
+    /// 목록에 적은 위반이 경계 사이에 순환을 만든다.
+    ListedViolationCycle { user: String, used: String },
     /// 목록에 적은 위반이 더는 없다.
     ListedViolationGone { user: String, used: String },
     /// 전용으로 적은 라이브러리를 아무도 쓰지 않는다.

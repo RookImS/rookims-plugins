@@ -1,6 +1,6 @@
 //! 규칙 문서 2.1절의 구조에서, 코드가 쓰는 것을 규칙대로 판정하는지 본다.
 
-use crate::actual_uses::use_list::uses::{ExposedType, TypeSource, UseList};
+use crate::actual_uses::use_list::uses::{ExposedType, FileMention, FileUse, TypeSource, UseList};
 use crate::violations::finding::FindingKind;
 use crate::violations::tests::example_project::{
     at, codes, file_mention, file_use, findings, library, mention, path, sound, unresolved,
@@ -57,6 +57,37 @@ fn each_use_is_judged_by_the_boundary_and_the_kind_of_code() {
         let uses = UseList { uses: [file_use(user, 1, Some("name"), used)].into(), ..sound() };
         assert_eq!(codes(&findings(&uses, "")), expected.as_slice(), "{user} -> {used}");
     }
+}
+
+#[test]
+fn a_test_written_inside_a_code_file_follows_the_rules_for_tests() {
+    let (shipping, payment) = ("app/order/shipping/shipping_service.py", "app/order/payment/payment_service.py");
+    let fee = "app/order/payment/fee_calculator.py";
+    let code = |used: &str| file_use(shipping, 4, Some("pay"), used);
+    let test = |used: &str| FileUse { user_is_test: true, ..file_use(shipping, 9, Some("pay"), used) };
+    let in_test = |one: FileUse| FileUse { used_is_test: true, ..one };
+    for (uses, expected) in [
+        (vec![code(payment)], vec![(4, "not_declared")]),
+        (vec![test(payment)], vec![]),
+        (vec![test(fee)], vec![(9, "test_uses_private")]),
+        (vec![test("app/lab/new_order.py")], vec![(9, "uses_experiment")]),
+        // 비공개 파일에 있어도, 쓰는 것이 테스트에 정의된 것이면 테스트끼리 쓰는 것이다.
+        (vec![in_test(test(fee))], vec![]),
+        (vec![in_test(code(payment))], vec![(4, "uses_test")]),
+        // 같은 파일의 나머지 코드는 그대로 판정한다.
+        (vec![code(payment), test(payment)], vec![(4, "not_declared")]),
+        (vec![code(fee), test(fee), in_test(test(fee))], vec![(4, "not_published"), (9, "test_uses_private")]),
+    ] {
+        let found = findings(&UseList { uses: uses.iter().cloned().collect(), ..sound() }, "");
+        let found: Vec<(u32, &str)> = found.iter().map(|one| (one.line.unwrap(), one.code.as_str())).collect();
+        assert_eq!(found, expected, "{uses:?}");
+    }
+    // 검사 설정에 테스트로 적은 파일이면 표시가 있든 없든 같으므로, 한 번만 알린다.
+    let listed = "tests/payment/test_payment.py";
+    let plain = file_use(listed, 3, Some("f"), "app/user/password_hash.py");
+    let marked = FileUse { user_is_test: true, line: at(7), ..plain.clone() };
+    let found = findings(&UseList { uses: [plain, marked].into(), ..sound() }, "");
+    assert_eq!((codes(&found), found[0].line), (vec!["test_uses_private"], Some(3)));
 }
 
 #[test]
@@ -120,6 +151,29 @@ fn a_file_that_is_used_for_certain_is_not_reported_again_for_its_name() {
     };
     let found = findings(&list, "");
     assert_eq!((codes(&found), found[0].line), (vec!["not_published"], Some(9)));
+}
+
+#[test]
+fn a_file_named_by_a_test_is_judged_as_if_the_test_loads_it() {
+    let (shipping, payment) = ("app/order/shipping/shipping_service.py", "app/order/payment/payment_service.py");
+    let fee = "app/order/payment/fee_calculator.py";
+    let named = |used: &str, user_is_test| FileMention { user_is_test, ..file_mention(shipping, 4, used) };
+    let used = |used: &str, user_is_test| FileUse { user_is_test, ..file_use(shipping, 9, Some("pay"), used) };
+    for (mentioned, uses, expected) in [
+        (named(payment, false), vec![], vec![(4, "named_file_not_usable")]),
+        (named(payment, true), vec![], vec![]),
+        (named(fee, true), vec![], vec![(4, "named_file_not_usable")]),
+        // 테스트가 쓰는 것이 확실해도, 일반 코드가 적은 이름은 따로 판정한다.
+        (named(payment, false), vec![used(payment, true)], vec![(4, "named_file_not_usable")]),
+        (named(fee, true), vec![used(fee, true)], vec![(9, "test_uses_private")]),
+        // 일반 코드가 쓰는 것이 확실하면, 테스트가 적은 이름은 더 볼 것이 없다.
+        (named(fee, true), vec![used(fee, false)], vec![(9, "not_published")]),
+    ] {
+        let list = UseList { mentioned_files: [mentioned].into(), uses: uses.into_iter().collect(), ..sound() };
+        let found = findings(&list, "");
+        let found: Vec<_> = found.iter().map(|one| (one.line.unwrap(), one.code.as_str())).collect();
+        assert_eq!(found, expected, "{list:?}");
+    }
 }
 
 #[test]
@@ -211,6 +265,10 @@ fn a_type_in_a_public_file_must_be_usable_by_its_users() {
         let list = UseList { uses, exposed_types: [exposed].into(), ..sound() };
         assert_eq!(codes(&findings(&list, "")), expected.as_slice(), "{case}");
     }
+    // 구현 파일 안의 테스트는 드러난 타입을 받는 쪽으로 세지 않는다.
+    let test = FileUse { user_is_test: true, ..file_use("app/order/order_service.py", 1, Some("pay"), webhook) };
+    let exposed_types = [exposed_type(webhook, file(fee))].into();
+    assert_eq!(findings(&UseList { uses: [test].into(), exposed_types, ..sound() }, ""), []);
 }
 
 fn exposed_type(exposing: &str, defined: TypeSource) -> ExposedType {
@@ -282,6 +340,35 @@ fn a_listed_violation_passes_until_it_is_gone() {
     let mut unclear = sound();
     unclear.unresolved.insert(unresolved(order, 8));
     assert_eq!(codes(&findings(&unclear, &by_file)), ["unresolved"]);
+}
+
+#[test]
+fn a_listed_violation_may_not_make_a_cycle_unless_only_tests_cause_it() {
+    let (profile, validator) = ("app/user/user_profile.py", "app/order/validators/amount_validator.py");
+    let listed =
+        |user: &str| format!("[[violations]]\nuser = '{user}'\nused = '{validator}'\nreason = 'r'\nfix_when = 'w'\n");
+    let used = |user_is_test| FileUse { user_is_test, ..file_use(profile, 1, Some("check"), validator) };
+    let named = |user_is_test| FileMention { user_is_test, ..file_mention(profile, 2, validator) };
+    for (uses, mentioned_files, makes_cycle) in [
+        (vec![used(false)], vec![], true),
+        (vec![used(true)], vec![], false),
+        (vec![used(false), used(true)], vec![], true),
+        (vec![], vec![named(true)], false),
+        (vec![], vec![named(false)], true),
+        (vec![used(true)], vec![named(false)], true),
+    ] {
+        let (uses, mentioned_files) = (uses.into_iter().collect(), mentioned_files.into_iter().collect());
+        let list = UseList { uses, mentioned_files, ..sound() };
+        let expected: &[&str] = if makes_cycle { &["listed_violation_cycle"] } else { &[] };
+        assert_eq!(codes(&findings(&list, &listed(profile))), expected, "{list:?}");
+    }
+    // 쓰는 곳을 찾지 못했으면 테스트인지 알 수 없어, 일반 코드의 위반으로 본다.
+    let found = findings(&sound(), &listed(profile));
+    assert_eq!(codes(&found), ["listed_violation_cycle", "listed_violation_gone"]);
+
+    let test = "tests/payment/test_payment.py";
+    let list = UseList { uses: [file_use(test, 1, Some("check"), validator)].into(), ..sound() };
+    assert_eq!(findings(&list, &listed(test)), []);
 }
 
 #[test]
