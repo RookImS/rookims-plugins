@@ -64,6 +64,52 @@ fn a_package_offers_its_names_before_its_modules() {
 }
 
 #[test]
+fn a_package_can_name_the_modules_it_loads() {
+    let order = ("app/order/__init__.py", "def place(): ...\ndef _internal(): ...");
+    let inside = "3 app/order/__init__.py _internal (hidden)";
+    for (loading, first) in [
+        ("from .order import *", vec![]),
+        ("from .order import place", vec!["1 app/order/__init__.py place"]),
+        ("from app.order import place", vec!["1 app/order/__init__.py place"]),
+        ("import app.order", vec![]),
+    ] {
+        let code = format!("{loading}\ndef run():\n    order._internal()");
+        let list = found(&[order, ("app/__init__.py", &code), ("app/main.py", "import app\napp.order._internal()")]);
+        assert_eq!(unresolved(&list), Vec::<String>::new(), "{loading}");
+        assert_eq!(used_by(&list, "app/__init__.py"), [&first[..], &[inside]].concat(), "{loading}");
+        assert_eq!(used_by(&list, "app/main.py"), ["2 app/order/__init__.py _internal (hidden)"], "{loading}");
+    }
+    let used = |file: &str, code: &str| used_by(&found(&[order, (file, code)]), file);
+    assert_eq!(used("app/__init__.py", "import app.order\nrun(order)"), ["1 app/order/__init__.py"]);
+    // 이름을 밝혀 묶은 것이 먼저다.
+    assert_eq!(used("app/__init__.py", "def run(order): order._internal()"), Vec::<String>::new());
+    assert_eq!(used("app/__init__.py", "order = load()\norder._internal()"), Vec::<String>::new());
+    // 패키지가 아닌 모듈에는 옆에 있는 모듈의 이름이 묶이지 않는다.
+    assert_eq!(used("app/main.py", "order._internal()"), Vec::<String>::new());
+    // 라이브러리가 내보내는 이름은 알 수 없으므로, 프로젝트에 있는 것이 먼저다.
+    let list = found(&[order, ("app/__init__.py", "from tkinter import *\norder.place()\nButton()")]);
+    assert_eq!(used_by(&list, "app/__init__.py"), ["2 app/order/__init__.py place"]);
+    assert_eq!(libraries_of(&list, "app/__init__.py"), ["tkinter", "tkinter.Button"]);
+}
+
+#[test]
+fn a_builtin_is_not_taken_for_a_module_of_the_same_name() {
+    let filter = ("app/filter.py", "def keep(): ...\ndef _internal(): ...");
+    let (rows, compat) = (("app/list/rows.py", ""), ("app/compat.py", "def input(): ..."));
+    let used = |code: &str| {
+        let list = found(&[filter, rows, compat, ("app/__init__.py", code)]);
+        assert_eq!(unresolved(&list), Vec::<String>::new(), "{code}");
+        used_by(&list, "app/__init__.py")
+    };
+    assert_eq!(used("def pick(names: list[str]): return list(filter(None, names))"), Vec::<String>::new());
+    assert_eq!(used("filter.__name__\nlist.append\nfilter.missing"), Vec::<String>::new());
+    // 그 모듈에 있는 이름을 가져가면 모듈이다.
+    assert_eq!(used("from .filter import *\nfilter._internal()"), ["2 app/filter.py _internal (hidden)"]);
+    // `import *`로 가져온 것은 내장된 것을 가린다.
+    assert_eq!(used("from .compat import *\ninput()"), ["2 app/compat.py input"]);
+}
+
+#[test]
 fn a_file_is_taken_before_a_folder_of_the_same_name() {
     let files = [("tool.py", "def f(): ..."), ("tool/data.py", ""), ("main.py", "from tool import f")];
     assert_eq!(used_by(&found(&files), "main.py"), ["1 tool.py f"]);

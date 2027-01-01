@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ruff_python_stdlib::builtins::is_python_builtin;
 use ruff_python_stdlib::sys::is_known_standard_library;
 use serde::Deserialize;
 use serde_json::Value;
@@ -11,7 +12,7 @@ use crate::actual_uses::python::libraries::requirement::{names_in_import_comment
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
 
-/// 표준 라이브러리의 모듈을 찾아볼 Python 3의 버전. 나중에 없어지거나 새로 생긴 모듈도 있어 여러 버전을 함께 본다.
+/// 표준 라이브러리의 모듈과 내장된 이름을 찾아볼 Python 3의 버전. 나중에 없어지거나 새로 생긴 것도 있어 여러 버전을 함께 본다.
 const MINOR_VERSIONS: std::ops::RangeInclusive<u8> = 7..=15;
 /// pip의 requirements 파일은 이름이 정해져 있지 않지만, 파일이나 디렉터리의 이름에 이 말을 넣는 것이 관례다.
 const REQUIREMENTS: &str = "requirements";
@@ -133,6 +134,11 @@ fn inside<'v>(outer: &'v Value, name: &str) -> Vec<&'v Value> {
 /// 표준 라이브러리의 모듈인지. `name`은 최상위 이름이다. `__future__`도 표준 라이브러리에 있지만 분석기의 목록에는 없다.
 pub(in crate::actual_uses::python) fn is_standard(name: &str) -> bool {
     name == "__future__" || MINOR_VERSIONS.into_iter().any(|version| is_known_standard_library(version, name))
+}
+
+/// 불러오지 않아도 쓸 수 있는, 언어에 내장된 이름인지(예: `filter`).
+pub(in crate::actual_uses::python) fn is_builtin(name: &str) -> bool {
+    MINOR_VERSIONS.into_iter().any(|version| is_python_builtin(name, version, false))
 }
 
 /// 대소문자와 `-`, `_`, `.`을 구분하지 않게 바꾼 이름. 패키지 저장소도 이렇게 이름을 비교한다.

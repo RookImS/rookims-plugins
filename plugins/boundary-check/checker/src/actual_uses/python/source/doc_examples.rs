@@ -3,8 +3,8 @@
 
 use std::num::NonZeroU32;
 
-use ruff_python_ast::{Stmt, StringLiteral, StringLiteralValue};
-use ruff_text_size::TextSize;
+use ruff_python_ast::{ExprStringLiteral, Stmt, StringLiteral};
+use ruff_text_size::{Ranged, TextSize};
 
 use crate::actual_uses::python::source::outline::{Definition, Outline};
 use crate::actual_uses::python::source::source_file::SourceFile;
@@ -27,34 +27,36 @@ pub(in crate::actual_uses::python) fn doc_examples(source: &SourceFile, outline:
 }
 
 /// 모듈, 클래스, 함수의 `body`에 적은 docstring.
-fn docstring(body: &[Stmt]) -> Option<&StringLiteralValue> {
-    Some(&body.first()?.as_expr_stmt()?.value.as_string_literal_expr()?.value)
+fn docstring(body: &[Stmt]) -> Option<&ExprStringLiteral> {
+    body.first()?.as_expr_stmt()?.value.as_string_literal_expr()
 }
 
-fn read(source: &SourceFile, docstring: &StringLiteralValue) -> Vec<SourceFile> {
-    let written = written(docstring.to_str());
+fn read(source: &SourceFile, docstring: &ExprStringLiteral) -> Vec<SourceFile> {
+    let written = written(docstring.value.to_str());
     if written.is_empty() {
         return vec![];
     }
-    let lines = lines(source, docstring);
+    let lines = prompt_lines(source, docstring);
     let run = written.into_iter().filter(|(_, code)| !is_skipped(code));
-    run.filter_map(|(at, code)| {
-        let line = lines.iter().take(at + 1).rev().find_map(|line| *line)?;
+    run.filter_map(|(before, code)| {
+        // `>`를 이스케이프로 적으면 파일에는 `>>>`가 없다.
+        let line = lines.get(before).copied().unwrap_or_else(|| source.line(docstring.start()));
         SourceFile::parse(source.path.clone(), code, line).ok()
     })
     .collect()
 }
 
-/// `docstring`에 적은 예시마다, 첫 줄의 차례와 코드. `...`으로 시작하는 줄은 예시의 바로 아래에 있을 때만 이어지는 코드다. 나머지는 실행한
-/// 결과나 설명이다.
+/// `docstring`에 적은 예시마다, 그보다 앞에 나온 `>>>`의 수와 코드. `...`으로 시작하는 줄은 예시의 바로 아래에 있을 때만 이어지는 코드다.
+/// 나머지는 실행한 결과나 설명이다.
 fn written(docstring: &str) -> Vec<(usize, String)> {
     let mut found: Vec<(usize, String)> = Vec::new();
+    let mut before = 0;
     let mut is_open = false;
-    for (at, line) in docstring.lines().enumerate() {
+    for line in docstring.lines() {
         let line = line.trim_start();
         let more = if is_open { code_after(CONTINUED, line) } else { None };
         if let Some(code) = code_after(PROMPT, line) {
-            found.push((at, code.to_owned()));
+            found.push((before, code.to_owned()));
             is_open = true;
         } else if let (Some(code), Some((_, example))) = (more, found.last_mut()) {
             example.push('\n');
@@ -62,8 +64,22 @@ fn written(docstring: &str) -> Vec<(usize, String)> {
         } else {
             is_open = false;
         }
+        before += line.matches(PROMPT).count();
     }
     found
+}
+
+/// `docstring`에 나오는 `>>>`마다, 파일의 몇째 줄에 있는지.
+///
+/// 값의 줄과 파일의 줄은 다를 수 있다. 줄 끝의 `\`는 값에서 줄을 잇고, `\n` 같은 이스케이프는 줄을 나눈다. 그래서 줄을 세지 않고, 값과 파일에서
+/// 차례가 같은 `>>>`를 찾는다.
+fn prompt_lines(source: &SourceFile, docstring: &ExprStringLiteral) -> Vec<NonZeroU32> {
+    let parts = docstring.value.iter().map(StringLiteral::content_range);
+    let prompts = parts.flat_map(|range| {
+        let text = source.text(range);
+        text.match_indices(PROMPT).map(move |(at, _)| range.start() + TextSize::of(&text[..at]))
+    });
+    prompts.map(|at| source.line(at)).collect()
 }
 
 /// `line`이 `prompt`로 시작하면, 그 뒤에 적은 코드. 둘 사이에는 빈칸을 하나 두어야 한다.
@@ -76,36 +92,4 @@ fn code_after<'t>(prompt: &str, line: &'t str) -> Option<&'t str> {
 fn is_skipped(code: &str) -> bool {
     let directives = code.lines().filter_map(|line| line.rsplit_once('#')?.1.trim_start().strip_prefix("doctest:"));
     directives.flat_map(|options| options.split([' ', ','])).any(|option| option == "+SKIP")
-}
-
-/// `docstring`의 줄마다, 첫 글자가 파일의 몇째 줄에 있는지. 빈 줄이면 없다. 끝에 `\`를 적어 이은 줄처럼, 값의 줄과 파일의 줄은 다를 수 있다.
-fn lines(source: &SourceFile, docstring: &StringLiteralValue) -> Vec<Option<NonZeroU32>> {
-    let mut lines = vec![None];
-    for part in docstring {
-        let mut starts = line_starts(part, source).into_iter().map(|start| Some(source.line(start?)));
-        // 나눠 적은 문자열은 앞 문자열의 마지막 줄에 이어진다.
-        let joined = lines.pop().flatten().or(starts.next().flatten());
-        lines.extend([joined].into_iter().chain(starts));
-    }
-    lines
-}
-
-/// 문자열 `part`의 값에 있는 줄마다, 첫 글자가 파일에서 있는 자리.
-fn line_starts(part: &StringLiteral, source: &SourceFile) -> Vec<Option<TextSize>> {
-    let range = part.content_range();
-    let is_escape = |letter| letter == '\\' && !part.flags.prefix().is_raw();
-    let mut starts = vec![];
-    let mut start = None;
-    let mut letters = source.text(range).char_indices().peekable();
-    while let Some((at, letter)) = letters.next() {
-        let escaped = if is_escape(letter) { letters.next().map(|(_, escaped)| escaped) } else { None };
-        match (letter, escaped) {
-            ('\n', _) | (_, Some('n')) => starts.push(start.take()),
-            (_, Some('\r')) => drop(letters.next_if(|(_, next)| *next == '\n')),
-            (_, Some('\n')) => {}
-            _ => start = start.or(TextSize::try_from(at).ok().map(|at| range.start() + at)),
-        }
-    }
-    starts.push(start);
-    starts
 }

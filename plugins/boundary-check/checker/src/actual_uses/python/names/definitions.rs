@@ -187,13 +187,12 @@ impl<'a> Definitions<'a> {
         if !seen.insert((module.clone(), name.to_owned())) {
             return BTreeSet::new();
         }
-        let child =
-            || submodules(module).and_then(|directory| self.modules.child(&directory, name)).map(Target::Module);
         let file = match module {
             Module::File(file) => file,
             Module::Folder(folder) => {
+                let child = self.modules.child(folder, name).map(Target::Module);
                 let library = || self.library_part(folder, name).map(Target::Library);
-                return [child().or_else(library).unwrap_or_else(|| undefined(name, module))].into();
+                return [child.or_else(library).unwrap_or_else(|| undefined(name, module))].into();
             }
         };
         let Some(names) = self.names.get(file) else {
@@ -204,10 +203,7 @@ impl<'a> Definitions<'a> {
             found.extend(self.follow(file, name, origin, seen));
         }
         if found.is_empty() {
-            found.extend(child());
-        }
-        if found.is_empty() {
-            found = self.through_stars(file, names, name, seen);
+            found = self.unnamed(file, &names.stars, name, seen);
         }
         if found.is_empty() {
             found.insert(if names.get("__getattr__").is_some() {
@@ -277,21 +273,31 @@ impl<'a> Definitions<'a> {
         targets
     }
 
-    /// `file`에서 `names`를 묶은 범위의 `import *`로 가져온 `name`이 가리키는 것.
-    pub(in crate::actual_uses::python) fn starred(
+    /// `file`에 적었지만 이름을 밝혀 묶은 범위가 없는 `name`이 가리키는 것. `stars`는 거기에서 볼 수 있는 `import *`의 모듈이다.
+    pub(in crate::actual_uses::python) fn unbound<'n>(
         &self,
         file: &ProjectPath,
-        names: &BoundNames,
+        stars: impl IntoIterator<Item = &'n ModuleName>,
         name: &str,
     ) -> BTreeSet<Target> {
-        self.through_stars(file, names, name, &mut Seen::new())
+        self.unnamed(file, stars, name, &mut Seen::new())
     }
 
-    /// `import *`로 가져온 모듈 가운데 `name`을 내보내는 것에서 찾는다.
-    fn through_stars(&self, file: &ProjectPath, names: &BoundNames, name: &str, seen: &mut Seen) -> BTreeSet<Target> {
+    /// `file`이 이름을 밝히지 않고 묶은 `name`이 가리키는 것. 패키지의 하위 모듈이거나, `import *`로 가져온 모듈이 내보내는 이름이다. 하위
+    /// 모듈을 불러오면 Python이 그 이름을 패키지에 묶는다.
+    fn unnamed<'n>(
+        &self,
+        file: &ProjectPath,
+        stars: impl IntoIterator<Item = &'n ModuleName>,
+        name: &str,
+        seen: &mut Seen,
+    ) -> BTreeSet<Target> {
+        if let Some(module) = self.modules.submodule(file, name) {
+            return [Target::Module(module)].into();
+        }
         let mut found = BTreeSet::new();
         let mut from_libraries = BTreeSet::new();
-        for star in &names.stars {
+        for star in stars {
             match self.module(file, star) {
                 Target::Module(module) if self.exports(&module, name) => {
                     let targets = self.find(&module, name, seen).into_iter();

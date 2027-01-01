@@ -98,6 +98,9 @@ fn an_example_sees_the_names_of_its_module_and_its_docstring() {
         let expected: Vec<String> = expected.into_iter().map(|one| format!("{one} (test)")).collect();
         assert_eq!(mentioned(code), expected, "{code}");
     }
+    // 패키지의 예시에서는 하위 모듈의 이름도 쓸 수 있다.
+    let list = found(&[API, PROFILE, ("app/user/__init__.py", "'''\n>>> profile.find()\n'''\nfrom . import api\n")]);
+    assert_eq!(mentioned_by(&list, "app/user/__init__.py"), ["2 app/user/profile.py (test)"]);
 }
 
 #[test]
@@ -130,6 +133,7 @@ fn the_line_is_where_the_example_is_written() {
         // `\`로 이은 줄은 한 줄이고, `\n`은 줄을 나눈다.
         (format!("\"\"\"One line \\\nin two.\n\n{EXAMPLE}\nEnd.\n\"\"\""), 4),
         (format!("\"\"\"Two\\nlines in one.\n{EXAMPLE}\nEnd.\n\"\"\""), 2),
+        (format!("\"\"\"Two\\x0alines in one.\n{EXAMPLE}\nEnd.\n\"\"\""), 2),
         (format!("\"\"\"Ends with \\\\\nhere.\n{EXAMPLE}\nEnd.\n\"\"\""), 3),
         (format!("\"\"\"One line \\\r\nin two.\r\n{EXAMPLE}\r\nEnd.\r\n\"\"\""), 3),
         ("\"\"\"\n>>> from app.user.profile \\\nimport find\nEnd.\n\"\"\"".to_owned(), 2),
@@ -140,6 +144,10 @@ fn the_line_is_where_the_example_is_written() {
         (format!("\"\"\"A\nB\n\"\"\" \\\n\"{EXAMPLE}\""), 4),
         ("\"\"\"\n>>> from app.user\"\"\" \\\n\".profile import find\"".to_owned(), 2),
         (format!("\"\"\"\n>>> if True:\n...     pass\n...     {}\n\"\"\"", &EXAMPLE[4..]), 4),
+        // `>>>`는 설명에도 나온다.
+        (format!("\"\"\"After `>>>` or\n>>>, write code.\n\n{EXAMPLE}\n\"\"\""), 4),
+        // `>`를 이스케이프로 적으면 어느 줄인지 찾지 못하고, docstring의 첫 줄을 알린다.
+        (format!("\"\"\"\n\n\\x3e{}\n\"\"\"", &EXAMPLE[1..]), 1),
     ] {
         assert_eq!(mentioned(&code), [format!("{line} app/user/profile.py (test)")], "{code}");
     }
