@@ -2,4 +2,6 @@
 
 pub(super) mod definitions;
 mod exports;
+pub(super) mod import_bases;
+mod module_contents;
 pub(super) mod module_files;

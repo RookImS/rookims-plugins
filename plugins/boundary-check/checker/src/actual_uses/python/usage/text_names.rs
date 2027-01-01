@@ -96,7 +96,8 @@ impl CodeWalk<'_> {
     /// 글로 적은 이름을 불러온다. 모듈까지 적은 것도, 모듈 안의 이름까지 적은 것도 있다. `may_be_absent`이면 찾지 못해도 알리지 않는다.
     fn load(&mut self, text: &str, line: NonZeroU32, may_be_absent: bool) {
         let names: Vec<String> = text.split(['.', ':']).map(str::to_owned).collect();
-        let mut targets: BTreeSet<Target> = self.named_module(&names).map_or_else(
+        let own = longest_module(&names, |path| self.definitions.own_module(&self.source.path, path));
+        let mut targets: BTreeSet<Target> = own.map_or_else(
             || [self.definitions.module(&self.source.path, &ModuleName { level: 0, path: names.clone() })].into(),
             |(module, rest)| self.definitions.attributes(Target::Module(module), rest),
         );
@@ -111,15 +112,9 @@ impl CodeWalk<'_> {
         self.recorder.unresolved(line, format!("the package that `{text}` starts from is given separately"));
     }
 
-    /// `names`의 앞부분 가운데 프로젝트의 모듈을 가리키는 가장 긴 것과, 나머지 이름.
-    fn named_module<'n>(&self, names: &'n [String]) -> Option<(Module, &'n [String])> {
-        (1..=names.len()).rev().find_map(|length| {
-            Some((self.definitions.own_module(&self.source.path, &names[..length])?, &names[length..]))
-        })
-    }
-
     /// 어디에 쓰는지 모르는 글. `app.order.Order`나 `app.main:app`처럼 프로젝트의 이름을 끝까지 적었으면 그 이름을 쓰는 것으로 본다.
-    /// 모듈까지만 적은 글은 로거의 이름처럼 이름으로만 쓸 때도 있어, 파일의 이름이 나왔다고만 적는다.
+    /// 모듈까지만 적은 글은 로거의 이름처럼 이름으로만 쓸 때도 있고, 무엇을 기준으로 적었는지 알 수 없는 글은 설정의 이름이 우연히 맞은
+    /// 것일 수도 있어, 파일의 이름이 나왔다고만 적는다.
     pub(super) fn text(&mut self, text: &str, line: NonZeroU32) {
         self.recorder.text(line, text);
         let names: Vec<String> = text.split(['.', ':']).map(str::to_owned).collect();
@@ -131,20 +126,41 @@ impl CodeWalk<'_> {
         if names.len() < 2 || !self.modules.has_top(&names[0]) || !names.iter().all(is_name) || is_standard(&names[0]) {
             return;
         }
-        let Some((module, rest)) = self.named_module(&names) else { return };
+        let (file, definitions) = (&self.source.path, self.definitions);
+        let own = longest_module(&names, |path| definitions.own_module(file, path));
+        let is_certain = own.is_some();
+        let found = own.or_else(|| longest_module(&names, |path| definitions.perhaps_module(file, path)));
+        let Some((module, rest)) = found else { return };
+        // 살펴보고 끝나는 글로는 코드를 불러올 수 없다.
+        let may_load = self.place != Place::Inspected;
         if rest.is_empty() {
-            // 살펴보고 끝나는 글로는 코드를 불러올 수 없고, 쌍점의 뒤에는 모듈이 아니라 모듈 안의 이름을 적는다(entry point 명세).
-            if self.place != Place::Inspected && !text.contains(':') {
+            // 쌍점의 뒤에는 모듈이 아니라 모듈 안의 이름을 적는다(entry point 명세).
+            if may_load && !text.contains(':') {
                 self.recorder.mention(line, module);
             }
             return;
         }
-        let targets = self.definitions.attributes(Target::Module(module), rest);
+        let targets = definitions.attributes(Target::Module(module), rest);
         // 라이브러리의 이름은 뒤에 적은 것이 있는지 확인할 수 없어, 점으로 이은 보통 글까지 걸린다(예: `event.settings.general`).
-        if targets.iter().all(|target| matches!(target, Target::Defined { .. } | Target::Module(_))) {
-            self.record(line, targets);
+        if !targets.iter().all(|target| matches!(target, Target::Defined { .. } | Target::Module(_))) {
+            return;
+        }
+        if is_certain {
+            return self.record(line, targets);
+        }
+        for target in targets.into_iter().filter(|_| may_load) {
+            match target {
+                Target::Defined { file, .. } => self.recorder.mention(line, Module::File(file)),
+                Target::Module(module) => self.recorder.mention(line, module),
+                Target::Library(_) | Target::Unlisted(_) | Target::Unknown { .. } => {}
+            }
         }
     }
+}
+
+/// `names`의 앞부분 가운데 `find`가 모듈을 찾는 가장 긴 것과, 나머지 이름.
+fn longest_module(names: &[String], find: impl Fn(&[String]) -> Option<Module>) -> Option<(Module, &[String])> {
+    (1..=names.len()).rev().find_map(|length| Some((find(&names[..length])?, &names[length..])))
 }
 
 /// 코드의 이름은 적지 않지만 상태의 이름은 적을 수 있는 글. 실행해야 정해지는 것과 바이트 문자열이며, 값을 끼워 넣는 자리는 `{}`로
