@@ -2,11 +2,13 @@
 
 use std::collections::BTreeSet;
 
+use ruff_text_size::TextSize;
+
 use crate::actual_uses::python::names::definitions::DefinedName;
 use crate::actual_uses::use_list::uses::TypeSource;
 
-/// 값을 보고 알아낸 것. 알 수 없는 것이 섞인 값에서는 이것 대신 `None`을 얻는다. 처음에는 아무것도 알아내지 못한 것이고, 비워 둔 값(예:
-/// `None`, `[]`)에서 알아낸 것도 이와 같다.
+/// 값을 보고 알아낸 것. 알 수 없는 것이 섞인 값에서는 이것 대신 `None`을 얻는다. 처음에는 아무것도 알아내지 못한 것이고, `None`에서
+/// 알아낸 것도 이와 같다.
 #[derive(Clone, Debug, Default)]
 pub(in crate::actual_uses::python::usage) struct ValueTypes {
     /// 값에 드러나는 타입.
@@ -19,8 +21,10 @@ pub(in crate::actual_uses::python::usage) struct ValueTypes {
     has_self: bool,
     /// 값이 나온 곳이라, 더 따라가 보아야 하는 것.
     left: BTreeSet<Lead>,
-    /// 무엇인지 알려 주는 값이 있었는지. 비워 둔 값만 있으면 무엇을 담을지 알 수 없다.
+    /// 무엇인지 알려 주는 값이 있었는지. 비워 둔 값(예: `None`, `[]`)만 있으면 무엇을 담을지 알 수 없다.
     pub(in crate::actual_uses::python::usage) is_told: bool,
+    /// 빈 컨테이너가 들어 있는지. 이름에 담아 두면 나중에 무엇을 넣을지 알 수 없다.
+    pub(super) has_empty: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,8 +51,9 @@ pub(super) enum Role {
 /// 값이 나온 곳.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ValueSource {
-    /// 지금 보는 함수의 인자나 지역 변수.
-    Local(String),
+    /// 지금 보는 함수의 인자나 지역 변수와, 그것을 읽는 자리. 여러 번 담은 이름은 읽는 자리에 따라 담긴 것이 다르다. 안쪽 함수에서 읽으면
+    /// 언제 읽는지 알 수 없어 자리를 적지 않는다.
+    Local(String, Option<TextSize>),
     /// 프로젝트의 함수가 돌려주는 것이나, 모듈이나 클래스의 변수에 담은 것.
     Defined(DefinedName),
 }
@@ -57,6 +62,11 @@ impl ValueTypes {
     /// 언어의 타입인 것이 분명한 값(예: 문자열, 숫자).
     pub(in crate::actual_uses::python::usage) fn plain() -> Self {
         Self { is_told: true, ..Self::default() }
+    }
+
+    /// 빈 컨테이너.
+    pub(super) fn empty() -> Self {
+        Self::default().with_empty()
     }
 
     pub(in crate::actual_uses::python::usage) fn of(shown: impl IntoIterator<Item = TypeSource>) -> Self {
@@ -86,9 +96,24 @@ impl ValueTypes {
         Self { left: [Lead { source, class, role: Role::Same }].into(), ..Self::default() }
     }
 
-    /// 비워 둔 값뿐인지.
-    pub(in crate::actual_uses::python::usage) fn is_empty(&self) -> bool {
-        !self.is_told && self.left.is_empty()
+    /// 빈 컨테이너까지 더한 것.
+    pub(super) fn with_empty(self) -> Self {
+        Self { has_empty: true, ..self }
+    }
+
+    /// 빈 컨테이너에 넣은 것까지 모두 본 것.
+    pub(super) fn filled(self) -> Self {
+        Self { has_empty: false, ..self }
+    }
+
+    /// 다른 것과 함께 나오는 것. 이것만으로는 함께 나오는 것이 무엇인지 알 수 없다.
+    pub(super) fn untold(self) -> Self {
+        Self { is_told: false, ..self }
+    }
+
+    /// 무엇인지와, 컨테이너이면 무엇을 담을지까지 알려 주는지. 더 따라가 보아야 하는 것이 있으면, 거기에서 알 수 있다.
+    pub(super) fn tells_all(&self) -> bool {
+        (self.is_told || !self.left.is_empty()) && !self.has_empty
     }
 
     /// `other`에서 알아낸 것을 더한다.
@@ -99,6 +124,7 @@ impl ValueTypes {
         self.has_self |= other.has_self;
         self.left.extend(other.left);
         self.is_told |= other.is_told;
+        self.has_empty |= other.has_empty;
     }
 
     /// 언어나 라이브러리가 다시 다룬 것(예: 더한 것, 속성).
@@ -119,13 +145,15 @@ impl ValueTypes {
         let mut libraries = self.shown.into_iter().map(library).collect::<Option<BTreeSet<String>>>()?;
         libraries.extend(self.libraries);
         let left = self.left.into_iter().map(|one| Lead { role: one.role.max(role), ..one }).collect();
-        Some(Self { libraries, left, is_told: self.is_told && role == Role::WorkedOn, ..Self::default() })
+        let is_kept = role == Role::WorkedOn;
+        let (is_told, has_empty) = (self.is_told && is_kept, self.has_empty && is_kept);
+        Some(Self { libraries, left, is_told, has_empty, ..Self::default() })
     }
 
     /// 메서드를 부른 객체의 클래스가 `class`인 것으로 본다.
     fn called_on(mut self, class: Option<&TypeSource>) -> Self {
         let Some(class) = class else { return self };
-        if std::mem::take(&mut self.has_self) {
+        if self.has_self {
             self.shown.insert(class.clone());
         }
         let left = std::mem::take(&mut self.left);

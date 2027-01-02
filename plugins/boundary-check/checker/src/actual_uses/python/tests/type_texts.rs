@@ -82,3 +82,17 @@ fn text_that_cannot_be_a_type_is_reported_where_a_type_belongs() {
         assert_eq!(main_uses(code).1, ["app/main.py:3 the type `two words` is not valid Python"], "{code}");
     }
 }
+
+#[test]
+fn forms_that_a_library_gives_again_are_known_by_name() {
+    let code = "from acme.compat import Annotated, Literal\ndef f(a: Literal['in progress'], b: Annotated[int, 'in progress']) -> None: ...";
+    let list = found(&[("app/main.py", code), ("requirements.txt", "acme\n")]);
+    assert_eq!(unresolved(&list), Vec::<String>::new());
+    // 프로젝트에 정의한 것이면 이름만 같은 것이다.
+    let own = main_uses("class Literal(t.Generic[t.AnyStr]): ...\nx: Literal['ps._Secret']");
+    assert_eq!(own.0, ["4 app/payment/service.py _Secret (hidden)"]);
+    let compat = ("app/compat.py", "class Literal: ...");
+    let code = "from app.payment import service as ps\nfrom app.compat import Literal\nx: Literal['ps._Secret']";
+    let list = found(&[SERVICE, compat, ("app/main.py", code)]);
+    assert!(used_by(&list, "app/main.py").contains(&"3 app/payment/service.py _Secret (hidden)".to_owned()));
+}

@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 
 use crate::actual_uses::python::names::definitions::Definitions;
 use crate::actual_uses::python::names::module_files::ModuleFiles;
-use crate::actual_uses::use_list::uses::{ExposedType, TypeSource};
+use crate::actual_uses::use_list::uses::ExposedType;
 use crate::project_files::project_path::ProjectPath;
 
 /// 타입 검사기는 `.pyi`가 있으면 그 모듈의 타입을 거기에서만 읽으므로, 코드에 적은 것은 뺀다. 예외를 내는 것은 코드에만 있어 그대로 둔다.
@@ -19,13 +19,7 @@ pub(in crate::actual_uses::python) fn shown_by_code(
     let in_code = |one: ExposedType| {
         if let Some(code) = code_of.get(&one.file) {
             let line = line_of(&one.name, code, definitions);
-            let defined = match one.defined {
-                TypeSource::File { path, hidden } if path == one.file => {
-                    TypeSource::File { path: (*code).clone(), hidden }
-                }
-                other => other,
-            };
-            Some(ExposedType { file: (*code).clone(), line, defined, ..one })
+            Some(ExposedType { file: (*code).clone(), line, ..one })
         } else {
             (one.raised || !typed_elsewhere.contains(&one.file)).then_some(one)
         }

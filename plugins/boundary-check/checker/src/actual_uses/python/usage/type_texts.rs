@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 
+use ruff_python_ast::relocate::relocate_expr;
 use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_python_ast::{Arguments, Expr, ExprSubscript};
 use ruff_python_parser::{Parsed, parse_expression};
@@ -59,7 +60,7 @@ impl CodeWalk<'_> {
     pub(super) fn subscript(&mut self, subscript: &ExprSubscript) {
         let inside = if self.place == Place::Type { Place::Type } else { Place::PerhapsType };
         let generic = self.named(&subscript.value);
-        let form = generic.as_ref().and_then(Named::typing_name).map(str::to_owned);
+        let form = generic.as_ref().and_then(Named::typing_form).map(str::to_owned);
         match generic {
             Some(generic) => {
                 let line = self.line(subscript.value.start());
@@ -150,6 +151,15 @@ impl Named {
         })
     }
 
+    /// 대괄호의 안을 읽는 방법을 정하는 이름(예: `Literal`). `typing`의 것을 다시 내보내는 라이브러리도 있으므로(예:
+    /// `airflow.typing_compat.Literal`), 프로젝트에 정의한 것이 아니면 이름만 본다.
+    fn typing_form(&self) -> Option<&str> {
+        // 이 파일에 정의한 이름이면 `targets`가 비어 있다.
+        let is_own = |target: &Target| matches!(target, Target::Defined { .. });
+        let is_given = !self.targets.is_empty() && !self.targets.iter().any(is_own);
+        self.typing_name().or_else(|| self.names.last().filter(|_| is_given).map(String::as_str))
+    }
+
     /// `typing`의 함수이면, 타입을 적는 인자.
     pub(super) fn type_arguments(&self) -> Option<&'static TypeArguments> {
         type_arguments(self.typing_name()?)
@@ -159,6 +169,14 @@ impl Named {
 /// 글로 적은 타입의 식. 여러 줄에 걸쳐 적은 것도 괄호로 감싼 것처럼 읽는다. 글이 주석으로 끝날 수 있어, 닫는 괄호는 다음 줄에 둔다.
 fn parse_type(text: &str) -> Option<Expr> {
     parse_expression(&format!("({text}\n)")).ok().map(Parsed::into_expr)
+}
+
+/// 적힌 타입 `annotation`의 식. 문자열로 적었으면 그 안의 식이고, 문자열을 적은 자리에 있는 것으로 본다.
+pub(super) fn unquoted(annotation: &Expr) -> Expr {
+    let text = annotation.as_string_literal_expr().and_then(|text| parse_type(text.value.to_str()));
+    let Some(mut inside) = text else { return annotation.clone() };
+    relocate_expr(&mut inside, annotation.range());
+    inside
 }
 
 /// 적힌 타입 `annotation`에 나오는 이름. 문자열로 적은 타입의 안에 나오는 것까지다.

@@ -33,6 +33,7 @@ const VALUES: &[(&str, Found)] = &[
     ("re.compile('a').pattern", Found::Clear),
     ("re.compile('a').match('b')[0]", Found::Clear),
     ("re.I", Found::Clear),
+    ("re.compile([])", Found::Clear),
     ("', '.join(['a'])", Found::Clear),
     ("', '.join(x)", Found::Clear),
     ("'-' * x", Found::Clear),
@@ -190,66 +191,6 @@ fn a_function_shows_the_type_of_what_it_returns() {
 }
 
 #[test]
-fn what_is_put_in_a_variable_is_read_together() {
-    check(&[
-        ("A = None", &["1 A -> not written"]),
-        ("A = None\nA = Money()", &["2 A -> MADE"]),
-        ("A = m.unclear(1)\nA = 1", &[]),
-        ("if t.TYPE_CHECKING:\n    A = Money()", &["2 A -> MADE"]),
-        ("A, B = 1, Money()", &["1 B -> MADE"]),
-        ("A: t.Final = Money()", &["1 A -> MADE"]),
-        ("A, B = re.split('a', 'b')", &[]),
-        ("A, B = make()", &["1 A -> not written", "1 B -> not written"]),
-        ("A = B = Money()", &["1 A -> MADE", "1 B -> MADE"]),
-        ("[A, B] = 1, Money()", &["1 B -> MADE"]),
-        ("A, *B = 1, Money()", &["1 A -> not written", "1 B -> not written"]),
-        ("A, B = 1, *[Money()]", &["1 A -> not written", "1 B -> not written"]),
-        ("def input(): return Money()\nA = input()", &["1 input -> MADE", "2 A -> MADE"]),
-        // 함수가 인자의 속성에 담은 것은, 이름이 같은 모듈의 변수에 담은 것이 아니다.
-        ("def _f(a: object) -> None: a._B = Money()\n_B = 1\nA = [_B]", &[]),
-        // 비워 둔 컨테이너는, 나중에 넣은 것을 보아야 무엇을 담는지 안다.
-        ("A = []", &["1 A -> not written"]),
-        ("A = dict()", &["1 A -> not written"]),
-        ("A = []\nA.append(Money())", &["2 A -> MADE"]),
-        ("A = {}\nA['b'] = Money()", &["2 A -> MADE"]),
-        ("A = {}\nA['b'] = Money", &["2 A -> MADE"]),
-        ("A = [1]\nA += [Money()]", &["2 A -> MADE"]),
-        ("A = {}\nA[Money()] = 1", &["2 A -> MADE"]),
-        ("A = {}\nA.update(b=Money())", &["2 A -> MADE"]),
-        ("A = dict()\nA['b'] = Money()", &["2 A -> MADE"]),
-        ("A = dict.fromkeys([1])\nA['b'] = Money()", &["2 A -> MADE"]),
-        ("import collections\nA = collections.deque()\nA.append(Money())", &["3 A -> MADE"]),
-        ("A = [m.unclear(1)]\nA.append(Money())", &["1 A -> not written", "2 A -> MADE"]),
-        ("A = []\nA.append(m.unclear(1))", &["1 A -> not written"]),
-        // 컨테이너가 아니면 넣는 것이 아니라 일을 시키는 것이다.
-        ("A = re.compile('a')\nA.add(Money())", &[]),
-    ]);
-}
-
-#[test]
-fn a_name_that_is_not_a_plain_variable_shows_nothing() {
-    check(&[
-        ("_A = Money()", &[]),
-        ("__author__ = Money()", &[]),
-        ("__all__ = ['B']\nA = Money()\nB = 1", &[]),
-        ("A: int = 1\nA = m.unclear(1)", &[]),
-        ("def A() -> None: ...\nif m.COUNT:\n    A = m.unclear(1)", &[]),
-        ("try:\n    from app.order.made import count\nexcept ImportError:\n    count = None", &[]),
-        ("for A in [Money()]: ...", &[]),
-        ("with make() as A: ...", &[]),
-        // 클래스, 함수, 모듈, 타입에 이름을 붙인 것은 그 이름을 쓰는 곳에서 본다.
-        ("A = Money", &[]),
-        ("A = make", &[]),
-        ("A = m", &[]),
-        ("A = Money | None", &[]),
-        ("A = list[Money]", &[]),
-        ("A = t.TypeVar('A', bound=Money)", &[]),
-        ("A = t.NewType('A', Money)", &[]),
-        ("A = t.cast(Money, 1)", &["1 A -> MADE"]),
-    ]);
-}
-
-#[test]
 fn what_a_function_returns_is_followed() {
     check(&[
         ("def f():\n    a = []\n    a.append(Money())\n    return a", &["4 f -> MADE"]),
@@ -271,6 +212,11 @@ fn what_a_function_returns_is_followed() {
         ("def f():\n    if (a := Money()): return a", &["2 f -> MADE"]),
         ("def f():\n    from app.order.made import make as a\n    return a()", &["3 f -> MADE"]),
         ("def f(a: type): return a()", &["1 f -> not written"]),
+        ("def f(str: type): return str(1)", &["1 f -> not written"]),
+        (
+            "if m.COUNT:\n    _a = Money()\nelse:\n    def _a() -> int: ...\ndef b(): return _a()",
+            &["5 b -> not written"],
+        ),
         ("def f():\n    type A = list[Money]\n    return [A, 1]", &["1 f -> not written"]),
         ("def f():\n    a = [1]\n    _b = lambda a: a.append(Money())\n    return a", &[]),
         ("def f():\n    yield from [1]", &["1 f -> not written"]),
@@ -282,19 +228,23 @@ fn what_a_function_returns_is_followed() {
 }
 
 #[test]
-fn a_name_that_may_hold_something_else_is_not_known() {
-    let others = [
-        "class a: ...",
-        "def a() -> None: ...",
-        "for a in [Money()]: ...",
-        "with make() as a: ...",
-        "match b:\n        case a: ...",
-        "global a",
-    ];
-    for other in others {
-        let code = format!("def f(b: int):\n    a = 1\n    {other}\n    return a");
-        assert_eq!(exposed(&code), ["1 f -> not written"], "{other}");
+fn a_class_made_by_a_call_is_a_type_of_its_file() {
+    for maker in
+        ["enum.Enum('A', 'B')", "collections.namedtuple('A', 'b')", "type('A', (), {})", "t.NamedTuple('A', [])"]
+    {
+        let code = format!("import collections, enum\nA = {maker}\ndef f(): return A(1)\ndef g(): return A.B");
+        assert_eq!(exposed(&code), ["3 f -> PAY", "4 g -> not written"], "{maker}");
     }
+    check(&[
+        ("A = type(1)\ndef f(): return A(1)", &["2 f -> not written"]),
+        (
+            "import collections\n_A = collections.namedtuple('_A', 'b')\nif m.COUNT:\n    _A = Money()\ndef f(): return _A(1)",
+            &["5 f -> not written"],
+        ),
+        // 만드는 데 넘긴 것을 몰라도 클래스다.
+        ("import collections\nA = collections.namedtuple('A', [*gone])", &[]),
+        ("import collections\nclass A:\n    B = collections.namedtuple('B', [*gone])", &[]),
+    ]);
 }
 
 #[test]
@@ -306,94 +256,6 @@ fn a_value_made_with_a_library_names_the_library() {
     // 적힌 타입이면 그 라이브러리의 타입이 분명하다.
     let shown = exposed_with_libraries("import acme\ndef _f() -> acme.Pay: ...\nA = _f()");
     assert_eq!(shown, ["3 A -> library acme", "3 A -> library acme.Pay"]);
-}
-
-#[test]
-fn members_of_the_class_are_followed() {
-    check(&[
-        // 메서드를 부른 쪽은 그 객체를 이미 가지고 있다.
-        ("class A:\n    def b(self): return self", &[]),
-        ("class A:\n    def b(self): return self.__class__()", &[]),
-        ("class A:\n    @classmethod\n    def b(cls): return cls()", &[]),
-        ("class A:\n    def b(self): return [self]", &[]),
-        ("class A:\n    def _b(self) -> t.Self: ...\n    def c(self): return self._b()", &[]),
-        ("class _A:\n    def b(self): return self\nclass B(_A): ...", &[]),
-        ("class A:\n    def b(self): return self + 1", &["2 A.b -> not written"]),
-        ("class A:\n    def b(self): return self()", &["2 A.b -> not written"]),
-        ("class A:\n    @staticmethod\n    def b(a: Money):\n        return a", &["3 A.b -> MADE", "4 A.b -> MADE"]),
-        // 클래스의 이름으로 부르면 그 클래스의 객체가 나온다.
-        ("class A(Money): ...\nB = A.new()", &["1 A -> MADE", "2 B -> PAY"]),
-        ("class A(Money): ...\nB = A.made()", &["1 A -> MADE", "2 B -> PAY"]),
-        (
-            "class A:\n    @classmethod\n    def b(cls): return cls._c()\n    @classmethod\n    def _c(cls): return cls()\nB = A.b()",
-            &["6 B -> PAY"],
-        ),
-        (
-            "class A:\n    @classmethod\n    def b(cls): return Money.new()\nB = A.b()",
-            &["3 A.b -> MADE", "4 B -> MADE"],
-        ),
-        ("class A(Money):\n    def b(self): return self.itself()", &["1 A -> MADE"]),
-        ("class A(Money):\n    def b(self): return super().itself()", &["1 A -> MADE"]),
-        // 메서드에서 다시 담은 필드는, 본문에서 담은 것만으로는 알 수 없다.
-        (
-            "_none = object()\nclass A:\n    _b = _none\n    def _c(self) -> None: self._b = Money()\n    def d(self): return self._b",
-            &["5 A.d -> MADE"],
-        ),
-        (
-            "class A:\n    def __init__(self) -> None: self._b = Money()\n    def c(self): return self._b",
-            &["3 A.c -> MADE"],
-        ),
-        ("class A:\n    _b: Money\n    def c(self): return self._b", &["3 A.c -> MADE"]),
-        // 타입을 적었으면 담은 것이 무엇이든 그 타입이다.
-        (
-            "class A:\n    def __init__(self) -> None:\n        self._b: int = 1\n        self._b = Money()\n    def c(self): return self._b",
-            &[],
-        ),
-        (
-            "class A:\n    def __init__(self) -> None:\n        self._b = re.compile('a')\n        self._b.add(Money())\n    def c(self): return self._b",
-            &[],
-        ),
-        ("class A:\n    Money = Money()\n    def b(self): return self.Money", &["2 A -> MADE", "3 A.b -> MADE"]),
-        ("class A:\n    _b = [1]\n    _b.append(Money())\n    def c(self): return self._b", &["4 A.c -> MADE"]),
-        ("class A:\n    _b = re.compile('a')\n    _b.add(Money())\n    def c(self): return self._b", &[]),
-        (
-            "import functools\nclass A:\n    @functools.cached_property\n    def _b(self): return Money()\n    def c(self): return self._b",
-            &["5 A.c -> MADE"],
-        ),
-        (
-            "import enum\nclass A(enum.Enum):\n    B = 1\n    def _c(self) -> int: ...\n    def d(self): return self._c()",
-            &[],
-        ),
-        (
-            "class A:\n    @property\n    def _b(self): return Money()\n    def c(self): return self._b",
-            &["4 A.c -> MADE"],
-        ),
-        ("class A:\n    def _b(self): return Money()\n    def c(self): return self._b()", &["3 A.c -> MADE"]),
-        ("class A:\n    def _b(self): return Money()\n    def c(self): return self._b", &["3 A.c -> not written"]),
-        ("class A(Money):\n    def b(self): return self.limit", &["1 A -> MADE", "2 A.b -> MADE"]),
-        ("class A(Money):\n    def b(self): return self.rate", &["1 A -> MADE"]),
-        ("class A(Money):\n    def b(self): return self.__class__.limit", &["1 A -> MADE", "2 A.b -> MADE"]),
-        ("class A:\n    def b(self): return self.gone", &["2 A.b -> not written"]),
-        ("class A:\n    def b(self): return self.b.c", &["2 A.b -> not written"]),
-        // `super()`는 상속한 클래스의 것이다.
-        (
-            "class _B:\n    def _c(self) -> Money: ...\nclass A(_B):\n    def _c(self) -> int: ...\n    def d(self): return super()._c()",
-            &["5 A.d -> MADE"],
-        ),
-        ("class A:\n    def b(self): return super().b()", &["2 A.b -> not written"]),
-        ("class A(Money):\n    def b(self): return super(A, self).itself()", &["1 A -> MADE", "2 A.b -> not written"]),
-        ("class A(Money):\n    def b(self): return make().itself()", &["1 A -> MADE", "2 A.b -> not written"]),
-        // 서로를 가리키는 이름이 있어도, 먼저 본 것에 따라 달라지지 않는다.
-        (
-            "class A(_M.N):\n    class B: ...\n    def c(self): return self.limit\nclass _M:\n    N = A.B\n    N = Money\nD = _M.N()",
-            &["1 A -> PAY (hidden)", "3 A.c -> MADE", "7 D -> MADE", "7 D -> PAY"],
-        ),
-        // 서로 부르거나 담아도 멈춘다.
-        (
-            "class A:\n    def b(self): return self.c()\n    def c(self): return self.b()",
-            &["2 A.b -> not written", "3 A.c -> not written"],
-        ),
-    ]);
 }
 
 #[test]

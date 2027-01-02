@@ -61,6 +61,10 @@ fn an_argument_kept_in_a_field_is_shown_by_the_signature() {
         ("class A:\n    def __init__(self, b) -> None: self.b = b", &["2 A.__init__ -> not written"]),
         ("class A:\n    def _c(self, b: Money) -> None: self.b = b", &["2 A -> MADE"]),
         (
+            "class A:\n    def __init__(self, b: list[Money]) -> None:\n        b.append(make())\n        self.b = b",
+            &["2 A.__init__ -> MADE"],
+        ),
+        (
             "class A:\n    def c(self, b: Money) -> None:\n        def d(b=1) -> None: self.b = b",
             &["2 A.c -> MADE", "3 A.b -> not written"],
         ),

@@ -2,6 +2,7 @@
 
 pub(super) mod assignments;
 pub(super) mod bound_names;
+mod direct_run;
 pub(super) mod doc_examples;
 pub(super) mod exported_names;
 pub(super) mod function_results;

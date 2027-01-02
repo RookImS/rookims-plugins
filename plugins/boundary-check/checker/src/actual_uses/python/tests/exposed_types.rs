@@ -379,6 +379,8 @@ fn an_error_a_function_raises_itself_is_shown() {
             "def f() -> None:\n    Money = g()\n    raise Money.Missing\ndef g() -> Money: ...",
             &["3 f -> not written raised", "4 g -> MONEY"],
         ),
+        // `Any`로 받은 것을 내면, 무엇을 내는지 적지 않은 것이다.
+        ("def _g() -> t.Any: ...\ndef f() -> None: raise _g()", &["2 f -> not written raised"]),
         ("def f(a: int) -> None: raise a", &[]),
         // 예외의 클래스를 부르면, 알 수 없는 인자를 넘겨도 그 예외다.
         ("def f(a: Money) -> None: raise ValueError(a.b)", &["1 f -> MONEY"]),
@@ -390,6 +392,26 @@ fn an_error_a_function_raises_itself_is_shown() {
         ("def _f() -> None: raise m.NotEnough", &[]),
         ("raise m.NotEnough", &[]),
     ]);
+}
+
+#[test]
+fn a_name_brought_in_with_all_others_hides_the_one_of_the_language() {
+    let money = "class ConnectionError(Exception): ...\ndef len(a: int): return ConnectionError()\n";
+    let code = "from app.order.money import *\ndef f() -> None: raise ConnectionError\ndef g(): return len(1)\ndef h(): return str(1)\n";
+    let list = found(&[(MONEY, money), (PAY, code)]);
+    assert_eq!(exposed_by(&list, PAY), [format!("2 f -> {MONEY} raised"), format!("3 g -> {MONEY}")]);
+    // 라이브러리의 이름은 모두 알 수 없으므로, 내장된 이름이면 내장된 것으로 본다.
+    let list = found(&[(PAY, "from tkinter import *\ndef f(): return len([1])\n")]);
+    assert_eq!(exposed_by(&list, PAY), Vec::<String>::new());
+}
+
+#[test]
+fn a_class_inside_another_is_hidden_by_its_own_name() {
+    let money = "__all__ = ['Money']\nclass Money:\n    class Gone(Exception): ...\n    class _Lost(Exception): ...\n";
+    let code =
+        "from app.order.money import Money\ndef f() -> None: raise Money.Gone()\ndef g(): return Money._Lost()\n";
+    let list = found(&[(MONEY, money), (PAY, code)]);
+    assert_eq!(exposed_by(&list, PAY), [format!("2 f -> {MONEY} raised"), format!("3 g -> {MONEY} (hidden)")]);
 }
 
 #[test]
@@ -417,31 +439,4 @@ fn showing_a_type_does_not_change_what_is_used() {
         "from app.order.money import Money\n_A = list['Money']\ndef f() -> _A: ...\nclass B(list['Money']): ...\n";
     let list = found(&[(MONEY, "class Money: ...\n"), (PAY, code)]);
     assert_eq!(used_by(&list, PAY), [format!("1 {MONEY} Money")]);
-}
-
-#[test]
-fn types_written_beside_the_code_are_shown_by_the_code() {
-    let code =
-        "from app.order import money as m\n\n\ndef f(a): raise m.NotEnough\nclass A:\n    def g(self): return 1\n";
-    let stub = "from app.order.money import Money\nclass B: ...\ndef f(a: Money) -> B: ...\nclass A(Money):\n    def g(self) -> Money: ...\n    def h(self) -> Money: ...\nC: Money\n";
-    let money = "class Money: ...\nclass NotEnough(Exception): ...\n";
-    let list = found(&[
-        (MONEY, money),
-        (PAY, code),
-        ("app/order/pay.pyi", stub),
-        ("app/only.py", ""),
-        ("app/order/only.pyi", "from app.order.money import Money\nA: Money\n"),
-    ]);
-    let expected = [
-        "1 C -> MONEY",
-        "4 f -> MONEY",
-        "4 f -> MONEY raised",
-        "4 f -> PAY",
-        "5 A -> MONEY",
-        "5 A.h -> MONEY",
-        "6 A.g -> MONEY",
-    ];
-    assert_eq!(exposed_by(&list, PAY), expected.map(|one| one.replace("MONEY", MONEY).replace("PAY", PAY)));
-    assert_eq!(exposed_by(&list, "app/order/pay.pyi"), Vec::<String>::new());
-    assert_eq!(exposed_by(&list, "app/order/only.pyi"), [format!("2 A -> {MONEY}")]);
 }

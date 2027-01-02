@@ -7,10 +7,11 @@ use ruff_python_ast::Expr;
 
 use crate::actual_uses::python::libraries::known_libraries::is_standard;
 use crate::actual_uses::python::names::definitions::DefinedName;
-use crate::actual_uses::python::source::bound_names::dotted;
+use crate::actual_uses::python::source::assignments::Held;
 use crate::actual_uses::python::source::function_results::FunctionResults;
 use crate::actual_uses::python::usage::values::value_names::Meaning;
 use crate::actual_uses::python::usage::values::value_reader::ValueReader;
+use crate::actual_uses::python::usage::values::value_types::ValueTypes;
 
 /// 열거형으로 만드는 표준 라이브러리의 모듈.
 const ENUM_MODULE: &str = "enum.";
@@ -40,12 +41,43 @@ impl Family {
     }
 
     /// 프레임워크처럼 표준 라이브러리가 아닌 라이브러리의 클래스를 상속했는지.
-    pub(in crate::actual_uses::python::usage) fn has_framework(&self) -> bool {
+    fn has_framework(&self) -> bool {
         self.libraries.iter().any(|name| !is_standard(name.split('.').next().unwrap_or(name)))
     }
 }
 
 impl ValueReader<'_> {
+    /// 클래스 `class`나 그것을 담은 클래스가 프레임워크의 클래스를 상속했는지(예: Django의 모델과, 그 안의 `class Meta`). 그런 클래스의 본문에
+    /// 담은 것이 무엇을 뜻하는지는 프레임워크가 정한다.
+    pub(in crate::actual_uses::python::usage) fn belongs_to_framework(&self, class: &DefinedName) -> bool {
+        let ends = class.path.match_indices('.').map(|(at, _)| at).chain([class.path.len()]);
+        let named = |end: usize| DefinedName { file: class.file.clone(), path: class.path[..end].to_owned() };
+        ends.map(named).any(|class| self.family(&class).has_framework())
+    }
+
+    /// 클래스 `class`의 본문에 담은 `held`를 속성으로 읽으면 나오는 것. `held`에서는 `types`를 알아냈다.
+    ///
+    /// 담은 객체에 `__get__`이 있으면(디스크립터) 그것이 돌려주는 것이 나온다. 라이브러리의 코드가 정하는 것이면 무엇이 나올지 알 수 없다.
+    pub(super) fn read_from_class(&self, class: &DefinedName, held: Held<'_>, types: ValueTypes) -> Option<ValueTypes> {
+        let Held::Value(made @ Expr::Call(call)) = held else { return Some(types) };
+        if self.is_plain(made) || self.is_container(&call.func) {
+            return Some(types);
+        }
+        if self.belongs_to_framework(class) {
+            return None;
+        }
+        let found = self.find(&call.func).into_iter();
+        let own = found.filter(|one| one.rest.is_empty()).find_map(|one| match one.meaning {
+            Meaning::Class(class) => Some(class),
+            _ => None,
+        });
+        let Some(own) = own else { return Some(types) };
+        match self.class_member(&own, "__get__") {
+            Some(get) => Some(self.defined_by(get, Some(own))),
+            None => (!self.family(&own).has_framework()).then_some(types),
+        }
+    }
+
     pub(in crate::actual_uses::python::usage) fn family(&self, class: &DefinedName) -> Rc<Family> {
         let families = &self.walk.project.families;
         if let Some(known) = families.borrow().get(class) {
@@ -82,7 +114,7 @@ impl ValueReader<'_> {
             // 라이브러리의 함수가 만든 클래스이면(예: `declarative_base()`) 그 라이브러리의 것이다.
             Expr::Call(call) => self.add_base(&call.func, family),
             _ => {
-                for found in dotted(base).map_or_else(Vec::new, |names| self.find(&names)) {
+                for found in self.find(base) {
                     match found.meaning {
                         Meaning::Class(class) => self.add_family(&class, family),
                         Meaning::Library(name) => _ = family.libraries.insert(name),
