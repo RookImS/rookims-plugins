@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from dataclasses import dataclass
@@ -40,7 +41,7 @@ class Row:
     rule: str
     keeps: list[Edit]
     breaks: list[Edit]
-    code: str
+    code: str  # 정규 표현식
     kind: Literal["violation", "unjudged", "notice"] = "violation"
     regenerates: bool = False  # 지키는 변경 뒤에 구조 기록을 다시 만드는지
 
@@ -156,7 +157,8 @@ ROWS = [
         [first_line(ORDER, 'HASH = "app.user.password_hash"')], "named_file_not_usable", "unjudged"),
     Row("3, 10 a file the checker does not read",
         [Edit("app/order/notes.py", None, "")],
-        [Edit("app/order/page.ts", None, "export {}\n")], "files_not_read", "unjudged"),
+        # 검사기가 파일마다 알리는지, 여럿을 모아 알리는지는 훅과 상관없다.
+        [Edit("app/order/page.ts", None, "export {}\n")], "files?_not_read", "unjudged"),
     Row("3.4 an error that a function raises",
         [first_line(PAYMENT, "def refuse() -> None:\n    raise ValueError()")],
         [Edit("app/order/payment/errors.py", None, "class Refused(Exception): ...\n"),
@@ -184,12 +186,13 @@ class RowsTest(unittest.TestCase):
                 heading = {"violation": "new_violations", "unjudged": "new_unjudged", "notice": "new_notices"}[row.kind]
                 broken = claude.use(*self.calls(claude, shop, row.breaks))
                 self.assertIn(TEXTS[heading].split("`", 1)[0], broken.context)
-                self.assertIn(f"  {row.code} (rule ", broken.context)
+                code = rf"  {row.code} \(rule "
+                self.assertRegex(broken.context, code)
                 # 위반만 응답을 멈추는 까닭이 된다. 나머지는 알린 것으로 끝난다.
                 left = TEXTS["left"].split("{", 1)[0]
                 reason = claude.finish().stop_reason
                 self.assertEqual(left in reason, row.kind == "violation")
-                self.assertEqual(f"  {row.code} (rule " in reason, row.kind == "violation")
+                self.assertEqual(re.search(code, reason) is not None, row.kind == "violation")
 
     def calls(self, claude: ClaudeCode, shop: Shop, edits: list[Edit]) -> list[Call]:
         return [claude.write(shop.directory / edit.file, edit.new) if edit.old is None
