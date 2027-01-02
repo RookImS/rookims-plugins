@@ -52,6 +52,63 @@ fn an_import_uses_the_file_where_the_name_is_defined() {
     }
 }
 
+#[test]
+fn a_name_in_the_body_of_a_class_is_the_one_outside_until_the_class_binds_it() {
+    let (pay, limit, result) = ("service.py pay", "service.py LIMIT", "service.py Result");
+    for (body, expected) in [
+        ("service = service._secret", vec!["3 service.py _secret (hidden)".to_owned()]),
+        ("service = [service._secret]", vec!["3 service.py _secret (hidden)".to_owned()]),
+        ("other = service.pay\n    service = 1", vec![format!("3 {pay}")]),
+        ("other = Stack[service.Result]()\n    service = 1", vec![format!("3 {result}")]),
+        ("service = [service.LIMIT]\n    other = service.pay", vec![format!("3 {limit}")]),
+        ("@service.pay\n    def service(self): ...", vec![format!("3 {pay}")]),
+        ("def service(self, a=service.LIMIT): ...", vec![format!("3 {limit}")]),
+        ("class service(service.Result): ...", vec![format!("3 {result}")]),
+        ("for service in service.pay(): other = service.LIMIT", vec![format!("3 {pay}")]),
+        ("if service := service.pay():\n        other = service.LIMIT", vec![format!("3 {pay}")]),
+        ("while service := service.pay():\n        other = service.LIMIT", vec![format!("3 {pay}")]),
+        ("with service.pay() as service: other = service.LIMIT", vec![format!("3 {pay}")]),
+        ("match service.pay():\n        case service: other = service.LIMIT", vec![format!("3 {pay}")]),
+        // 앞의 분기를 실행하지 않았으면 아직 바인딩하지 않은 것이다.
+        ("if 1:\n        service = 1\n        other = 2\n    elif service.pay(): ...", vec![format!("6 {pay}")]),
+        // 클래스가 먼저 바인딩했으면 클래스의 것이라, 임포트 문만 남는다.
+        ("service = 1\n    other = service.pay", vec!["1 service.py".to_owned()]),
+        ("service = 1\n    other = service.pay\n    service = 2", vec!["1 service.py".to_owned()]),
+        // 바깥의 것에 이름만 붙인 것은, 그 뒤에서도 바깥의 것이다.
+        ("service = service\n    other = service.pay", vec![format!("4 {pay}")]),
+        // 타입은 나중에 읽을 수 있으므로, 그 이름을 바인딩하는 문장에서만 바깥의 것이다.
+        ("service: service.Result", vec![format!("3 {result}")]),
+        ("service: service.Result = None", vec![format!("3 {result}")]),
+        ("service: 'service.Result' = None", vec![format!("3 {result}")]),
+        ("def service(self) -> service.Result: ...", vec![format!("3 {result}")]),
+        ("other: 'service.Result'\n    class service:\n        class Result: ...", vec!["1 service.py".to_owned()]),
+        // 메서드의 안에서는 클래스의 본문에서 바인딩한 이름이 보이지 않는다.
+        ("service = 1\n    def other(self): return service.pay", vec![format!("4 {pay}")]),
+    ] {
+        let used = main_uses(&format!("from app.payment import service\nclass A:\n    {body}"));
+        let used: Vec<String> = used.into_iter().map(|one| one.replace("app/payment/", "")).collect();
+        assert_eq!(used, expected, "{body}");
+    }
+    let from_star = "from app.payment.service import *\nclass A:\n    pay = pay";
+    assert_eq!(main_uses(from_star), ["3 app/payment/service.py pay"]);
+}
+
+#[test]
+fn another_name_is_looked_up_where_it_was_given() {
+    let pay = "app/payment/service.py pay";
+    for (code, line) in [
+        ("alias = service\ndef f():\n    service = 1\n    alias.pay()", 5),
+        ("alias = service\ndef f(service): return alias.pay", 3),
+        ("alias = service\nclass A:\n    service = 1\n    other = alias.pay", 5),
+        ("def f():\n    alias = service\n    def g(service): alias.pay()", 4),
+        // 붙인 뒤에 클래스가 바인딩한 것은, 붙인 이름과 상관없다.
+        ("class A:\n    alias = service\n    service = 1\n    other = alias.pay", 5),
+        ("class A:\n    alias = service\n    service = 1\n    def f(self) -> alias.pay: ...", 5),
+    ] {
+        assert_eq!(main_uses(&format!("from app.payment import service\n{code}")), [format!("{line} {pay}")], "{code}");
+    }
+}
+
 /// 문장과 식의 자리마다 `USE`가 한 줄에 하나씩 있다.
 const EVERY_PLACE: &str = "from app import service
 if USE:

@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroU32;
 
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
+use ruff_python_ast::visitor::{Visitor, walk_body, walk_expr, walk_stmt, walk_type_param};
 use ruff_python_ast::{
     Comprehension, ElifElseClause, Expr, MatchCase, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, TypeParam, UnaryOp,
 };
@@ -54,6 +54,8 @@ pub(super) struct CodeWalk<'a> {
     module_names: HashSet<String>,
     /// 지금 보는 식이 놓인 자리.
     pub(super) place: Place,
+    /// 지금 보는 문장이 시작하는 자리. 문장을 차례로 보고 있지 않으면 없다.
+    pub(super) at: Option<TextSize>,
     /// 글로 적은 타입을 읽는 동안, 그 글이 있는 줄.
     pub(super) text_line: Option<NonZeroU32>,
     /// 지금 보는 것이 밖에 무엇을 드러내는지.
@@ -72,6 +74,7 @@ impl<'a> CodeWalk<'a> {
             scopes: module.into_iter().map(|names| Scope { names, is_class: false }).collect(),
             module_names: HashSet::new(),
             place: Place::Value,
+            at: None,
             text_line: None,
             showing: Showing::new(),
         }
@@ -170,7 +173,15 @@ impl<'a> CodeWalk<'a> {
 }
 
 impl<'ast> Visitor<'ast> for CodeWalk<'_> {
+    fn visit_body(&mut self, body: &'ast [Stmt]) {
+        // 안쪽의 문장을 모두 보고 나오면, 지금 보는 것은 다시 바깥의 문장이다.
+        let at = self.at;
+        walk_body(self, body);
+        self.at = at;
+    }
+
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        self.at = Some(stmt.start());
         match stmt {
             Stmt::FunctionDef(function) => self.function(function),
             Stmt::ClassDef(class) => self.class(class),
@@ -251,6 +262,10 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
+        // 클래스의 본문에서 담는 이름은, 아직 바인딩하지 않았어도 바깥의 것이 아니다.
+        if self.is_in_class() && matches!(expr, Expr::Name(name) if !name.ctx.is_load()) {
+            return;
+        }
         let line = self.line(expr.start());
         if let Some(named) = self.named(expr) {
             if matches!(self.place, Place::Value | Place::PerhapsType) && is_read(expr) {

@@ -5,12 +5,14 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use ruff_python_ast::Expr;
+use ruff_text_size::{TextRange, TextSize};
 
 use crate::actual_uses::python::libraries::known_libraries::is_builtin;
 use crate::actual_uses::python::names::definitions::{DefinedName, Target};
 use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::source::bound_names::{BoundNames, Origin, dotted};
 use crate::actual_uses::python::usage::code_walk::CodeWalk;
+use crate::actual_uses::python::usage::places::Place;
 
 /// 다른 이름을 대입한 이름을 따라가는 깊이. `x = x.y`처럼 자기를 가리키는 것에서 멈추게 한다.
 pub(super) const ALIAS_DEPTH: usize = 8;
@@ -44,12 +46,53 @@ pub(super) struct Named {
     pub(super) targets: BTreeSet<Target>,
 }
 
+/// 이름을 적은 자리.
+#[derive(Clone, Copy)]
+struct Position {
+    /// 적은 범위의 깊이. 모듈의 범위는 깊이가 0이다.
+    depth: usize,
+    /// 적은 곳이나, 적은 문장이 시작하는 곳. 차례로 보고 있지 않으면 없다.
+    at: Option<TextSize>,
+    /// 타입으로 적었는지.
+    is_type: bool,
+}
+
+impl Position {
+    /// 클래스의 본문에 적은 이름이, 같은 본문의 `binding`에서 바인딩한 것인지.
+    ///
+    /// 본문은 적은 차례대로 실행되므로, 아직 바인딩하지 않은 이름은 바깥의 것이다(예: `date = date(2027, 1, 2)`의 오른쪽). 타입은 나중에
+    /// 읽을 수 있으므로, 그 이름을 바인딩하는 문장에서만 바깥의 것으로 본다.
+    fn sees(self, binding: Option<TextRange>) -> bool {
+        let (Some(binding), Some(at)) = (binding, self.at) else { return true };
+        if self.is_type { !binding.contains(at) } else { binding.end() <= at }
+    }
+}
+
 impl CodeWalk<'_> {
     /// 안쪽 범위부터 찾은, `name`을 묶은 범위의 깊이와 출처. 모듈의 범위는 깊이가 0이다.
     pub(super) fn binding(&self, name: &str) -> Option<(usize, &[Origin])> {
-        let innermost = self.scopes.len().checked_sub(1)?;
-        let visible = self.scopes.iter().enumerate().rev().filter(|(at, scope)| !scope.is_class || *at == innermost);
-        visible.into_iter().find_map(|(at, scope)| Some((at, scope.names.get(name)?)))
+        self.binding_from(self.position()?, name)
+    }
+
+    /// 지금 보는 범위의 `at`에 적은 `name`을 바인딩한 범위의 깊이와 출처.
+    pub(super) fn binding_at(&self, at: TextSize, name: &str) -> Option<(usize, &[Origin])> {
+        self.binding_from(Position { at: Some(at), ..self.position()? }, name)
+    }
+
+    /// 지금 보는 자리.
+    fn position(&self) -> Option<Position> {
+        let depth = self.scopes.len().checked_sub(1)?;
+        Some(Position { depth, at: self.at, is_type: self.place == Place::Type })
+    }
+
+    /// `position`에 적은 `name`을 바인딩한 범위의 깊이와 출처.
+    fn binding_from(&self, position: Position, name: &str) -> Option<(usize, &[Origin])> {
+        let is_seen = |depth: usize, scope: &Scope<'_>| {
+            !scope.is_class || depth == position.depth && position.sees(scope.names.binding(name))
+        };
+        let scopes = self.scopes[..=position.depth].iter().enumerate().rev();
+        let seen = scopes.filter(|(depth, scope)| is_seen(*depth, scope));
+        seen.into_iter().find_map(|(depth, scope)| Some((depth, scope.names.get(name)?)))
     }
 
     pub(super) fn is_in_module(&self) -> bool {
@@ -73,14 +116,22 @@ impl CodeWalk<'_> {
 
     /// 점으로 이은 이름이 가리키는 것. 이 파일의 값이나 내장된 이름이면 비어 있다.
     pub(super) fn resolve(&self, names: &[String], depth: usize) -> BTreeSet<Target> {
+        self.resolve_from(self.position(), names, depth)
+    }
+
+    /// `position`에 적은 `names`가 가리키는 것.
+    fn resolve_from(&self, position: Option<Position>, names: &[String], depth: usize) -> BTreeSet<Target> {
         let Some((first, rest)) = names.split_first() else { return BTreeSet::new() };
-        let targets: BTreeSet<Target> = match self.binding(first) {
-            Some((_, origins)) => {
+        let targets: BTreeSet<Target> = match position.and_then(|position| self.binding_from(position, first)) {
+            Some((found, origins)) => {
+                // 다른 이름을 대입한 것이면, 그 이름은 대입한 자리에서 찾는다.
+                let at = self.scopes[found].names.binding(first).map(TextRange::start);
+                let assigned = Position { depth: found, at, is_type: false };
                 let imported = |origin: &Origin| match origin {
                     Origin::Module(_) | Origin::Member { .. } => {
                         self.definitions.imported(&self.source.path, first, origin)
                     }
-                    Origin::Alias(names) if depth > 0 => self.resolve(names, depth - 1),
+                    Origin::Alias(names) if depth > 0 => self.resolve_from(Some(assigned), names, depth - 1),
                     Origin::Code | Origin::Value | Origin::Alias(_) => BTreeSet::new(),
                 };
                 origins.iter().flat_map(imported).collect()
