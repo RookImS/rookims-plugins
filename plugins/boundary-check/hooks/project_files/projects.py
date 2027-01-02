@@ -12,20 +12,27 @@ from typing import Iterable, Optional
 from project_files.git import GitFailed, git_entries, repository_of
 
 SETTINGS_FILE = "boundary-check.toml"
+# 사용자의 승인을 받기 전에 구조를 만들어 보는 디렉터리의 이름. skills/design/SKILL.ko.md와 skills/adopt/SKILL.ko.md가 이 이름으로 만들게
+# 한다. 거기에서 무엇을 언제 검사할지는 스킬이 단계마다 정하므로, 훅은 그 안의 프로젝트를 보지 않는다.
+DRAFTS = "boundary-check-draft"
 
 
 def project_of(place: Path) -> Optional[Path]:
-    """place를 담은 가장 가까운 프로젝트. place가 아직 없어도 된다.
+    """place를 담은 가장 가까운 프로젝트. place가 아직 없어도 된다. 승인받기 전의 초안이면 없는 것으로 본다.
 
     심볼릭 링크를 거친 경로로도 같은 프로젝트를 가리킬 수 있으므로, 링크를 모두 따라간 경로로 찾아 하나로 본다.
     """
     real = Path(os.path.realpath(place))
-    return next((above for above in (real, *real.parents) if is_project(above)), None)
+    return None if _is_draft(real) else next((above for above in (real, *real.parents) if is_project(above)), None)
 
 
 def is_project(directory: Path) -> bool:
     # Path.is_file()은 Python 3.14 전까지, 들어갈 권한이 없는 디렉터리에서 예외를 낸다.
     return os.path.isfile(directory / SETTINGS_FILE)
+
+
+def _is_draft(place: Path) -> bool:
+    return DRAFTS in place.parts
 
 
 def projects_below(directories: Iterable[Path]) -> list[Path]:
@@ -45,6 +52,7 @@ def projects_below(directories: Iterable[Path]) -> list[Path]:
             names = git_entries(directory, "ls-files", "-z", "--cached", "--", f":(glob)**/{SETTINGS_FILE}")
         except GitFailed:  # 검사할 프로젝트가 있는지도 모르는 곳이라 알릴 것이 없다
             continue
-        found += [place for place in (directory / Path(name).parent for name in names) if is_project(place)]
+        places = [directory / Path(name).parent for name in names]
+        found += [place for place in places if is_project(place) and not _is_draft(place)]
     return found
 

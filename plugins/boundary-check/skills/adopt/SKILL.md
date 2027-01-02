@@ -21,7 +21,7 @@ To settle the structure of new code, or to change a structure that is already di
 
 ## 1. Write the settings
 
-Until the user approves, do not change the project (section 5.2). Through the end of step 3, work in a copy in a temporary directory.
+Until the user approves, do not change the project (section 5.2). Through the end of step 3, work in a copy inside a directory named `boundary-check-draft/` under a temporary directory. The hooks do nothing inside a directory of that name, so run the checks yourself, following the steps below.
 
 1. In the settings, write the top boundary, how to classify files such as tests and code that is not edited by hand, and which boundary the files outside the top boundary belong to (sections 2.4 and 3.7).
 2. Generate the structure record with `boundary-check record --write` and run `boundary-check check`. With only one boundary so far, most of the output is places the checker could not judge, not violations. Resolve now whatever can be resolved the way the checker tells you to. If you leave it, it gets mixed up with later output. The rest cannot be checked, so tell the user about it when you ask for approval.

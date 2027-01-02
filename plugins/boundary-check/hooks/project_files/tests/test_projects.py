@@ -60,6 +60,18 @@ class ProjectsTest(unittest.TestCase):
         write(self.root, f"one/{SETTINGS}")
         self.assertEqual(projects_below([self.root]), [])
 
+    def test_a_draft_is_no_project_even_inside_one(self) -> None:
+        new_repository(self.root)
+        write(self.root, SETTINGS)
+        for name in ("boundary-check-draft", "boundary-check-draft/shop", "boundary-check-drafts/shop"):
+            write(self.root, f"{name}/{SETTINGS}")
+        commit(self.root)
+        self.assertIsNone(project_of(self.root / "boundary-check-draft/app/file.py"))
+        self.assertIsNone(project_of(self.root / "boundary-check-draft/shop/app/file.py"))
+        kept = self.root / "boundary-check-drafts/shop"
+        self.assertEqual(project_of(kept / "app/file.py"), kept)
+        self.assertEqual(sorted(projects_below([self.root])), [self.root, kept])
+
     def test_gives_the_real_path_of_a_project_reached_through_a_link(self) -> None:
         write(self.root, f"one/{SETTINGS}")
         (self.root / "link").symlink_to(self.root / "one")
