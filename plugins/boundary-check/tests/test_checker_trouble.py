@@ -172,6 +172,9 @@ class UnreadableRecordTest(SessionCase):
     def setUp(self) -> None:
         super().setUp()
         self.add_line(FEE)
+        self.make_records_unreadable()
+
+    def make_records_unreadable(self) -> None:
         records = list(self.claude.scratchpad.rglob("*.json"))
         self.assertTrue(records)
         for record in records:
@@ -186,15 +189,19 @@ class UnreadableRecordTest(SessionCase):
         self.assert_says(self.add_line(DISCOUNT).context, "new_violations", "calc_discount")
         self.assert_says(self.claude.finish().stop_reason, "left", "calc_discount")
 
-    def test_it_is_told_to_the_user_when_the_response_ends(self) -> None:
-        self.assertEqual(self.claude.finish(), Said(message=TEXTS["started_over"]))
-        self.claude.send()
-        self.assert_silent(self.claude.use(self.claude.shell("ls")))
+    def test_it_waits_for_a_call_so_that_claude_hears_it_too(self) -> None:
+        for end in (self.claude.finish, self.claude.interrupt):
+            self.assert_silent(end())
+            self.claude.send()
+        said = self.claude.use(self.claude.shell("ls"))
+        self.assert_says(said.context, "started_over")
+        self.assertEqual(said.message, TEXTS["started_over"])
 
-    def test_it_is_told_later_when_the_response_is_cut_off(self) -> None:
-        self.assert_silent(self.claude.interrupt())
-        self.claude.send()
-        self.assert_says(self.claude.use(self.claude.shell("ls")).context, "started_over")
+    def test_it_is_told_after_the_calls_that_were_running(self) -> None:
+        call = self.claude.shell("ls")
+        self.claude.use(call)
+        self.make_records_unreadable()
+        self.assert_says(self.claude.end(call, "toolu_1").context, "started_over")
 
 
 class ProjectsComeAndGoTest(SessionCase):
