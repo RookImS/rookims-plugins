@@ -1,6 +1,6 @@
 //! 커밋에 담긴 파일의 목록과 내용을 git에서 읽는다. 디스크의 파일은 읽지도 바꾸지도 않는다.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{self, BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
@@ -15,8 +15,8 @@ use crate::project_files::repositories::{ask_git, git_in};
 pub(super) struct CommitFiles {
     files: BTreeMap<ProjectPath, Content>,
     stores: Vec<ContentStore>,
-    /// 커밋에 적힌 대로 파일을 알아낸 서브모듈의 디렉터리.
-    submodules: BTreeSet<ProjectPath>,
+    /// 커밋에 적힌 서브모듈의 디렉터리마다, 그 파일을 아는지. 커밋이 가리키는 서브모듈의 커밋을 내려받지 않았으면 모른다.
+    submodules: BTreeMap<ProjectPath, bool>,
 }
 
 /// 파일의 내용이 있는 곳.
@@ -47,7 +47,7 @@ struct Running {
 impl CommitFiles {
     /// `project` 디렉터리에서 `commit`에 담긴 파일. 심볼릭 링크는 디스크를 훑을 때처럼 넣지 않는다.
     pub(super) fn read(project: &Path, commit: &str) -> Result<Self, FileError> {
-        let mut found = Self { files: BTreeMap::new(), stores: Vec::new(), submodules: BTreeSet::new() };
+        let mut found = Self { files: BTreeMap::new(), stores: Vec::new(), submodules: BTreeMap::new() };
         found.add(project, project, commit)?;
         Ok(found)
     }
@@ -72,9 +72,12 @@ impl CommitFiles {
                 .ok_or_else(|| FileError::NameNotUtf8(place.clone()))?;
             if mode.starts_with("100") {
                 self.files.insert(path, Content { store, id: id.to_owned() });
-            } else if mode.starts_with("160") && has_commit(&place, id) {
-                self.add(project, &place, id)?;
-                self.submodules.insert(path);
+            } else if mode.starts_with("160") {
+                let is_known = has_commit(&place, id);
+                if is_known {
+                    self.add(project, &place, id)?;
+                }
+                self.submodules.insert(path, is_known);
             }
         }
         Ok(())
@@ -88,8 +91,9 @@ impl CommitFiles {
         self.files.contains_key(path)
     }
 
-    pub(super) fn has_submodule(&self, directory: &ProjectPath) -> bool {
-        self.submodules.contains(directory)
+    /// 커밋에 적힌 서브모듈의 디렉터리마다, 그 파일을 아는지.
+    pub(super) fn submodules(&self) -> &BTreeMap<ProjectPath, bool> {
+        &self.submodules
     }
 
     /// 파일의 내용. 커밋에 없거나 UTF-8이 아니면, 디스크에서 읽을 때와 같은 오류를 돌려준다.

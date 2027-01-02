@@ -123,13 +123,23 @@ fn symbolic_links_are_not_files_of_a_commit() {
     assert_eq!(listed(&then(&project, ".", "HEAD")), ["a.py"]);
 }
 
+/// `library`를 서브모듈 `vendor/library`로 더한다.
+fn add_submodule(project: &SampleProject, library: &SampleProject) {
+    let source = library.path().to_str().unwrap();
+    project.git(&["-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "vendor/library"]);
+}
+
+/// 커밋에서 어떤 상태였는지 알 수 없는 저장소.
+fn unknown(files: &ProjectFiles) -> Vec<String> {
+    files.unknown_repositories().map(ToString::to_string).collect()
+}
+
 #[test]
 fn a_submodule_is_read_at_the_commit_written_for_it() {
     let library = committed(&[("library.py", "VERSION = 1\n")]);
     let project = SampleProject::new(&[("a.py", "")]);
     project.git(&["init", "-q"]);
-    let source = library.path().to_str().unwrap();
-    project.git(&["-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "vendor/library"]);
+    add_submodule(&project, &library);
     project.commit(".");
     project.git(&["tag", "before"]);
     project.write("vendor/library/library.py", "VERSION = 2\n");
@@ -138,7 +148,7 @@ fn a_submodule_is_read_at_the_commit_written_for_it() {
     let before = then(&project, ".", "before");
     assert_eq!(listed(&before), [".gitmodules", "a.py", "vendor/library/library.py"]);
     assert_eq!(before.read_text(&path("vendor/library/library.py")).unwrap(), "VERSION = 1\n");
-    assert_eq!(before.unknown_repositories().count(), 0);
+    assert_eq!(unknown(&before), [""; 0]);
 }
 
 #[test]
@@ -148,9 +158,8 @@ fn a_repository_that_the_commit_does_not_tell_about_is_unknown() {
     project.git(&["init", "-q", "vendor/own"]);
     project.commit("vendor/own");
     let now = ProjectFiles::scan(project.path(), MARKER).unwrap();
-    assert_eq!((listed(&now).len(), now.unknown_repositories().count()), (2, 0));
-    let before = now.at_merge_base("before", MARKER).unwrap();
-    assert_eq!(before.unknown_repositories().map(ToString::to_string).collect::<Vec<_>>(), ["vendor/own"]);
+    assert_eq!((listed(&now).len(), unknown(&now).len()), (2, 0));
+    assert_eq!(unknown(&now.at_merge_base("before", MARKER).unwrap()), ["vendor/own"]);
 }
 
 #[test]
@@ -168,7 +177,37 @@ fn a_submodule_that_lost_the_commit_written_for_it_is_unknown() {
     commit_own();
     let before = then(&project, ".", "HEAD");
     assert_eq!(listed(&before), ["a.py"]);
-    assert_eq!(before.unknown_repositories().map(ToString::to_string).collect::<Vec<_>>(), ["vendor/own"]);
+    assert_eq!(unknown(&before), ["vendor/own"]);
+}
+
+#[test]
+fn a_submodule_added_since_was_not_there() {
+    let library = committed(&[("library.py", "")]);
+    let project = committed(&[("a.py", "")]);
+    add_submodule(&project, &library);
+    for is_committed in [false, true] {
+        if is_committed {
+            project.commit(".");
+        }
+        let before = then(&project, ".", "before");
+        assert_eq!((listed(&before), unknown(&before)), (vec!["a.py".to_owned()], vec![]));
+    }
+}
+
+#[test]
+fn a_submodule_is_unknown_when_only_the_commit_lacks_its_files() {
+    let library = committed(&[("library.py", "")]);
+    let project = committed(&[("a.py", "")]);
+    add_submodule(&project, &library);
+    project.commit(".");
+    project.git(&["tag", "with-library"]);
+    // 지금도 내려받지 않았으면 두 시점 모두 모르므로, 비교한 결과가 달라지지 않는다.
+    let fresh = SampleProject::new(&[]);
+    fresh.git(&["clone", "-q", project.path().to_str().unwrap(), "."]);
+    assert_eq!(unknown(&then(&fresh, ".", "with-library")), [""; 0]);
+    // 지웠으면 지금은 없다는 것을 알지만, 그때 무엇이 있었는지는 모른다.
+    project.git(&["rm", "-q", "vendor/library"]);
+    assert_eq!(unknown(&then(&project, ".", "with-library")), ["vendor/library"]);
 }
 
 #[test]

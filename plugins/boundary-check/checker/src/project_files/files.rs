@@ -67,8 +67,10 @@ pub struct ProjectFiles {
     /// 저장소의 다른 worktree다.
     left_out: BTreeSet<ProjectPath>,
     separate_projects: BTreeSet<ProjectPath>,
-    /// 프로젝트 안에 따로 있는 저장소의 맨 위 디렉터리마다, 그 저장소의 파일을 알 수 있는지.
-    nested_repositories: BTreeMap<ProjectPath, bool>,
+    /// 프로젝트 안에 따로 있는 저장소의 맨 위 디렉터리. 서브모듈도 내려받았으면 여기에 있다.
+    nested_repositories: BTreeSet<ProjectPath>,
+    /// 지금 서브모듈로 적혀 있는 디렉터리. 내려받지 않은 것도 있다.
+    submodules: BTreeSet<ProjectPath>,
     /// 커밋에서 읽으면 그 커밋. 없으면 디스크에서 읽는다.
     past: Option<Past>,
 }
@@ -82,6 +84,8 @@ struct Past {
     /// 것으로 본다.
     listed_now: BTreeSet<ProjectPath>,
     directories_now: Directories,
+    /// 이 커밋에서 어떤 상태였는지 알 수 없는 저장소.
+    unknown_repositories: BTreeSet<ProjectPath>,
 }
 
 /// 파일 목록에 있는 디렉터리마다, 그 안에 바로 있는 것의 이름.
@@ -197,11 +201,13 @@ impl ProjectFiles {
                 let path = path_in(&files.project, &place)?;
                 if files.has_file(&path) {
                     files.listed.insert(path);
+                } else if files.has_directory(&path) {
+                    files.submodules.insert(path); // git이 관리하는 디렉터리는 서브모듈뿐이다
                 }
             }
         }
         for repository in &nested_repositories {
-            files.nested_repositories.insert(path_in(&files.project, repository)?, true);
+            files.nested_repositories.insert(path_in(&files.project, repository)?);
         }
         files.leave_out_marked(project_marker);
         Ok(files)
@@ -215,9 +221,8 @@ impl ProjectFiles {
     pub fn at_merge_base(&self, revision: &str, project_marker: &str) -> Result<Self, FileError> {
         let commit = CommitFiles::read(&self.project, &merge_base(&self.project, revision)?)?;
         let mut files = Self::new(self.project.clone(), commit.paths().cloned().collect());
-        let nested = self.nested_repositories.keys();
-        files.nested_repositories = nested.map(|place| (place.clone(), commit.has_submodule(place))).collect();
         files.past = Some(Past {
+            unknown_repositories: self.unknown_at(&commit),
             directories: Directories::of(commit.paths()),
             commit,
             listed_now: self.listed.clone(),
@@ -229,7 +234,23 @@ impl ProjectFiles {
 
     fn new(project: PathBuf, listed: BTreeSet<ProjectPath>) -> Self {
         let (left_out, separate_projects) = (BTreeSet::new(), BTreeSet::new());
-        Self { project, listed, left_out, separate_projects, nested_repositories: BTreeMap::new(), past: None }
+        let (nested_repositories, submodules) = (BTreeSet::new(), BTreeSet::new());
+        Self { project, listed, left_out, separate_projects, nested_repositories, submodules, past: None }
+    }
+
+    /// `commit`에서 어떤 상태였는지 알 수 없는 저장소.
+    fn unknown_at(&self, commit: &CommitFiles) -> BTreeSet<ProjectPath> {
+        let recorded = commit.submodules();
+        let is_unknown = |place: &&ProjectPath| {
+            let is_submodule_now = self.submodules.contains(*place);
+            match recorded.get(*place) {
+                // 지금도 내려받지 않은 서브모듈이면, 두 시점 모두 몰라서 비교한 결과가 달라지지 않는다.
+                Some(is_known) => !is_known && (!is_submodule_now || self.nested_repositories.contains(*place)),
+                // 저장소는 서브모듈일 때만 커밋에 적힌다. 지금 서브모듈이면 그 커밋 뒤에 더한 것이라, 그때는 없었다.
+                None => !is_submodule_now,
+            }
+        };
+        recorded.keys().chain(&self.nested_repositories).filter(is_unknown).cloned().collect()
     }
 
     /// 목록에 있는 파일의 이름으로, 별도의 프로젝트와 설치한 라이브러리를 찾아 뺀다.
@@ -263,10 +284,11 @@ impl ProjectFiles {
         self.separate_projects.iter()
     }
 
-    /// 프로젝트 안에 따로 있는 저장소 가운데, 파일을 알 수 없는 것. 디스크에서 읽을 때는 없다. 커밋에서 읽을 때는 서브모듈이 아닌
-    /// 저장소와, 그 커밋에 적힌 커밋을 가지고 있지 않은 서브모듈이 여기에 해당한다.
+    /// 프로젝트 안에 따로 있는 저장소 가운데, 어떤 상태였는지 몰라 지금과 비교한 결과가 틀릴 수 있는 것. 디스크에서 읽을 때는 없다.
+    /// 커밋에서 읽을 때는 서브모듈이 아닌 저장소와, 그때의 파일을 모르는 서브모듈이다. 서브모듈은 그 뒤에 지웠어도 넣고, 지금도
+    /// 내려받지 않았으면 넣지 않는다.
     pub fn unknown_repositories(&self) -> impl Iterator<Item = &ProjectPath> {
-        self.nested_repositories.iter().filter(|(_, is_known)| !**is_known).map(|(place, _)| place)
+        self.past.iter().flat_map(|past| &past.unknown_repositories)
     }
 
     /// 파일이 있는지. 버전 관리에서 뺀 파일도 디스크에 있으면 있는 것으로 본다. 심볼릭 링크는 파일로 치지 않는다.

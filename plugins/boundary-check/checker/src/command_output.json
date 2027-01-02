@@ -6,7 +6,7 @@
   "more_of_kind": "  And {count} more of this kind: add `--only {code}` to see each of them.\n",
   "no_kind": "no finding is called `{code}`",
   "left_out": "Left out {count} that were there before (`--since {commit}`).\n",
-  "repository_unknown": "what the repository in `{place}` held at `{commit}` is unknown, so everything found there counts as new",
+  "repository_unknown": "what the repository in `{place}` held at `{commit}` is unknown, so the comparison can be wrong about it",
   "declarations_unreadable": "the declarations at `{commit}` cannot be read, so what was there before is shown too",
   "summary": "violations: {violations}, not judged: {unjudged}, notices: {notices}\n",
   "no_owner": "`{file}` belongs to no boundary.\n",
