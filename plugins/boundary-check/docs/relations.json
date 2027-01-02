@@ -26,6 +26,24 @@
         "why": "The references say how the code of each language meets these rules, citing sections and calling settings by the names used there. A changed rule or name leaves them describing the old one."
       }
     ],
+    "docs/who-checks.ko.md": [
+      {
+        "check": "skills/design/SKILL.ko.md",
+        "part": "the table in '4. 초안을 만들어 검사하기'",
+        "why": "The rows that name the design skill are the things it has to have Claude check, and the table goes through them because the checker says nothing about them in a draft. An added or changed row leaves one of them unchecked."
+      },
+      {
+        "check": "skills/adopt/SKILL.ko.md",
+        "why": "The rows on applying the rules to existing code say what the adopt skill has to lead to: the structure first, shared code first, a plan for what is kept together, and approval for what is listed. A changed row leaves the skill leading elsewhere."
+      }
+    ],
+    "skills/*/SKILL.ko.md": [
+      {
+        "check": "docs/implementation-status.ko.md",
+        "part": "'항목마다 구현한 것'",
+        "why": "The status says for which things to check the skills have Claude do something, and what. Adding, dropping or changing a step leaves those rows wrong."
+      }
+    ],
     "checker/src/main.rs": [
       {
         "check": "README.ko.md",
