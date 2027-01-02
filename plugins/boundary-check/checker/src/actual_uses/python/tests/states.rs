@@ -2,18 +2,27 @@
 
 use crate::actual_uses::python::tests::support::found_with;
 
-/// `code`에서 `state`의 이름이 처음 나오는 줄.
-fn line_of(state: &str, code: &str) -> Option<u32> {
+/// `code`에서 `state`의 이름이 나오는 줄들.
+fn lines_of(state: &str, code: &str) -> Vec<u32> {
     let sessions = ("app/user/sessions.py", "SESSIONS = {}\n");
     let list = found_with(&[sessions, ("app/main.py", code), ("requirements.txt", "boto3")], &[state]);
     let mentions = list.states.iter().filter(|one| one.file.to_string() == "app/main.py");
-    let mut lines = mentions.map(|one| {
+    let lines = mentions.map(|one| {
         assert_eq!(one.state, state);
         one.line.get()
     });
-    let first = lines.next();
-    assert_eq!(lines.next(), None, "처음 나오는 줄만 적는다: {code}");
-    first
+    lines.collect()
+}
+
+/// `code`에서 `state`의 이름이 처음 나오는 줄.
+fn line_of(state: &str, code: &str) -> Option<u32> {
+    lines_of(state, code).first().copied()
+}
+
+#[test]
+fn every_line_with_the_name_is_listed() {
+    let code = "open('data/cache.json')\n\ndef f():\n    open('data/cache.json')\n    return 'data/cache.json', 'data/cache.json'";
+    assert_eq!(lines_of("file: data/cache.json", code), [1, 4, 5]);
 }
 
 #[test]

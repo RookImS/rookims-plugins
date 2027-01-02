@@ -51,6 +51,7 @@ impl Templates {
             rule: in_settings.unwrap_or(&template.rule).clone(),
             file,
             line,
+            places: Vec::new(),
             message: fill(&template.message)?,
             fix: fill(&template.fix)?,
             code: code.clone(),

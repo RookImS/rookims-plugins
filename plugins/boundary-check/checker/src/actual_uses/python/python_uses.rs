@@ -11,6 +11,7 @@ use crate::actual_uses::python::names::import_bases::ImportBases;
 use crate::actual_uses::python::names::module_files::ModuleFiles;
 use crate::actual_uses::python::source::bound_names::BoundNames;
 use crate::actual_uses::python::source::source_file::{SourceFile, Unreadable};
+use crate::actual_uses::python::source::statements::statements;
 use crate::actual_uses::python::source::taken_names::TakenNames;
 use crate::actual_uses::python::usage::code_walk::findings;
 use crate::actual_uses::python::usage::project::Project;
@@ -62,6 +63,7 @@ pub fn uses(files: &ProjectFiles, states: &BTreeSet<String>) -> UseList {
         match read {
             Ok(read) => {
                 list.read_files.insert(path.clone());
+                list.statements.extend(statements(&read.source));
                 sources.push(read.source);
                 names.insert(path.clone(), read.names);
                 taken.push(read.taken);

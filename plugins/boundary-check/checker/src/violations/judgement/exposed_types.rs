@@ -29,7 +29,8 @@ pub(in crate::violations) fn problems<'a>(
                 return None;
             }
             let problem = problem(exposed, &users, structure, private)?;
-            let found = FoundUse { file: exposed.file.clone(), line: Some(exposed.line.get()), problem };
+            let found =
+                FoundUse { file: exposed.file.clone(), line: Some(exposed.line.get()), places: Vec::new(), problem };
             Some((&exposed.defined, found))
         })
         .collect()

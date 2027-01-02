@@ -24,11 +24,11 @@ pub(super) struct Recorder<'a> {
     imported: BTreeMap<ProjectPath, NonZeroU32>,
     /// 그 안의 이름을 쓰려고 거쳐 간 모듈의 파일.
     passed: BTreeSet<ProjectPath>,
-    /// 글로 이름만 적은 모듈의 파일마다 처음 나오는 줄.
-    mentioned: BTreeMap<ProjectPath, NonZeroU32>,
+    /// 문자열로 이름만 적은 모듈의 파일과, 나오는 줄.
+    mentioned: BTreeSet<(ProjectPath, NonZeroU32)>,
     libraries: BTreeMap<String, NonZeroU32>,
-    /// 이름이 나온 상태마다 처음 나오는 줄.
-    states: BTreeMap<String, NonZeroU32>,
+    /// 이름이 나온 상태와, 나오는 줄.
+    states: BTreeSet<(String, NonZeroU32)>,
     unlisted: BTreeMap<String, NonZeroU32>,
     exposed: BTreeSet<ExposedType>,
     pub(super) type_variables: BTreeSet<DefinedName>,
@@ -55,9 +55,9 @@ impl<'a> Recorder<'a> {
             whole: BTreeMap::new(),
             imported: BTreeMap::new(),
             passed: BTreeSet::new(),
-            mentioned: BTreeMap::new(),
+            mentioned: BTreeSet::new(),
             libraries: BTreeMap::new(),
-            states: BTreeMap::new(),
+            states: BTreeSet::new(),
             unlisted: BTreeMap::new(),
             exposed: BTreeSet::new(),
             type_variables: BTreeSet::new(),
@@ -81,7 +81,9 @@ impl<'a> Recorder<'a> {
     /// `line`에 모듈 `module`의 이름을 글로 적었다고 적는다.
     pub(super) fn mention(&mut self, line: NonZeroU32, module: Module) {
         match module {
-            Module::File(file) => first(&mut self.mentioned, file, line),
+            Module::File(file) => {
+                self.mentioned.insert((file, line));
+            }
             // 불러와도 실행되는 파일이 없다.
             Module::Folder(_) => {}
         }
@@ -118,16 +120,12 @@ impl<'a> Recorder<'a> {
 
     /// `line`에 나온 이름 `name`이 소유하는 상태의 이름이면 적는다.
     pub(super) fn name(&mut self, line: NonZeroU32, name: &str) {
-        for state in self.state_names.named(name) {
-            first(&mut self.states, state.to_owned(), line);
-        }
+        self.states.extend(self.state_names.named(name).map(|state| (state.to_owned(), line)));
     }
 
     /// `line`에서 시작하는 문자열 `text`에 소유하는 상태의 이름이 나오면 적는다.
     pub(super) fn text(&mut self, line: NonZeroU32, text: &str) {
-        for state in self.state_names.written_in(text) {
-            first(&mut self.states, state.to_owned(), line);
-        }
+        self.states.extend(self.state_names.written_in(text).map(|state| (state.to_owned(), line)));
     }
 
     /// `line`에서 `name`이 `defined`의 타입을 드러낸다고 적는다. `raised`는 직접 내는 예외인지다.
@@ -186,11 +184,7 @@ impl FileFindings {
     pub(super) fn with_examples(mut self, file: &ProjectPath, examples: UseList) -> Self {
         let used = examples.uses.into_iter().map(|one| (one.used, one.line));
         let mentioned = examples.mentioned_files.into_iter().map(|one| (one.mentioned, one.line));
-        let mut lines = BTreeMap::new();
-        for (mentioned, line) in used.chain(mentioned) {
-            first(&mut lines, mentioned, line);
-        }
-        self.list.mentioned_files.extend(lines.into_iter().map(|(mentioned, line)| FileMention {
+        self.list.mentioned_files.extend(used.chain(mentioned).map(|(mentioned, line)| FileMention {
             file: file.clone(),
             line,
             mentioned,

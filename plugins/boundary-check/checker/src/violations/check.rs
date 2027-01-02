@@ -7,6 +7,7 @@ use crate::declared_structure::declaration_problem::DeclarationProblem;
 use crate::declared_structure::declarations::Declarations;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
+use crate::violations::comparison::{Found, new_findings};
 use crate::violations::finding::{Finding, MessageError};
 use crate::violations::judgement::library_uses::PrivateLibraries;
 use crate::violations::judgement::listed_violations::ListedViolations;
@@ -36,11 +37,44 @@ pub fn check(
             problems.extend(use_problems(files, declarations, uses, &templates)?);
         }
         for one in problems {
-            found.push(templates.finding(one.file, one.line, &one.problem)?);
+            let finding = templates.finding(one.file, one.line, &one.problem)?;
+            found.push(Finding { places: one.places, ..finding });
         }
     }
     found.sort();
     Ok(found)
+}
+
+/// 한 시점의 프로젝트.
+#[derive(Clone, Copy)]
+pub struct Snapshot<'a> {
+    /// 그 시점의 파일.
+    pub files: &'a ProjectFiles,
+    /// 그 시점의 선언.
+    pub declarations: &'a Declarations,
+    /// 그 시점의 코드가 쓰는 것. 없으면 선언만 본다.
+    pub uses: Option<&'a UseList>,
+}
+
+impl<'a> Snapshot<'a> {
+    fn found(self, findings: Vec<Finding>) -> Found<'a> {
+        Found { findings, files: self.files, structure: &self.declarations.structure, uses: self.uses }
+    }
+}
+
+/// `now`의 검사 결과 `found` 가운데 `before`에는 없던 것을 `check`와 같은 차례로 돌려준다. `before`의 선언에 읽을 수 없는 파일이
+/// 있으면, 전부터 있던 위반을 다 알 수 없으므로 아무것도 빼지 않는다.
+///
+/// # Errors
+/// 메시지를 만들지 못하면 까닭을 돌려준다.
+pub fn new_since(found: Vec<Finding>, now: Snapshot<'_>, before: Snapshot<'_>) -> Result<Vec<Finding>, MessageError> {
+    if before.declarations.unreadable().next().is_some() {
+        return Ok(found);
+    }
+    let known = check(before.files, before.declarations, before.uses)?;
+    let mut new = new_findings(now.found(found), before.found(known));
+    new.sort(); // 새로 생긴 곳을 가리키도록 줄을 바꾼 결과가 있다
+    Ok(new)
 }
 
 /// 선언에서 찾은 문제만 알리는 글로 바꾼다. 검사 설정을 읽지 못해 검사를 시작할 수 없을 때도 쓴다.
@@ -96,6 +130,7 @@ fn use_problems(
     found.extend(unresolved.map(|one| FoundUse {
         file: one.file.clone(),
         line: one.line.map(NonZeroU32::get),
+        places: Vec::new(),
         problem: UseProblem::Unresolved { reason: one.reason.clone() },
     }));
     found.extend(list_coverage::problems(uses, files, settings, structure));

@@ -6,6 +6,7 @@ use crate::actual_uses::use_list::uses::{FileMention, FileUse, UseList};
 use crate::declared_structure::access::structure::{Refusal, Structure};
 use crate::declared_structure::declaration_files::settings::Settings;
 use crate::project_files::project_path::ProjectPath;
+use crate::violations::finding::Place;
 use crate::violations::judgement::use_problem::{FoundUse, UseProblem};
 
 /// 한 파일이 다른 한 파일을 쓰는 것. 여러 곳에서 써도 하나로 묶되, 테스트에는 다른 규칙을 적용하므로(규칙 3.7절) 구현 파일 안에
@@ -36,8 +37,10 @@ pub(in crate::violations) fn problems(
         .into_iter()
         .filter_map(|(pair, places)| {
             let (problem, wrong_places) = pair.problem(places, settings, structure)?;
-            let line = wrong_places.iter().map(|place| place.line.get()).min();
-            Some((pair.used.clone(), FoundUse { file: pair.user.clone(), line, problem }))
+            let place = |one: &&FileUse| Place { line: one.line.get(), thing: thing(&[one], pair.used) };
+            let places: Vec<Place> = wrong_places.iter().map(place).collect();
+            let line = places.first().map(|place| place.line);
+            Some((pair.used.clone(), FoundUse { file: pair.user.clone(), line, places, problem }))
         })
         .collect()
 }

@@ -14,7 +14,7 @@ use crate::actual_uses::rust::source::language_names::LanguageNames;
 use crate::actual_uses::rust::source::source_file::{self, Unreadable};
 use crate::actual_uses::rust::usage::file_findings::Project;
 use crate::actual_uses::state_names::named_states::StateNames;
-use crate::actual_uses::use_list::uses::{Unresolved, UseList};
+use crate::actual_uses::use_list::uses::{Statement, Unresolved, UseList};
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
 
@@ -79,6 +79,12 @@ fn read_code(
             match result {
                 Ok(code) => {
                     list.read_files.insert(path.clone());
+                    let statement = |[first_line, last_line]: &[NonZeroU32; 2]| Statement {
+                        file: path.clone(),
+                        first_line: *first_line,
+                        last_line: *last_line,
+                    };
+                    list.statements.extend(code.statements.iter().map(statement));
                     read.push(code);
                 }
                 Err(Unreadable { line, reason }) => {

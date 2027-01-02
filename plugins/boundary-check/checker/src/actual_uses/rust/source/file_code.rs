@@ -304,6 +304,8 @@ pub(in crate::actual_uses::rust) struct FileCode {
     pub(in crate::actual_uses::rust) exported_symbols: BTreeMap<String, String>,
     /// `extern` 블록에 적어 쓰는 이름.
     pub(in crate::actual_uses::rust) foreign_symbols: Lines<String>,
-    /// 이름이 나온 상태마다 처음 나오는 줄.
-    pub(in crate::actual_uses::rust) states: BTreeMap<String, NonZeroU32>,
+    /// 이름이 나온 상태와, 나오는 줄.
+    pub(in crate::actual_uses::rust) states: BTreeSet<(String, NonZeroU32)>,
+    /// 여러 줄에 걸친 문장의 첫 줄과 끝 줄.
+    pub(in crate::actual_uses::rust) statements: Vec<[NonZeroU32; 2]>,
 }

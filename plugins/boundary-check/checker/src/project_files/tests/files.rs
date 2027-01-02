@@ -16,14 +16,6 @@ fn path(text: &str) -> ProjectPath {
     ProjectPath::parse(text).unwrap()
 }
 
-/// 저장소 `repository`의 파일을 모두 커밋한다. 커밋한 것이 있어야 worktree를 더할 수 있다.
-fn commit(project: &SampleProject, repository: &str) {
-    project.git(&["-C", repository, "add", "-A"]);
-    // 개발자의 git 설정에 따라 달라지지 않게 한다.
-    let settings = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false"];
-    project.git(&[&["-C", repository], &settings[..], &["commit", "-q", "--no-verify", "-m", "add"]].concat());
-}
-
 /// 저장소 `repository`에서 갈라져 나온 worktree를 `place`에 만든다. `place`는 저장소의 디렉터리를 기준으로 적는다.
 fn add_worktree(project: &SampleProject, repository: &str, place: &str) {
     project.git(&["-C", repository, "worktree", "add", "-q", "--detach", place]);
@@ -98,10 +90,10 @@ fn the_data_of_a_repository_may_be_elsewhere() {
 fn another_worktree_of_the_repository_is_not_part_of_the_project() {
     let project = SampleProject::new(&[("app/main.py", "")]);
     project.git(&["init", "-q"]);
-    commit(&project, ".");
+    project.commit(".");
     add_worktree(&project, ".", ".trees/before");
     project.write(MARKER, "");
-    commit(&project, ".");
+    project.commit(".");
     add_worktree(&project, ".", ".trees/after");
     let files = ProjectFiles::scan(project.path(), MARKER).unwrap();
     assert_eq!(listed(&files), ["app/main.py", MARKER]);
@@ -118,7 +110,7 @@ fn another_worktree_of_the_repository_is_not_part_of_the_project() {
 fn the_project_may_be_a_directory_inside_the_repository() {
     let project = SampleProject::new(&[("shop/app/main.py", ""), ("docs/guide.md", "")]);
     project.git(&["init", "-q"]);
-    commit(&project, ".");
+    project.commit(".");
     add_worktree(&project, ".", "shop/.trees/fix");
     let files = ProjectFiles::scan(&project.path().join("shop"), MARKER).unwrap();
     assert_eq!(listed(&files), ["app/main.py"]);
@@ -128,7 +120,7 @@ fn the_project_may_be_a_directory_inside_the_repository() {
 fn a_worktree_of_a_repository_inside_the_project_is_left_out() {
     let project = SampleProject::new(&[("shop/main.py", "")]);
     project.git(&["init", "-q", "shop"]);
-    commit(&project, "shop");
+    project.commit("shop");
     add_worktree(&project, "shop", ".trees/inside");
     add_worktree(&project, "shop", "../a-worktree-beside");
     let found = || listed(&ProjectFiles::scan(project.path(), MARKER).unwrap());
@@ -142,12 +134,12 @@ fn a_worktree_of_a_repository_inside_the_project_is_left_out() {
 fn a_repository_from_outside_the_project_stays() {
     let library = SampleProject::new(&[("library.py", "")]);
     library.git(&["init", "-q"]);
-    commit(&library, ".");
+    library.commit(".");
     let project = SampleProject::new(&[("main.py", "")]);
     project.git(&["init", "-q"]);
     let source = library.path().to_str().unwrap();
     project.git(&["-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "vendor/submodule"]);
-    commit(&project, ".");
+    project.commit(".");
     // 같은 저장소의 것이 둘이어도, 어느 것이 이 프로젝트의 코드인지 알 수 없다.
     for place in ["vendor/new", "vendor/old"] {
         add_worktree(&library, ".", project.path().join(place).to_str().unwrap());
@@ -161,7 +153,7 @@ fn a_repository_from_outside_the_project_stays() {
 fn a_repository_git_cannot_read_is_an_error() {
     let project = SampleProject::new(&[(".git/HEAD", ""), ("main.py", "")]);
     let error = ProjectFiles::scan(project.path(), MARKER).unwrap_err().to_string();
-    assert!(error.contains("git cannot tell which files it tracks"), "{error}");
+    assert!(error.contains("git cannot tell which files there are"), "{error}");
 }
 
 #[test]

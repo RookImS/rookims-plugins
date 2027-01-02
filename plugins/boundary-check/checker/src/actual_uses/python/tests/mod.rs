@@ -13,6 +13,7 @@ mod made_types;
 mod mentions;
 mod modules;
 mod outside_names;
+mod statements;
 mod states;
 mod stub_types;
 mod support;

@@ -27,6 +27,9 @@ pub struct Finding {
     pub file: ProjectPath,
     /// 찾은 줄. 파일 전체에 관한 것이면 없다.
     pub line: Option<u32>,
+    /// 한 번에 묶어 알리는 것이 나오는 모든 곳. 줄의 차례로 담고, `line` 하나뿐이면 비어 있다.
+    #[serde(skip)]
+    pub places: Vec<Place>,
     /// 무엇을 찾았는지 나타내는 이름.
     pub code: String,
     /// 규칙 문서의 절.
@@ -35,6 +38,15 @@ pub struct Finding {
     pub message: String,
     /// 어떻게 푸는지.
     pub fix: String,
+}
+
+/// 한 번에 묶어 알리는 것이 나오는 곳 하나.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    /// 그 줄.
+    pub line: u32,
+    /// 그 줄에서 쓰거나 이름을 적은 것.
+    pub thing: String,
 }
 
 /// 글을 만들지 못한 까닭. 테스트가 모든 종류를 확인하므로, 나온다면 이 프로그램의 버그다.
