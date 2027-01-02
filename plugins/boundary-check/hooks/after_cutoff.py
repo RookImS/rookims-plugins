@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from hook_run import HookInput, HookOutput, run_hook
 from session_work.session_work import SessionWork
+from unread import forget_what_was_lost
 
 
-def after_cutoff(_: HookInput, work: SessionWork) -> HookOutput:
+def after_cutoff(hook: HookInput, work: SessionWork) -> HookOutput:
+    forget_what_was_lost(hook)
     work.response_cut_off()
     return HookOutput()
 

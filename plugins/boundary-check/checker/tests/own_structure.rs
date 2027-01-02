@@ -9,9 +9,11 @@ use boundary_check::project_files::files::ProjectFiles;
 use boundary_check::violations::check::check;
 use boundary_check::violations::finding::{Finding, FindingKind};
 
-/// 상태의 이름이 나오지만 그 상태를 다루지는 않는 일반 코드의 파일. 앞의 것은 명령의 도움말에 검사 설정의 이름을 적는다. 뒤의 것은
-/// 훅이 볼 프로젝트를 찾으려고 검사 설정이 있는지만 보고, 내용은 읽지 않는다.
-const ONLY_NAMES_A_STATE: [&str; 2] = ["checker/src/main.rs", "hooks/project_files/projects.py"];
+/// 상태의 이름이 나오지만, 그 형식이나 뜻을 알고 다루지는 않는 일반 코드의 파일. 첫째는 명령의 도움말에 검사 설정의 이름을 적는다.
+/// 둘째는 훅이 볼 프로젝트를 찾으려고 검사 설정이 있는지만 본다. 셋째는 인터페이스 파일을 글 그대로 Claude에게 보여 주고, 앞서 본
+/// 글과 같은지 비교한다. 무엇을 적은 파일인지는 모르므로, 적는 형식이 바뀌어도 고칠 것이 없다.
+const ONLY_NAMES_A_STATE: [&str; 3] =
+    ["checker/src/main.rs", "hooks/project_files/projects.py", "hooks/required_reading/required_reading.py"];
 
 #[test]
 fn the_checker_follows_the_rules_it_checks() {

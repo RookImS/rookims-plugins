@@ -38,10 +38,13 @@ class HookInput(ToolCall):
 
     hook_event_name: str = ""
     session_id: str = ""
-    agent_id: str = ""  # 하위 에이전트에만 있다
     cwd: str = ""
     scratchpad_dir: str = ""
     prompt_id: str = ""
+    agent_id: str = ""  # 하위 에이전트에서 실행될 때만 있다
+    agent_type: str = ""  # 하위 에이전트의 종류. 에이전트를 골라 시작한 메인 세션에도 있다
+    source: str = ""  # SessionStart
+    reason: str = ""  # Interrupt
     tool_calls: list[ToolCall] = field(default_factory=lambda: [])  # PostToolBatch
     stop_hook_active: bool = False  # Stop
     background_tasks: list[BackgroundTask] = field(default_factory=lambda: [])  # Stop
@@ -52,21 +55,30 @@ class HookOutput:
     """훅이 전할 메시지. 모두 비었으면 아무것도 내보내지 않는다."""
 
     context: str = ""  # Claude에게 덧붙여 알릴 메시지
+    refusal: str = ""  # 도구를 실행하지 못하게 하고 Claude에게 보일 메시지(PreToolUse)
     stop_reason: str = ""  # 응답을 마치지 못하게 하고 Claude에게 보일 메시지
     message: str = ""  # 사용자에게 바로 보일 메시지
+
+
+def record_directory(hook: HookInput) -> Path:
+    """이 세션의 기록을 두는 디렉터리."""
+    return Path(hook.scratchpad_dir or tempfile.gettempdir()) / f"boundary-check-{hook.session_id}"
 
 
 def run_hook(answer: Callable[[HookInput, SessionWork], HookOutput]) -> None:
     """표준 입력의 훅 입력에 answer로 답한다. 실패하면 작업을 막지 않는 종료 코드로 끝나고 까닭을 표준 오류에 적는다."""
     try:
         hook = from_json(HookInput, sys.stdin.buffer.read().decode("utf-8"))  # 로캘의 인코딩과 상관없이 UTF-8로 온다
-        own = Path(hook.scratchpad_dir or tempfile.gettempdir()) / f"boundary-check-{hook.session_id}"
+        own = record_directory(hook)
         # 모든 세션이 함께 보는 것은 Claude Code가 이 플러그인에 준 디렉터리에 둔다. 주지 않았으면 다른 세션의 편집을 가려내지 못한다.
         shared = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or own)
         output = answer(hook, SessionWork(own, EditLog(shared, hook.session_id)))
         fields: dict[str, object] = {}
         if output.context:
             fields["hookSpecificOutput"] = {"hookEventName": hook.hook_event_name, "additionalContext": output.context}
+        if output.refusal:
+            fields["hookSpecificOutput"] = {"hookEventName": hook.hook_event_name, "permissionDecision": "deny",
+                                            "permissionDecisionReason": output.refusal}
         if output.stop_reason:
             fields.update(decision="block", reason=output.stop_reason)
         if output.message:

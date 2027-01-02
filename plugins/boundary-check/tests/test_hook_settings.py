@@ -11,7 +11,7 @@ from pathlib import Path
 
 from claude_code import Call, ClaudeCode
 from plugin import PLUGIN
-from session_case import SessionCase
+from session_case import ORDER, SessionCase
 
 HOOKS = json.loads((PLUGIN / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
 
@@ -36,13 +36,20 @@ class HookSettingsTest(SessionCase):
     def test_a_hook_that_fails_does_not_block(self) -> None:
         broken = self.held / "moved"  # 훅 스크립트의 자리가 바뀐 채 세션이 이어질 때
         claude = ClaudeCode(self.shop.directory, self.held, CLAUDE_PLUGIN_ROOT=str(broken))
-        said = claude.use(claude.shell("ls"))
+        said = claude.begin()
+        said.add(claude.use(claude.edit(self.file(ORDER), "from app", "import os\nfrom app")))
         for end in (claude.finish, claude.interrupt, claude.fail):
             said.add(end())
-        self.assertEqual((said.context, said.stop_reason, said.message), ("", "", ""))
-        self.assertEqual(len(said.failures), 5)
+        self.assertEqual((said.context, said.refusal, said.stop_reason, said.message), ("", "", "", ""))
+        self.assertIn("import os", self.shop.read(ORDER))
+        self.assertEqual(len(said.failures), 6)
         for failure in said.failures:
             self.assertTrue(failure.startswith("exit 1:"), failure)
+
+    def test_runs_however_a_session_starts(self) -> None:
+        for source in ("startup", "resume", "clear", "compact", "fork"):
+            claude = ClaudeCode(self.shop.directory, self.held)
+            self.assertTrue(claude.begin(source).context, source)
 
     def test_keeps_its_record_elsewhere_when_the_session_has_no_scratchpad(self) -> None:
         hook = {"session_id": "s1", "cwd": str(self.shop.directory), "hook_event_name": "PreToolUse", "tool_name": "Bash",

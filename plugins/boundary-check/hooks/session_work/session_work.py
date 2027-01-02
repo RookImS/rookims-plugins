@@ -19,17 +19,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator, Iterable, Optional
 
-from checker_answers.checker import NoAnswer, belongs_to_boundary
+from checker_answers.checker import NoAnswer, belong_to_boundary
 from project_files.edit_log import EditLog
 from project_files.listing import NotListed
 from session_work.look import Cause, first_look, look_again
 from session_work.record import MAIN_AGENT, ProjectRecord, SessionRecord, Work
 from session_work.report import LeftBehind, NotChecked, Report, Unfinished
-from typed_json.json_file import locked, read_json_file, write_json_file
+from typed_json.json_file import locked, read_record, write_json_file
 
 RECORD_NAME = "session.json"
-# 바꾼 파일이 경계에 속하는지 검사기에 묻는 파일의 수. 파일마다 명령을 한 번 실행하므로, 더 많으면 묻지 않고 속한다고 본다.
-ASKED_FILES = 20
 
 
 class SessionWork:
@@ -58,7 +56,8 @@ class SessionWork:
         """
         report = Report()
         with self._opened() as record:
-            report.started_over, record.started_over = record.started_over, False
+            if agent == MAIN_AGENT:
+                report.started_over, record.started_over = record.started_over, False
             if agent in record.running:  # 없으면 파일을 읽기만 하는 도구만 불렀다
                 self._edits.record(edited, since=record.running[agent])
                 for project in _known_and(record, projects):
@@ -114,17 +113,16 @@ class SessionWork:
                 record.running.clear()
         return report
 
+    def given_up(self) -> list[Path]:
+        """검사기가 제때 답하지 않아, 이 세션에서는 검사기를 더 부르지 않는 프로젝트들."""
+        record = read_record(SessionRecord, self._record_file)  # 한 번에 바꿔 쓰는 파일이라, 읽기만 할 때는 잠그지 않아도 된다
+        return [] if record is None else [Path(name) for name in record.too_slow]
+
     @contextmanager
     def _opened(self) -> Generator[SessionRecord, None, None]:
-        """기록을 읽어 주고, 고친 기록을 다시 적는다. 도중에 실패하면 적지 않는다.
-
-        세션 도중에 플러그인을 다른 버전으로 바꾸면 기록의 모양이 달라질 수 있다. 읽을 수 없는 기록은 버리고 새로 시작한다.
-        """
+        """기록을 읽어 주고, 고친 기록을 다시 적는다. 도중에 실패하면 적지 않는다."""
         with locked(self._record_file):
-            try:
-                record = read_json_file(SessionRecord, self._record_file) or SessionRecord()
-            except ValueError:
-                record = SessionRecord(started_over=True)
+            record = read_record(SessionRecord, self._record_file) or SessionRecord(started_over=self._record_file.exists())
             yield record
             write_json_file(self._record_file, record)
 
@@ -152,9 +150,7 @@ def _has_to_stop(project: Path, work: Work) -> bool:
     새로 어긋난 것이 남았거나, 경계에 속한 파일을 바꿨으면 멈춘다. 앞선 응답에서 남긴 위반은 이렇게 멈출 때만 다시 알린다.
     검사기가 답하지 않으면 NoAnswer.
     """
-    if work.violations or len(work.files) > ASKED_FILES:
-        return True
-    return any(belongs_to_boundary(project, file) for file in work.files)
+    return bool(work.violations) or belong_to_boundary(project, work.files)
 
 
 def _known_and(record: SessionRecord, projects: Iterable[Path]) -> list[Path]:

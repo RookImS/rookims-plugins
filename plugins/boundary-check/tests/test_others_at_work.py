@@ -251,6 +251,10 @@ class SeveralProjectsTest(SessionCase):
             said = claude.use(claude.shell(f"cd {written} && printf '{FEE}\\n' >> {USER}"))
             self.assertIn(f"`{spaced.directory}`", said.context)
             spaced.git("restore", ".")
+        claude = ClaudeCode(self.shop.directory, self.held)  # 도구가 경로로 받은 값은 공백이 있어도 경로 하나다
+        written = Call("mcp__files__write_all", {"files": [{"path": str(spaced.directory / USER), "lines": [FEE]}]},
+                       lambda: spaced.add(USER, FEE))
+        self.assertIn(f"`{spaced.directory}`", claude.use(written).context)
         for command in (f"cd {self.second.directory} && printf '{FEE}\\n' >> {USER}",
                         f'cd "$HOME/second" && printf \'{HASH}\\n\' >> {ORDER}',
                         f"printf '{HASH}\\n' >> ../second/app/app_main.py",

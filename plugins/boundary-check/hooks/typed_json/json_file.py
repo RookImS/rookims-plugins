@@ -35,6 +35,18 @@ def read_json_file(shape: type[Value], path: Path) -> Optional[Value]:
     return from_json(shape, text)
 
 
+def read_record(shape: type[Value], path: Path) -> Optional[Value]:
+    """앞선 훅이 write_json_file로 path에 적어 둔 값. 파일이 없거나 읽을 수 없으면 None.
+
+    세션 도중에 플러그인을 다른 버전으로 바꾸면 기록의 모양이 달라질 수 있다. 읽을 수 없는 기록 때문에 실패하면 다시 적지도 못해, 그 뒤의
+    훅이 모두 실패한다.
+    """
+    try:
+        return read_json_file(shape, path)
+    except ValueError:
+        return None
+
+
 def write_json_file(path: Path, value: object) -> None:
     """path의 내용을 value로 한 번에 바꾼다."""
     written = Path(f"{path}.{os.getpid()}")

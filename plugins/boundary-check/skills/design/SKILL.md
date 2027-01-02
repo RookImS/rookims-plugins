@@ -43,7 +43,7 @@ Do step 3 only when you divide something into several new boundaries, such as a 
 
 ## 4. Make a draft and check it
 
-Until the user approves, do not change the project's interface files or settings (section 5.2). Make the draft in a temporary directory, and show the user a draft that has already been checked, so that it does not change again after they approve it.
+Until the user approves, do not change the project's interface files or settings (section 5.2). Make the draft in a directory named `boundary-check-draft/` inside a temporary directory, and show the user a draft that has already been checked, so that it does not change again after they approve it. The hooks do nothing inside a directory of that name, so run the checks yourself, following the steps below. If the draft is in a directory with any other name, the hooks tell you to fix the draft's code as well, and they stop the response that asks for approval.
 
 1. Write the settings and the interface files. If there is already code, work in a copy of the project: move the files that belong somewhere else in the new structure, and update the paths that point to them. You do not have to fix the code that breaks the rules under the new structure. In the approval request, you only need to say how much of it there is.
 2. If a file does not exist yet, list it under planned (section 2.2). If it is to become an entry point or a contract once it is implemented, say so in its description.

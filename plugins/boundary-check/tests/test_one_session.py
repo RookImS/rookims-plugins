@@ -54,11 +54,11 @@ class OneResponseTest(SessionCase):
         self.add_line(FEE)
         self.assert_says(self.claude.finish().stop_reason, "left", "calc_fee")
 
-    def test_more_files_than_can_be_asked_about_one_by_one_count_as_belonging_to_a_boundary(self) -> None:
-        self.assert_silent(self.claude.use(self.claude.shell("mkdir notes && touch $(seq -f notes/%g.md 20)")))
+    def test_every_one_of_many_changed_files_is_looked_at(self) -> None:
+        self.assert_silent(self.claude.use(self.claude.shell("mkdir notes && touch $(seq -f notes/%g.md 60)")))
         self.assert_silent(self.claude.finish())
         self.claude.send()
-        self.assert_silent(self.claude.use(self.claude.shell("touch $(seq -f notes/more%g.md 21)")))
+        self.assert_silent(self.claude.use(self.claude.shell(f"touch $(seq -f notes/more%g.md 60) && echo '' >> {ORDER}")))
         self.assert_only_asks(self.claude.finish())
 
     def test_several_edits_at_once_are_checked_when_all_are_done(self) -> None:

@@ -241,17 +241,20 @@ impl Structure {
             .map(|(directory, opening)| (directory, &self.interfaces[directory].relations[opening.relation]))
     }
 
-    /// `boundary`에 속한 코드를 바꿀 때 함께 확인할 숨은 관계의 다른 쪽과, 적어 둔 이유. 하위에 속한 코드를 바꾸는 것은 상위가
-    /// 맡은 일을 바꾸는 것이기도 하므로, 상위가 가진 숨은 관계도 나온다.
+    /// `boundary`에 속한 코드를 바꿀 때 확인할 숨은 관계. 이쪽 경계와 함께 확인할 다른 쪽, 적어 둔 이유를 돌려준다. 하위에 속한
+    /// 코드를 바꾸는 것은 상위가 맡은 일을 바꾸는 것이기도 하므로, 상위가 가진 숨은 관계도 나온다.
     pub fn hidden_relations<'a>(
         &'a self,
         boundary: &'a ProjectPath,
-    ) -> impl Iterator<Item = (&'a HiddenSide, &'a str)> {
-        let is_this = |side: &HiddenSide| matches!(side, HiddenSide::Boundary(one) if one.contains(boundary));
+    ) -> impl Iterator<Item = (&'a ProjectPath, &'a HiddenSide, &'a str)> {
+        let this = |side: &'a HiddenSide| match side {
+            HiddenSide::Boundary(one) if one.contains(boundary) => Some(one),
+            _ => None,
+        };
         self.interfaces.values().flat_map(|interface| &interface.hidden_relations).filter_map(move |relation| {
             let [first, second] = &relation.sides;
-            let other = if is_this(first) { second } else { is_this(second).then_some(first)? };
-            Some((other, relation.reason.as_str()))
+            let (this, other) = this(first).map(|one| (one, second)).or_else(|| Some((this(second)?, first)))?;
+            Some((this, other, relation.reason.as_str()))
         })
     }
 

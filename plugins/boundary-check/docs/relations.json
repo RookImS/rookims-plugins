@@ -24,6 +24,11 @@
         "check": "docs/languages/",
         "must": true,
         "why": "The references say how the code of each language meets these rules, citing sections and calling settings by the names used there. A changed rule or name leaves them describing the old one."
+      },
+      {
+        "check": "hooks/notices/short-rules.ko.md",
+        "must": true,
+        "why": "It says sections 1 to 5 and 8 in fewer words, and the hooks show it to Claude in every session. A changed rule leaves every session following the old one."
       }
     ],
     "docs/who-checks.ko.md": [
@@ -156,6 +161,44 @@
         "check": "docs/implementation-record.ko.md",
         "part": "'훅에서 정한 것'",
         "why": "The record lists the cases that are treated apart and what goes wrong without each of them. Adding, dropping or changing a case leaves the list wrong."
+      }
+    ],
+    "hooks/required_reading/": [
+      {
+        "check": "README.ko.md",
+        "part": "'훅'",
+        "why": "The README says what Claude is shown before it edits a file, when it is shown again, and when an edit is refused. Deciding one of these differently leaves it wrong."
+      },
+      {
+        "check": "docs/implementation-record.ko.md",
+        "part": "'훅에서 정한 것'",
+        "why": "The record gives the reasons for showing each thing once, for refusing an edit, and for which files count as opened or as read. Deciding one of these differently leaves the stated reason wrong."
+      }
+    ],
+    "hooks/unread.py": [
+      {
+        "check": "README.ko.md",
+        "part": "'훅'",
+        "why": "The README says which sessions and agents are shown the short rules and the interface files, and when. Changing who gets them leaves it wrong."
+      }
+    ],
+    "hooks/opened_files.py": [
+      {
+        "check": "README.ko.md",
+        "part": "'훅'",
+        "why": "The README says what counts as opening a file and which files are missed. Deciding one of these differently leaves it wrong."
+      },
+      {
+        "check": "docs/implementation-record.ko.md",
+        "part": "'훅에서 정한 것'",
+        "why": "The record gives the reasons for what counts as opening a file. Deciding it differently leaves the stated reason wrong."
+      }
+    ],
+    "hooks/call_places.py": [
+      {
+        "check": "README.ko.md",
+        "part": "'훅'",
+        "why": "The README says in which projects the changes of a command are noticed. Changing where they are looked for leaves it wrong."
       }
     ],
     "hooks/project_files/": [
