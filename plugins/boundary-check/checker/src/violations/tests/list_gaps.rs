@@ -33,9 +33,9 @@ fn a_file_the_list_only_mentions_must_be_in_the_project_too() {
     }
 }
 
-/// 경계 하나에 `files`가 있는데 목록은 `read`만 읽었을 때, 찾은 것의 코드와 처음 것의 글. 규칙을 적용하지 않는 실험용 파일도 하나
-/// 있다.
-fn when_only_read(files: &[&str], read: &[&str]) -> (String, String) {
+/// 경계 하나에 `files`가 있는데 목록은 `read`만 읽었을 때 찾은 것의 코드. 파일마다 찾은 것은 파일도 적는다. 규칙을 적용하지 않는 실험용
+/// 파일도 하나 있다.
+fn when_only_read(files: &[&str], read: &[&str]) -> String {
     let project = SampleProject::new(&[(SETTINGS_FILE, "top = 'app'\n[experiments]\n'app/lab/' = 'd'\n")]);
     for file in files.iter().chain(&["app/lab/new.py"]) {
         project.write(file, "");
@@ -46,24 +46,24 @@ fn when_only_read(files: &[&str], read: &[&str]) -> (String, String) {
     let files = ProjectFiles::scan(project.path(), SETTINGS_FILE).unwrap();
     let list = UseList { read_files: read.iter().map(|file| path(file)).collect(), ..UseList::default() };
     let found = check(&files, &Declarations::read(&files).unwrap(), Some(&list)).unwrap();
-    (codes(&found).join(" "), found.first().map_or_else(String::new, |one| one.message.clone()))
+    let described = found.iter().map(|one| match one.code.as_str() {
+        "file_not_read" => format!("{}: {}", one.file, one.code),
+        code => code.to_owned(),
+    });
+    described.collect::<Vec<_>>().join(" ")
 }
 
 #[test]
 fn a_file_the_list_does_not_cover_is_reported() {
-    let many = ["app/a.py", "app/b.py", "app/c.py", "app/d.py", "app/e.py", "app/f.py", "app/g.py"];
-    let (code, message) = when_only_read(&many, &["app/a.py"]);
-    assert_eq!(code, "files_not_read");
-    assert!(message.contains("`app/b.py`, `app/c.py`") && message.contains(" and 1 more"), "{message}");
-
     for (files, read, expected) in [
         // 목록이 읽지 않는 언어의 코드도 통과로 보지 않는다.
-        (vec!["app/a.py", "app/view.TS"], vec!["app/a.py"], "files_not_read"),
-        (vec!["app/a.py"], vec![], "files_not_read"),
+        (vec!["app/a.py", "app/view.TS"], vec!["app/a.py"], "app/view.TS: file_not_read"),
+        // 새로 생긴 것이 무엇인지 알 수 있게, 읽지 않은 코드 파일은 하나씩 알린다.
+        (vec!["app/a.py", "app/b.py"], vec![], "app/a.py: file_not_read app/b.py: file_not_read"),
         // 코드인지 알 수 없는 종류라도, 같은 종류의 파일을 읽었으면 나머지도 읽어야 한다.
-        (vec!["app/a.html", "app/b.html"], vec!["app/a.html"], "files_not_read"),
+        (vec!["app/a.html", "app/b.html"], vec!["app/a.html"], "app/b.html: file_not_read"),
         (vec!["app/a.py", "app/a.html"], vec!["app/a.py"], "kinds_not_read"),
-        (vec!["app/a.py", "app/a.html"], vec![], "files_not_read kinds_not_read"),
+        (vec!["app/a.py", "app/a.html"], vec![], "app/a.py: file_not_read kinds_not_read"),
         // 코드로 보이는 것이 하나도 없으면, 모르는 언어의 코드일 수 있다.
         (vec!["app/a.unknown"], vec![], "uses_not_checked"),
         // 다른 디렉터리를 기준으로 적은 목록이면, 적힌 파일이 프로젝트에 없다.
@@ -72,6 +72,6 @@ fn a_file_the_list_does_not_cover_is_reported() {
         (vec!["app/a.py", "scripts/run.py"], vec!["app/a.py"], ""),
         (vec!["app/_interface.toml"], vec![], "key_missing"),
     ] {
-        assert_eq!(when_only_read(&files, &read).0, expected, "{files:?} {read:?}");
+        assert_eq!(when_only_read(&files, &read), expected, "{files:?} {read:?}");
     }
 }

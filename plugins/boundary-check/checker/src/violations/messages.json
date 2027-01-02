@@ -350,11 +350,11 @@
     "message": "The list of uses names files that are not in the project: {files}. It was made from other code, or its paths do not start at the project directory.",
     "fix": "Make the list again from the code as it is now, with paths from the project directory."
   },
-  "files_not_read": {
+  "file_not_read": {
     "kind": "unjudged",
     "rule": "3",
-    "message": "The code in these files was not read: {files}. What they use was not checked.",
-    "fix": "Pass a list of uses that covers them with `--uses`. If a file cannot be read, put it in `unresolved` of that list with the reason."
+    "message": "The code in this file was not read, so what it uses was not checked.",
+    "fix": "Pass a list of uses that covers it with `--uses`. If the file cannot be read, put it in `unresolved` of that list with the reason."
   },
   "kinds_not_read": {
     "kind": "notice",

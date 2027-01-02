@@ -378,7 +378,7 @@ fn a_listed_violation_passes_until_it_is_gone() {
     // 쓰는 파일을 읽지 않았거나 그 안에 알아내지 못한 곳이 있으면, 없어졌는지 알 수 없다.
     let mut unread = sound();
     unread.read_files.remove(&path(order));
-    assert_eq!(codes(&findings(&unread, &by_file)), ["files_not_read"]);
+    assert_eq!(codes(&findings(&unread, &by_file)), ["file_not_read"]);
     let mut unclear = sound();
     unclear.unresolved.insert(unresolved(order, 8));
     assert_eq!(codes(&findings(&unclear, &by_file)), ["unresolved"]);

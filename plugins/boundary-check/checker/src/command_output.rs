@@ -1,5 +1,6 @@
 //! 명령의 결과를 글이나 JSON으로 만든다. 글의 틀은 `command_output.json`에 있다.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use boundary_check::declared_structure::access::structure::Structure;
@@ -34,6 +35,8 @@ struct Text {
     no_file: String,
     declaration_problems: String,
     finding: String,
+    more_of_kind: String,
+    no_kind: String,
     summary: String,
     no_owner: String,
     no_owner_yet: String,
@@ -150,47 +153,85 @@ impl Output {
         fill(&self.text.no_file, &[("file", &file.display().to_string())])
     }
 
+    /// 찾은 것의 종류에 `code`가 없다는 것.
+    pub fn no_kind(&self, code: &str) -> String {
+        fill(&self.text.no_kind, &[("code", code)])
+    }
+
     /// 선언에 문제가 있어 답이 틀릴 수 있다는 것.
     pub fn declaration_problems(&self) -> &str {
         &self.text.declaration_problems
     }
 
-    /// 검사에서 찾은 것.
+    /// 검사에서 찾은 것. 글에서는 판정하지 못한 것을 종류마다 첫 번째 것과 나머지의 수로 모은다. 수백 개가 되기도 해, 하나씩 모두
+    /// 보이면 위반이 묻힌다.
     pub fn findings(&self, findings: &[Finding]) -> Result<String, serde_json::Error> {
         if self.format == Format::Json {
             return json(&findings);
         }
+        let mut left: BTreeMap<&str, usize> = BTreeMap::new();
+        for finding in findings.iter().filter(|one| one.kind == FindingKind::Unjudged) {
+            *left.entry(&finding.code).or_default() += 1;
+        }
         let mut text = String::new();
         for finding in findings {
-            let kind = match finding.kind {
-                FindingKind::Violation => "violation",
-                FindingKind::Unjudged => "unjudged",
-                FindingKind::Notice => "notice",
+            let more = match finding.kind {
+                FindingKind::Unjudged => match left.remove(finding.code.as_str()) {
+                    Some(count) => count - 1,
+                    // 이 종류의 첫 번째 것을 이미 보였다.
+                    None => continue,
+                },
+                FindingKind::Violation | FindingKind::Notice => 0,
             };
-            let place =
-                finding.line.map_or_else(|| finding.file.to_string(), |line| format!("{}:{line}", finding.file));
-            text.push_str(&fill(
-                &self.text.finding,
-                &[
-                    ("kind", kind),
-                    ("place", &place),
-                    ("code", &finding.code),
-                    ("rule", &finding.rule),
-                    ("message", &finding.message),
-                    ("fix", &finding.fix),
-                ],
-            ));
+            text.push_str(&self.finding(finding));
+            if more > 0 {
+                let values = [("count", &*more.to_string()), ("code", &finding.code)];
+                text.push_str(&fill(&self.text.more_of_kind, &values));
+            }
+            text.push('\n');
         }
+        Ok(text + &self.summary(findings))
+    }
+
+    /// 찾은 것을 모으지 않고 하나씩 모두.
+    pub fn each_finding(&self, findings: &[Finding]) -> Result<String, serde_json::Error> {
+        if self.format == Format::Json {
+            return json(&findings);
+        }
+        let text: String = findings.iter().map(|finding| self.finding(finding) + "\n").collect();
+        Ok(text + &self.summary(findings))
+    }
+
+    fn finding(&self, finding: &Finding) -> String {
+        let kind = match finding.kind {
+            FindingKind::Violation => "violation",
+            FindingKind::Unjudged => "unjudged",
+            FindingKind::Notice => "notice",
+        };
+        let place = finding.line.map_or_else(|| finding.file.to_string(), |line| format!("{}:{line}", finding.file));
+        fill(
+            &self.text.finding,
+            &[
+                ("kind", kind),
+                ("place", &place),
+                ("code", &finding.code),
+                ("rule", &finding.rule),
+                ("message", &finding.message),
+                ("fix", &finding.fix),
+            ],
+        )
+    }
+
+    fn summary(&self, findings: &[Finding]) -> String {
         let count = |kind| findings.iter().filter(|finding| finding.kind == kind).count().to_string();
-        text.push_str(&fill(
+        fill(
             &self.text.summary,
             &[
                 ("violations", &count(FindingKind::Violation)),
                 ("unjudged", &count(FindingKind::Unjudged)),
                 ("notices", &count(FindingKind::Notice)),
             ],
-        ));
-        Ok(text)
+        )
     }
 
     /// 파일을 고치기 전에 알아야 할 것과 읽을 인터페이스 파일, 그 파일이 쓸 수 있는 다른 경계의 파일.
