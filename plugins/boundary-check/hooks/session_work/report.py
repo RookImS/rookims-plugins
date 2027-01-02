@@ -50,6 +50,7 @@ class LeftBehind:
 @dataclass
 class Report:
     heard: bool = True  # 훅이 내보낸 메시지를 Claude나 사용자가 보는지. 아니면 알린 것으로 치지 않아 다음에 알린다
+    started_over: bool = False  # 이 세션이 앞에서 한 일의 기록을 읽을 수 없어 새로 시작했는지
     new: list[NewFindings] = field(default_factory=lambda: [])
     not_checked: list[NotChecked] = field(default_factory=lambda: [])
     unfinished: list[Unfinished] = field(default_factory=lambda: [])

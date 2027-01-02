@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Iterator, Union
@@ -38,7 +39,11 @@ class Notices:
 
     def while_working(self, report: Report) -> str:
         """호출 사이에 Claude에게 알릴 메시지. 알릴 것이 없으면 빈 문자열이다."""
-        parts = [part for failure in report.not_checked for part in self._not_checked(failure)]
+        parts: list[_Part] = []
+        if report.started_over:
+            parts += [self._texts["started_over"], self._texts["started_over_tail"], self._texts["user_knows"]]
+        for failure in report.not_checked:
+            parts += self._not_checked(failure)
         for new in report.new:
             parts += self._new_findings(new)
         if report.new:
@@ -60,8 +65,9 @@ class Notices:
         return _joined(parts, self._texts["more"])
 
     def for_user(self, report: Report) -> str:
-        """사용자에게 바로 보일 메시지. 검사하지 못한 것과, 위반을 남긴 채 마친다는 것을 알린다."""
-        lines = [self._failure(failure) for failure in report.not_checked]
+        """사용자에게 바로 보일 메시지. 기록을 새로 시작한 것과 검사하지 못한 것, 위반을 남긴 채 마친다는 것을 알린다."""
+        lines = [self._texts["started_over"]] if report.started_over else []
+        lines += [self._failure(failure) for failure in report.not_checked]
         lines += [self._text("left_behind", project=str(one.project), places=self._named(map(_place, one.violations)))
                   for one in report.left_behind]
         return "\n".join(lines)[:LIMIT]
@@ -132,10 +138,11 @@ def _shortened(items: _Items, room: int, more: str) -> str:
     whole = "\n".join(items.texts)
     if len(whole) < room:
         return whole
+    project = shlex.quote(str(items.project))
     shown: list[str] = []
     for text in items.texts:
-        rest = more.format(count=len(items.texts) - len(shown), project=items.project)
+        rest = more.format(count=len(items.texts) - len(shown), project=project)
         if sum(len(one) + 1 for one in [*shown, text, rest]) > room:
             break
         shown.append(text)
-    return "\n".join([*shown, more.format(count=len(items.texts) - len(shown), project=items.project)])
+    return "\n".join([*shown, more.format(count=len(items.texts) - len(shown), project=project)])

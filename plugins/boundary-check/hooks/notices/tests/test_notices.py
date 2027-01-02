@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import shlex
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -95,9 +97,16 @@ class NoticesTest(unittest.TestCase):
             self.assertLessEqual(len(text), LIMIT)
             self.assertGreater(len(text), LIMIT - 500)
             shown = text.count("- app/a.py:")
-            self.assertIn(f"- … and {200 - shown} more. `boundary-check --project '/work/shop' --format json check` lists all of them.", text)
+            self.assertIn(f"- … and {200 - shown} more. `boundary-check --project /work/shop --format json check` lists all of them.", text)
         self.assertIn("- app/old.py:1 ", text)
         self.assertIn("5. ", text)
+
+    def test_the_command_that_shows_all_names_the_project_for_the_shell(self) -> None:
+        project = Path("/work/the user's shop")
+        text = self.notices.while_working(Report(new=[NewFindings(project, [USE] * 200, certain=True)]))
+        command = re.search("`(boundary-check .*)` lists", text)
+        assert command is not None
+        self.assertEqual(shlex.split(command[1]), ["boundary-check", "--project", str(project), "--format", "json", "check"])
 
     def test_one_very_long_finding_does_not_pass_the_limit(self) -> None:
         long = replace(USE, message="Uses " + ", ".join(f"`name_{number}`" for number in range(3000)))

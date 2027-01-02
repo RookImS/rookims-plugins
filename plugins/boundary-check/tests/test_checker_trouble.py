@@ -1,4 +1,4 @@
-"""선언이 깨졌거나 검사기가 답하지 못할 때, 한 번만 알리고 작업을 막지 않는지 확인한다."""
+"""선언이 깨졌거나 검사기가 답하지 못하거나 앞의 기록을 읽을 수 없을 때, 한 번만 알리고 작업을 막지 않는지 확인한다."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from claude_code import Call, ClaudeCode, Said
 from plugin import PLUGIN
-from session_case import FEE, HASH, ORDER, SessionCase
+from session_case import DISCOUNT, FEE, HASH, ORDER, TEXTS, SessionCase
 from shop import Shop
 
 SETTINGS = "boundary-check.toml"
@@ -164,6 +164,37 @@ class NoAnswerTest(SessionCase):
         said = claude.use(claude.shell("ls"))
         self.assert_says(said.context, "new_violations", "not_published")
         self.assert_says(claude.finish().stop_reason, "left", "not_published")
+
+
+class UnreadableRecordTest(SessionCase):
+    """세션 도중에 플러그인을 다른 버전으로 바꿔, 앞의 기록을 읽을 수 없을 때."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add_line(FEE)
+        records = list(self.claude.scratchpad.rglob("*.json"))
+        self.assertTrue(records)
+        for record in records:
+            record.write_text("[]", encoding="utf-8")
+
+    def test_it_is_told_once_to_both_and_started_over(self) -> None:
+        said = self.claude.use(self.claude.shell("ls"))
+        self.assert_says(said.context, "started_over", "before you finish", "The user has seen this message")
+        self.assertEqual(said.message, TEXTS["started_over"])
+        self.assertEqual((said.stop_reason, said.failures), ("", []))
+        self.assert_silent(self.claude.use(self.claude.shell("ls")))
+        self.assert_says(self.add_line(DISCOUNT).context, "new_violations", "calc_discount")
+        self.assert_says(self.claude.finish().stop_reason, "left", "calc_discount")
+
+    def test_it_is_told_to_the_user_when_the_response_ends(self) -> None:
+        self.assertEqual(self.claude.finish(), Said(message=TEXTS["started_over"]))
+        self.claude.send()
+        self.assert_silent(self.claude.use(self.claude.shell("ls")))
+
+    def test_it_is_told_later_when_the_response_is_cut_off(self) -> None:
+        self.assert_silent(self.claude.interrupt())
+        self.claude.send()
+        self.assert_says(self.claude.use(self.claude.shell("ls")).context, "started_over")
 
 
 class ProjectsComeAndGoTest(SessionCase):

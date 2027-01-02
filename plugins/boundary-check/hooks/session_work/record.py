@@ -45,3 +45,4 @@ class SessionRecord:
     stopped: str = ""  # 마지막으로 멈춘 응답의 prompt_id
     told: list[str] = field(default_factory=lambda: [])  # 세션에 한 번만 알리는 것 가운데 이미 알린 것
     too_slow: list[str] = field(default_factory=lambda: [])  # 검사기가 제때 답하지 않아 더 보지 않는 프로젝트의 절대 경로
+    started_over: bool = False  # 앞의 기록을 읽을 수 없어 새로 시작했고, 아직 그렇다고 알리지 않았는지

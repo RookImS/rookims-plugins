@@ -42,7 +42,7 @@ class SessionWork:
     def call_starts(self, agent: str, projects: Iterable[Path]) -> Report:
         """agent가 projects를 바꿀 수 있는 호출을 시작하기 전에, 여기까지 달라진 것을 그 호출이 바꿀 것과 나눈다."""
         report = Report()
-        with self._opened() as record:
+        with self._opened(report) as record:
             looked = _known_and(record, projects)
             if record.running:  # 다른 호출이 이미 바꾸고 있어 나눌 수 없다. 처음 보는 프로젝트만 지금 상태를 적어 둔다
                 looked = [project for project in looked if str(project) not in record.projects]
@@ -57,7 +57,7 @@ class SessionWork:
         edited는 이 호출들이 Edit이나 Write로 고친 파일이고, in_background는 백그라운드에서 계속 실행되는 명령이 있는지다.
         """
         report = Report()
-        with self._opened() as record:
+        with self._opened(report) as record:
             if agent in record.running:  # 없으면 파일을 읽기만 하는 도구만 불렀다
                 self._edits.record(edited, since=record.running[agent])
                 for project in _known_and(record, projects):
@@ -68,10 +68,11 @@ class SessionWork:
 
     def response_cut_off(self) -> None:
         """응답이 도중에 끝났을 때, 여기까지 한 일을 적어 둔다. 아무것도 알리지 못하고, 마치기 전에 묻지도 못했으므로 다음으로 넘긴다."""
-        with self._opened() as record:
+        report = Report(heard=False)
+        with self._opened(report) as record:
             if MAIN_AGENT in record.running:
                 for project in _known_and(record, ()):
-                    self._look(record, project, "own", Report(heard=False))
+                    self._look(record, project, "own", report)
                 del record.running[MAIN_AGENT]
             for known in record.projects.values():
                 known.left = Work(_together(known.left.files, known.own.files),
@@ -85,7 +86,7 @@ class SessionWork:
         에이전트가 있는지다.
         """
         report = Report()
-        with self._opened() as record:
+        with self._opened(report) as record:
             if not commands_running:  # 실행 중이면 그사이에 달라진 것이 누구의 일인지 아직 모르므로, 나중에 본다
                 for project in _known_and(record, ()):
                     self._look(record, project, "own" if record.running or record.background else None, report)
@@ -114,10 +115,19 @@ class SessionWork:
         return report
 
     @contextmanager
-    def _opened(self) -> Generator[SessionRecord, None, None]:
-        """기록을 읽어 주고, 고친 기록을 다시 적는다. 도중에 실패하면 적지 않는다."""
+    def _opened(self, report: Report) -> Generator[SessionRecord, None, None]:
+        """기록을 읽어 주고, 고친 기록을 다시 적는다. 도중에 실패하면 적지 않는다.
+
+        세션 도중에 플러그인을 다른 버전으로 바꾸면 기록의 모양이 달라질 수 있다. 읽을 수 없는 기록은 버리고 새로 시작하며, 그렇게
+        했다고 report에 한 번 적는다.
+        """
         with locked(self._record_file):
-            record = read_json_file(SessionRecord, self._record_file) or SessionRecord()
+            try:
+                record = read_json_file(SessionRecord, self._record_file) or SessionRecord()
+            except ValueError:
+                record = SessionRecord(started_over=True)
+            if record.started_over and report.heard:
+                report.started_over, record.started_over = True, False
             yield record
             write_json_file(self._record_file, record)
 

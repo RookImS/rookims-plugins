@@ -62,4 +62,8 @@ class EditLog:
                 if file in edits and edits[file].session != self._session and edits[file].state == state}
 
     def _read(self) -> dict[str, Edit]:
-        return (read_json_file(Edits, self._path) or Edits()).files
+        """적어 둔 것. 다른 버전의 플러그인이 다른 모양으로 적어 읽을 수 없으면 빈 것으로 본다. 하루가 지나면 버릴 것이라 알리지 않는다."""
+        try:
+            return (read_json_file(Edits, self._path) or Edits()).files
+        except ValueError:
+            return {}

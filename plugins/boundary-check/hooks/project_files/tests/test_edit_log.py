@@ -49,6 +49,13 @@ class EditLogTest(unittest.TestCase):
         self.theirs.record([a], since=time.time_ns() + 1)
         self.assertEqual(self.made_elsewhere(a), set())
 
+    def test_a_log_that_cannot_be_read_is_started_over(self) -> None:
+        a = write(self.root, "a.py")
+        write(self.root, "shared/edits.json", '{"files":[]}')
+        self.assertEqual(self.made_elsewhere(a), set())
+        self.theirs.record([a], since=0)
+        self.assertEqual(self.made_elsewhere(a), {str(a)})
+
     def test_keeps_recent_edits_and_drops_old_ones(self) -> None:
         a, b = write(self.root, "a.py", "a\n"), write(self.root, "b.py", "b\n")
         with mock.patch("project_files.edit_log.time.time", return_value=time.time() - KEPT_SECONDS - 1):

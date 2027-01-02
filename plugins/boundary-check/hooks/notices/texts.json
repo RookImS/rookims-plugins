@@ -1,7 +1,7 @@
 {
   "$comment": "What the hooks say, read by notices.py. In English because an agent reads it. The code fills in each {name}. Rule numbers are sections of docs/directory-boundary-rules.ko.md. The five questions are the list at the end of docs/who-checks.ko.md.",
   "finding": "- {place}  {code} (rule {rule})\n  {message}\n  Fix: {fix}",
-  "more": "- … and {count} more. `boundary-check --project '{project}' --format json check` lists all of them.",
+  "more": "- … and {count} more. `boundary-check --project {project} --format json check` lists all of them.",
   "rules": "The rule numbers are sections of {rules}. Read the sections named here before you choose a fix.",
   "new_violations": "boundary-check: after the last change, `{project}` breaks the directory boundary rules in places that followed them before:",
   "new_violations_tail": "Fix what your work caused as part of it. If one comes from somewhere else (e.g., the user, another agent, a commit that git brought in), leave it and tell the user. If a fix needs the user's approval (rule 5.2), or you find none, ask the user. Do not make a problem invisible to the checker instead (rule 4.2).",
@@ -23,5 +23,7 @@
   "failed": "boundary-check: the checker could not run in `{project}`, so the latest changes are not checked. It is tried again after each change. {detail}",
   "unreadable": "boundary-check: the checker cannot read the declarations of `{project}`, so it checks nothing else there until they are corrected. {detail}",
   "unreadable_tail": "This session's work did not cause it. Do not correct the declarations unasked. Until they can be read, check your changes against the rules yourself.",
+  "started_over": "boundary-check: the hooks could not read what they had noted about this session, as can happen when the plugin changes to another version in the middle of it, so they started over. They no longer know which violations this session caused before.",
+  "started_over_tail": "So before you finish, run `boundary-check check` in each project that you changed earlier in this session, and fix what your work broke.",
   "user_knows": "The user has seen this message. Go on with the work."
 }
