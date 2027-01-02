@@ -124,7 +124,9 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
                 Some(list)
             };
             let mut findings = check(&files, &declarations, list.as_ref())?;
-            let text = if let Some(kind) = only {
+            // 읽을 수 없는 선언이 있으면 나머지를 판정하지 않으므로, 고른 종류가 없는 것이 아니라 아직 모르는 것이다.
+            let is_judged = declarations.unreadable().next().is_none();
+            let text = if let Some(kind) = only.as_ref().filter(|_| is_judged) {
                 findings.retain(|finding| finding.code == *kind);
                 output.each_finding(&findings)?
             } else {

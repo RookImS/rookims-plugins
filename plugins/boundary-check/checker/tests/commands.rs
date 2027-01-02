@@ -116,6 +116,11 @@ fn one_kind_of_finding_is_shown_place_by_place() {
     let all = ["not_published", "unresolved", "unresolved", "type_not_written", "type_not_written"];
     assert_eq!(codes(&["check", "--format", "json"]), all, "JSON에는 하나씩 모두 있다");
     assert_eq!(codes(&["check", "--format", "json", "--only", "type_not_written"]), all[3..]);
+    // 읽을 수 없는 선언이 있으면 나머지를 판정하지 않으므로, 어떤 종류를 골랐든 그 문제를 보여 준다.
+    project.write("app/user/_interface.toml", "public = [");
+    let (code, text) = run(at, &["check", "--only", "type_not_written"], "");
+    assert_eq!((code, &text), (1, &run(at, &["check"], "").1));
+    assert!(text.contains("app/user/_interface.toml"), "{text}");
 
     let wrong = output(at, &["check", "--only", "type_not"], "");
     assert_eq!(wrong.status.code(), Some(2));

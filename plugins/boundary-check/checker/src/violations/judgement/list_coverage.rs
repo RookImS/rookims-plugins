@@ -51,10 +51,11 @@ pub(in crate::violations) fn problems(
             *other_kinds.entry(kind(file)).or_default() += 1;
         }
     }
+    let has_unread_code = !found.is_empty();
     let at_settings = |problem| FoundUse { file: ProjectPath::project().file(SETTINGS_FILE), line: None, problem };
     if !other_kinds.is_empty() {
         // 코드로 보이는 파일이 하나도 없으면, 이 가운데 무엇이 코드인지 모르는 것이다.
-        found.push(at_settings(if read_kinds.is_empty() && found.is_empty() {
+        found.push(at_settings(if read_kinds.is_empty() && !has_unread_code {
             UseProblem::UsesNotChecked {}
         } else {
             let kinds: Vec<String> = other_kinds.iter().map(|(kind, count)| format!("`{kind}` ({count})")).collect();
