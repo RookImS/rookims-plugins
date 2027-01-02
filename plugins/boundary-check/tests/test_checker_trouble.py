@@ -193,6 +193,7 @@ class UnreadableRecordTest(SessionCase):
         for end in (self.claude.finish, self.claude.interrupt):
             self.assert_silent(end())
             self.claude.send()
+        self.assert_does_not_say(self.claude.use(self.claude.shell("ls"), agent="helper").context, "started_over")
         said = self.claude.use(self.claude.shell("ls"))
         self.assert_says(said.context, "started_over")
         self.assertEqual(said.message, TEXTS["started_over"])

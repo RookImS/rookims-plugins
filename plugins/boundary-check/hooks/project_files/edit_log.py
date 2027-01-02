@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Iterable
 
 from project_files.listing import changed_at, file_state
-from typed_json.json_file import locked, read_json_file, write_json_file
+from typed_json.json_file import locked, read_record, write_json_file
 
 FILE_NAME = "edits.json"
 KEPT_SECONDS = 24 * 60 * 60  # 한 명령이 실행되는 동안 생긴 것만 보면 되므로 넉넉하다
@@ -62,8 +62,4 @@ class EditLog:
                 if file in edits and edits[file].session != self._session and edits[file].state == state}
 
     def _read(self) -> dict[str, Edit]:
-        """적어 둔 것. 다른 버전의 플러그인이 다른 모양으로 적어 읽을 수 없으면 빈 것으로 본다. 하루가 지나면 버릴 것이라 알리지 않는다."""
-        try:
-            return (read_json_file(Edits, self._path) or Edits()).files
-        except ValueError:
-            return {}
+        return (read_record(Edits, self._path) or Edits()).files

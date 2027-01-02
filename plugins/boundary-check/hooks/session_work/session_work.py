@@ -25,7 +25,7 @@ from project_files.listing import NotListed
 from session_work.look import Cause, first_look, look_again
 from session_work.record import MAIN_AGENT, ProjectRecord, SessionRecord, Work
 from session_work.report import LeftBehind, NotChecked, Report, Unfinished
-from typed_json.json_file import locked, read_json_file, write_json_file
+from typed_json.json_file import locked, read_record, write_json_file
 
 RECORD_NAME = "session.json"
 
@@ -56,7 +56,8 @@ class SessionWork:
         """
         report = Report()
         with self._opened() as record:
-            report.started_over, record.started_over = record.started_over, False
+            if agent == MAIN_AGENT:
+                report.started_over, record.started_over = record.started_over, False
             if agent in record.running:  # 없으면 파일을 읽기만 하는 도구만 불렀다
                 self._edits.record(edited, since=record.running[agent])
                 for project in _known_and(record, projects):
@@ -114,15 +115,9 @@ class SessionWork:
 
     @contextmanager
     def _opened(self) -> Generator[SessionRecord, None, None]:
-        """기록을 읽어 주고, 고친 기록을 다시 적는다. 도중에 실패하면 적지 않는다.
-
-        세션 도중에 플러그인을 다른 버전으로 바꾸면 기록의 모양이 달라질 수 있다. 읽을 수 없는 기록은 버리고 새로 시작한다.
-        """
+        """기록을 읽어 주고, 고친 기록을 다시 적는다. 도중에 실패하면 적지 않는다."""
         with locked(self._record_file):
-            try:
-                record = read_json_file(SessionRecord, self._record_file) or SessionRecord()
-            except ValueError:
-                record = SessionRecord(started_over=True)
+            record = read_record(SessionRecord, self._record_file) or SessionRecord(started_over=self._record_file.exists())
             yield record
             write_json_file(self._record_file, record)
 

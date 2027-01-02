@@ -9,7 +9,7 @@ import unittest
 from dataclasses import dataclass
 from pathlib import Path
 
-from typed_json.json_file import locked, read_json_file, write_json_file
+from typed_json.json_file import locked, read_json_file, read_record, write_json_file
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,15 @@ class JsonFileTest(unittest.TestCase):
 
     def test_a_missing_file_has_no_value(self) -> None:
         self.assertIsNone(read_json_file(Count, self.path))
+
+    def test_a_record_that_cannot_be_read_has_no_value(self) -> None:
+        self.assertIsNone(read_record(Count, self.path))
+        with locked(self.path):
+            write_json_file(self.path, Count(3))
+        self.assertEqual(read_record(Count, self.path), Count(3))
+        for text in ("[]", '{"number":"3"}', "{", "\udcff"):
+            self.path.write_text(text, encoding="utf-8", errors="surrogateescape")
+            self.assertIsNone(read_record(Count, self.path), text)
 
     def test_keeps_file_names_that_are_not_utf_8(self) -> None:
         names = {b"caf\xe9.py".decode("utf-8", "surrogateescape"): "카페.py"}
