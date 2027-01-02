@@ -51,4 +51,12 @@ impl SampleProject {
         let done = command.output().unwrap();
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     }
+
+    /// 저장소 `repository`에 지금 있는 것을 모두 커밋한다.
+    pub(crate) fn commit(&self, repository: &str) {
+        self.git(&["-C", repository, "add", "-A"]);
+        // 개발자의 git 설정에 따라 달라지지 않게 한다.
+        let settings = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false"];
+        self.git(&[&["-C", repository], &settings[..], &["commit", "-q", "--no-verify", "-m", "change"]].concat());
+    }
 }

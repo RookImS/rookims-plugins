@@ -83,15 +83,41 @@ fn repository_data(directory: &Path) -> Result<RepositoryData, FileError> {
     Ok(RepositoryData { own: place(own)?, shared: place(shared)? })
 }
 
-/// `directory`에서 git을 실행하고, 출력한 것을 돌려준다.
-fn ask_git(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, FileError> {
-    let failed = |reason: String| FileError::Git { directory: directory.to_owned(), reason };
+/// 지금 커밋과 `revision`이 갈라진 커밋의 이름. `revision`이 지금 커밋의 앞에 있으면 바로 그 커밋이다.
+pub(super) fn merge_base(directory: &Path, revision: &str) -> Result<String, FileError> {
+    // git은 찾지 못했을 때 까닭을 적지 않고 끝나기도 한다.
+    let ask = |arguments: &[&str], unfound: &str| match ask_git(directory, arguments) {
+        Err(FileError::Git { directory, reason }) if reason.is_empty() => {
+            let missing =
+                if is_shallow(&directory) { "; this clone is shallow, so it lacks older commits" } else { "" };
+            Err(FileError::Git { directory, reason: format!("`{revision}` {unfound}{missing}") })
+        }
+        answer => answer.map(|answer| String::from_utf8_lossy(&answer).trim_end().to_owned()),
+    };
+    let commit = ask(&["rev-parse", "--verify", "--quiet", &format!("{revision}^{{commit}}")], "names no commit")?;
+    ask(&["merge-base", &commit, "HEAD"], "has no commit in common with the current one")
+}
+
+/// 최근 커밋만 내려받은 저장소인지.
+fn is_shallow(directory: &Path) -> bool {
+    ask_git(directory, &["rev-parse", "--is-shallow-repository"]).is_ok_and(|answer| answer.starts_with(b"true"))
+}
+
+/// `directory`에서 git을 실행할 명령.
+pub(super) fn git_in(directory: &Path) -> Command {
     let mut command = Command::new("git");
-    command.arg("-C").arg(directory).args(arguments);
+    command.arg("-C").arg(directory);
     for variable in REPOSITORY_VARIABLES {
         command.env_remove(variable);
     }
-    let answer = command.output().map_err(|error| failed(format!("git did not run: {error}")))?;
+    command
+}
+
+/// `directory`에서 git을 실행하고, 출력한 것을 돌려준다.
+pub(super) fn ask_git(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, FileError> {
+    let failed = |reason: String| FileError::Git { directory: directory.to_owned(), reason };
+    let answer =
+        git_in(directory).args(arguments).output().map_err(|error| failed(format!("git did not run: {error}")))?;
     if !answer.status.success() {
         return Err(failed(String::from_utf8_lossy(&answer.stderr).trim().to_owned()));
     }
