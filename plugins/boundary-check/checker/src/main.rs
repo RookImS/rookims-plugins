@@ -63,10 +63,10 @@ enum Command {
     },
     #[command(about = "Print a Mermaid diagram of the boundaries and their relations")]
     Diagram,
-    #[command(about = "Show what to read before editing FILE and which files of other boundaries it may use")]
+    #[command(about = "Show what to read before editing each FILE and which files of other boundaries it may use")]
     Usable {
-        #[arg(help = "A file, from the project directory")]
-        file: PathBuf,
+        #[arg(required = true, value_name = "FILE", help = "Files, from the project directory")]
+        files: Vec<PathBuf>,
     },
     #[command(about = "Show where to look for code that a change in FILE can affect")]
     Scope {
@@ -142,9 +142,10 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
             println!("{place}");
         }
         Command::Diagram => print!("{}", structure_diagram::render(structure)?),
-        Command::Usable { file } => {
-            let place = files.locate(file).or_else(|| files.vacant(file)).ok_or_else(|| output.no_file(file))?;
-            print!("{}", output.usable(&files, &declarations, &place)?);
+        Command::Usable { files: asked } => {
+            let place = |file: &Path| files.locate(file).or_else(|| files.vacant(file));
+            let asked: Vec<_> = asked.iter().map(|file| (file.as_path(), place(file))).collect();
+            print!("{}", output.usable(&files, &declarations, &asked)?);
         }
         Command::Scope { file } => {
             let place = files.locate(file).ok_or_else(|| output.no_file(file))?;

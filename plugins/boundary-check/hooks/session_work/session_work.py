@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator, Iterable, Optional
 
-from checker_answers.checker import NoAnswer, belongs_to_boundary
+from checker_answers.checker import NoAnswer, belong_to_boundary
 from project_files.edit_log import EditLog
 from project_files.listing import NotListed
 from session_work.look import Cause, first_look, look_again
@@ -28,8 +28,6 @@ from session_work.report import LeftBehind, NotChecked, Report, Unfinished
 from typed_json.json_file import locked, read_json_file, write_json_file
 
 RECORD_NAME = "session.json"
-# 바꾼 파일이 경계에 속하는지 검사기에 묻는 파일의 수. 파일마다 명령을 한 번 실행하므로, 더 많으면 묻지 않고 속한다고 본다.
-ASKED_FILES = 20
 
 
 class SessionWork:
@@ -152,9 +150,7 @@ def _has_to_stop(project: Path, work: Work) -> bool:
     새로 어긋난 것이 남았거나, 경계에 속한 파일을 바꿨으면 멈춘다. 앞선 응답에서 남긴 위반은 이렇게 멈출 때만 다시 알린다.
     검사기가 답하지 않으면 NoAnswer.
     """
-    if work.violations or len(work.files) > ASKED_FILES:
-        return True
-    return any(belongs_to_boundary(project, file) for file in work.files)
+    return bool(work.violations) or belong_to_boundary(project, work.files)
 
 
 def _known_and(record: SessionRecord, projects: Iterable[Path]) -> list[Path]:

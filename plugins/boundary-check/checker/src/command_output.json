@@ -12,6 +12,7 @@
   "owner_yet": "`{file}` is not there yet. It will belong to `{boundary}`.\n",
   "note": "{message} (rule {rule})\n",
   "read_first": "Read these before editing it:\n",
+  "structure_record": "Before you write code that calculates or processes something, look in `{file}` for a boundary that already does it.\n",
   "usable_files": "Files of other boundaries it may use:\n",
   "none": "  (none)\n",
   "line": "  {path}\n",

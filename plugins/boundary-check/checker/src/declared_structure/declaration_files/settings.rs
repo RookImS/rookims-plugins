@@ -119,13 +119,13 @@ impl Settings {
     }
 
     fn is_in(&self, class: FileClass, file: &ProjectPath) -> bool {
-        self.classes(file).any(|(found, _)| found == class)
+        self.classes(file).any(|(found, ..)| found == class)
     }
 
-    /// 파일의 분류와, 그 분류의 패턴 옆에 적은 설명. 여러 패턴에 맞으면 모두 나온다.
-    pub fn classes(&self, file: &ProjectPath) -> impl Iterator<Item = (FileClass, &str)> {
+    /// 파일의 분류와, 파일에 맞는 패턴, 그 옆에 적은 설명. 여러 패턴에 맞으면 모두 나온다.
+    pub fn classes(&self, file: &ProjectPath) -> impl Iterator<Item = (FileClass, &str, &str)> {
         let matched = self.patterns.iter().filter(move |(_, pattern, _)| pattern.matches(file));
-        matched.map(|(class, _, note)| (*class, note.as_str()))
+        matched.map(|(class, pattern, note)| (*class, pattern.as_str(), note.as_str()))
     }
 
     /// 적힌 패턴 가운데 `files`의 어느 파일에도 맞지 않는 것. (분류의 표 이름, 패턴)으로 돌려준다.

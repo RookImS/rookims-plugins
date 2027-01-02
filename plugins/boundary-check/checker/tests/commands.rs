@@ -213,14 +213,29 @@ fn files_are_shown_with_what_opens_them() {
     let json = |arguments: &[&str]| -> serde_json::Value {
         serde_json::from_str(&run(at, &[&["--format", "json"], arguments].concat(), "").1).unwrap()
     };
-    let usable = json(&["usable", "app/main.py"]);
+    let usable = &json(&["usable", "app/main.py"])[0];
     assert_eq!(usable["read_first"], serde_json::json!(["app/_interface.toml"]));
+    assert_eq!(usable["structure_record"], serde_json::Value::Null, "아직 만들지 않았다");
     assert_eq!(usable["files"], serde_json::json!([{"file": "app/user/profile.py", "relations": []}]));
+
+    project.write("app/_structure.toml", "");
+    assert_eq!(json(&["usable", "app/main.py"])[0]["structure_record"], "app/_structure.toml");
+    assert_eq!(
+        json(&["usable", "notes.md"])[0]["structure_record"],
+        serde_json::Value::Null,
+        "맡은 일이 없는 파일이다"
+    );
+    let text = run(at, &["usable", "app/main.py"], "").1;
+    assert!(
+        text.contains("look in `app/_structure.toml` for a boundary that already does it.\nFiles of other"),
+        "{text}"
+    );
+    project.remove("app/_structure.toml");
 
     let folder = "role = 'members'\n[public]\n'profile.py' = 'd'\n[public.entry_points]\n'pages/' = 'd'\n";
     project.write("app/user/_interface.toml", folder);
     project.write("app/user/pages/me/page.py", "");
-    let opened = json(&["usable", "app/main.py"]);
+    let opened = &json(&["usable", "app/main.py"])[0];
     let names: Vec<&str> =
         opened["files"].as_array().unwrap().iter().map(|one| one["file"].as_str().unwrap()).collect();
     assert_eq!(
@@ -237,7 +252,7 @@ fn files_are_shown_with_what_opens_them() {
     assert_eq!((&private["boundary"], &private["includes_descendants"]), (&"app/user".into(), &false.into()));
 
     project.remove("app/_interface.toml");
-    assert_eq!(json(&["usable", "app/main.py"])["read_first"], serde_json::json!([]), "없는 파일은 읽을 수 없다");
+    assert_eq!(json(&["usable", "app/main.py"])[0]["read_first"], serde_json::json!([]), "없는 파일은 읽을 수 없다");
 
     let findings = json(&["check", "--declarations-only"]);
     assert_eq!(findings[0]["code"], "record_missing");
@@ -258,14 +273,32 @@ fn a_file_that_is_not_there_yet_is_answered_for_the_place_it_will_have() {
     assert_eq!(usable("notes.md").1, "`notes.md` is not there yet. It will belong to no boundary.\n");
 
     let exists = |file: &str| -> serde_json::Value {
-        serde_json::from_str::<serde_json::Value>(&run(at, &["--format", "json", "usable", file], "").1).unwrap()
+        serde_json::from_str::<serde_json::Value>(&run(at, &["--format", "json", "usable", file], "").1).unwrap()[0]
             ["exists"]
             .clone()
     };
     assert_eq!((exists("app/main.py"), exists("app/age.py")), (true.into(), false.into()));
     for not_a_file in ["app/user", "app/main.py/age.py", "../age.py", "/age.py"] {
-        assert_eq!(usable(not_a_file).0, 2, "{not_a_file}");
+        assert_eq!(usable(not_a_file), (0, format!("{not_a_file}: not a file of this project\n")));
     }
+
+    assert_eq!(run(at, &["usable"], "").0, 2, "아무것도 묻지 않으면 잘못 적은 것이다");
+
+    // 여럿을 물으면 물은 차례대로 답한다.
+    let (_, text) = run(at, &["usable", "app/main.py", "../age.py", "app/age.py"], "");
+    let heads: Vec<&str> = text.split("\n\n").map(|one| one.lines().next().unwrap()).collect();
+    assert_eq!(
+        heads,
+        [
+            "`app/main.py` belongs to `app`.",
+            "../age.py: not a file of this project",
+            "`app/age.py` is not there yet. It will belong to `app`."
+        ]
+    );
+    let (_, text) = run(at, &["--format", "json", "usable", "app/main.py", "../age.py"], "");
+    let found: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((&found[0]["boundary"], &found[1]["file"]), (&"app".into(), &"../age.py".into()));
+    assert_eq!((&found[1]["boundary"], &found[1]["read_first"]), (&serde_json::Value::Null, &serde_json::json!([])));
 }
 
 /// 규칙을 다르게 적용하는 코드와, 경계 사이의 숨은 관계를 적어 둔 프로젝트.
@@ -298,14 +331,14 @@ const MARKED: [(&str, &str); 14] = [
 #[test]
 fn what_to_know_before_editing_a_file_is_shown() {
     let project = SampleProject::new(&MARKED);
-    let notes = |file: &str| -> Vec<(String, String)> {
+    let told = |file: &str, key: &str| -> Vec<String> {
         let (code, text) = run(project.path(), &["--format", "json", "usable", file], "");
         assert_eq!(code, 0, "{text}");
         let found: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let told = |note: &serde_json::Value, key: &str| note[key].as_str().unwrap().to_owned();
-        found["notes"].as_array().unwrap().iter().map(|note| (told(note, "code"), told(note, "message"))).collect()
+        found[0]["notes"].as_array().unwrap().iter().map(|note| note[key].as_str().unwrap().to_owned()).collect()
     };
-    let codes = |file: &str| -> Vec<String> { notes(file).into_iter().map(|(code, _)| code).collect() };
+    let notes = |file: &str| told(file, "code").into_iter().zip(told(file, "message")).collect::<Vec<_>>();
+    let codes = |file: &str| told(file, "code");
     let is_told = |file: &str, code: &str, words: &[&str]| {
         let found = notes(file);
         let is_it = |(one, message): &(String, String)| one == code && words.iter().all(|word| message.contains(word));
@@ -331,6 +364,13 @@ fn what_to_know_before_editing_a_file_is_shown() {
     is_told("app/checks/test_queue.py", "hidden_relation_tests", &["private"]);
     assert_eq!(codes("app/lab/drone.py"), ["experiments"]);
     assert_eq!(codes("notes.md"), Vec::<String>::new());
+
+    // 무엇에 관한 것인지도 적는다. 검사 설정의 패턴이거나, 숨은 관계나 나눌 계획을 적은 경계다.
+    assert_eq!(told("app/old/cart.py", "about"), ["app/old", "app/old"]);
+    assert_eq!(told("app/ship/box/size.py", "about"), ["app/ship", "app/ship"]);
+    assert_eq!(told("app/ship/label_pb2.py", "about"), ["**/*_pb2.py", "app/ship", "app/ship"]);
+    assert_eq!(told("app/ship/tests/test_label.py", "about"), ["**/tests/"]);
+    assert_eq!(told("app/lab/drone.py", "about"), ["app/lab/"]);
 
     // 선언한 대로만 쓰지 않아도 되는 코드에는, 선언에 따라 쓸 수 있는 파일을 보이지 않는다.
     let lists_files =
