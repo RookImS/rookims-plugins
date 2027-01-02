@@ -9,7 +9,9 @@
   ],
   "ignore": [
     "**/target/**",
-    "**/.DS_Store"
+    "**/.DS_Store",
+    "**/__pycache__/**",
+    "**/*.pyc"
   ],
   "relations": {
     "docs/directory-boundary-rules.ko.md": [
@@ -29,6 +31,10 @@
         "check": "README.ko.md",
         "part": "'명령'",
         "why": "The README lists the subcommands with their options and says which exit code each result ends with. A changed command or exit code leaves it wrong."
+      },
+      {
+        "check": "hooks/checker_answers/checker.py",
+        "why": "The hooks call `check` and `usable`, and tell an answer from a failure by the exit code and by whether anything was printed. A changed option or exit code makes them take one for the other."
       }
     ],
     "checker/src/actual_uses/code_uses.rs": [
@@ -102,6 +108,50 @@
         "check": "docs/implementation-status.ko.md",
         "part": "'항목마다 구현한 것'",
         "why": "The status says what each finding stops and what is left. The test only compares the rows and the names of the findings, so changing what a finding covers leaves the text wrong."
+      }
+    ],
+    "checker/src/command_output.rs": [
+      {
+        "check": "hooks/checker_answers/",
+        "why": "The hooks read the JSON of `check` and `usable` by field name and type. Renaming a field or changing its type makes every check in a session fail."
+      }
+    ],
+    "checker/src/project_files/": [
+      {
+        "check": "hooks/project_files/listing.py",
+        "why": "The hooks notice changes only in the files this list holds, so it has to hold every file the checker reads. If the checker begins to read a file that the list leaves out, changes to that file go unchecked."
+      }
+    ],
+    "checker/src/violations/": [
+      {
+        "check": "hooks/checker_answers/finding.py",
+        "why": "The hooks tell whether two findings are the same from their messages: the names in backticks, and the 'and 3 more' that ends a shortened list. Writing either in another form makes findings that were there before look new."
+      }
+    ],
+    "hooks/session_work/": [
+      {
+        "check": "README.ko.md",
+        "part": "'훅'",
+        "why": "The README says what counts as this session's work, when a response is stopped and what is told only once. Deciding one of these differently leaves it wrong."
+      },
+      {
+        "check": "docs/implementation-record.ko.md",
+        "part": "'훅에서 정한 것'",
+        "why": "The record lists the cases that are treated apart and what goes wrong without each of them. Adding, dropping or changing a case leaves the list wrong."
+      }
+    ],
+    "hooks/project_files/": [
+      {
+        "check": "README.ko.md",
+        "part": "'훅'",
+        "why": "The README says in which projects changes are noticed, which changes of others cannot be told apart, and how long the list of edited files is kept. Changing one of these leaves it wrong."
+      }
+    ],
+    "hooks/notices/texts.json": [
+      {
+        "check": "docs/implementation-status.ko.md",
+        "part": "'항목마다 구현한 것'",
+        "why": "The status says which things to check the questions before the end cover. Adding, dropping or changing a question leaves those rows wrong."
       }
     ]
   }

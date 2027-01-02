@@ -111,4 +111,4 @@ pyright
 | 플러그인 | 테스트 |
 |---|---|
 | `relations-check` | `plugins/relations-check`에서 `python3 -m unittest discover -s tests`를 실행한다. 지원하는 가장 낮은 버전인 Python 3.9로도 실행해 하한을 확인한다 |
-| `boundary-check` | `plugins/boundary-check/checker`에서 `cargo test`를 실행한다. 인터페이스 파일(`_interface.toml`)을 고쳤으면 먼저 `cargo run -- --project .. record --write`로 구조 기록(`_structure.toml`)을 다시 만든다. 규칙 문서, 기준 문서와 한 항목씩 대조하는 일도 반드시 거치며, 방법은 [플러그인의 개발 안내](../plugins/boundary-check/docs/development.ko.md)에 있다 |
+| `boundary-check` | `plugins/boundary-check/checker`에서 `cargo test`를 실행한다. 인터페이스 파일(`_interface.toml`)을 고쳤으면 먼저 `cargo run -- --project .. record --write`로 구조 기록(`_structure.toml`)을 다시 만든다. 훅과 `boundary-check` 명령을 확인하려면 같은 곳에서 `cargo build --release`로 검사기를 빌드한 뒤, `plugins/boundary-check`에서 `python3 -m unittest discover -s hooks`와 `python3 -m unittest discover -s tests`를 실행한다. 이 둘은 지원하는 가장 낮은 버전인 Python 3.9로도 실행해 하한을 확인한다. 규칙 문서, 기준 문서와 한 항목씩 대조하는 일도 반드시 거치며, 방법은 [플러그인의 개발 안내](../plugins/boundary-check/docs/development.ko.md)에 있다 |

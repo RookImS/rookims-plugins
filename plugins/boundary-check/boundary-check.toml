@@ -8,5 +8,7 @@ top = "."
 "checker/tests/documents/" = "문서에 적은 내용과 검사기가 맞는지"
 
 [tests]
+"tests/" = "명령과 훅을 검사기와 함께 확인하는 테스트"
+"hooks/*/tests/" = "한 경계만 확인하는 테스트"
 "checker/tests/" = "여러 경계를 함께 확인하는 테스트"
 "checker/src/**/tests/" = "한 경계만 확인하는 테스트"
