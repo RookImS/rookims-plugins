@@ -104,7 +104,7 @@ impl<'a> CodeWalk<'a> {
 
     /// 이 파일이 정의한 이름이면, 소유하는 상태의 이름인지 본다.
     fn own_name(&mut self, name: &str, line: NonZeroU32) {
-        let is_own = |origin: &Origin| matches!(origin, Origin::Code | Origin::Value | Origin::Alias(_));
+        let is_own = |origin: &Origin| matches!(origin, Origin::Code | Origin::Value | Origin::Alias { .. });
         if self.binding(name).is_some_and(|(depth, origins)| depth == 0 && origins.iter().any(is_own)) {
             self.recorder.name(line, name);
         }

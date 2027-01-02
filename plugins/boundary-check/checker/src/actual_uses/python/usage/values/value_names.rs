@@ -100,7 +100,7 @@ impl ValueReader<'_> {
             return vec![self.own_member(instance, rest)];
         }
         // 이름만 담은 지역 변수는 그 이름이 가리키는 것이다.
-        let alias = |origin: &Origin| if let Origin::Alias(names) = origin { Some(names.clone()) } else { None };
+        let alias = |origin: &Origin| if let Origin::Alias { names, .. } = origin { Some(names.clone()) } else { None };
         match (origins.iter().map(alias).collect::<Option<Vec<_>>>(), depth.checked_sub(1)) {
             (Some(aliases), Some(depth)) => {
                 aliases.iter().flat_map(|names| self.find_here(&[names, rest].concat(), written_at, depth)).collect()

@@ -76,6 +76,9 @@ fn a_name_in_the_body_of_a_class_is_the_one_outside_until_the_class_binds_it() {
         ("service = 1\n    other = service.pay\n    service = 2", vec!["1 service.py".to_owned()]),
         // 바깥의 것에 이름만 붙인 것은, 그 뒤에서도 바깥의 것이다.
         ("service = service\n    other = service.pay", vec![format!("4 {pay}")]),
+        // 이름을 여러 번 바인딩했으면, 대입한 이름은 저마다 대입한 자리에서 찾는다.
+        ("alias = None\n    service = 1\n    alias = service\n    other = alias.pay", vec!["1 service.py".to_owned()]),
+        ("alias = None\n    alias = service\n    service = 1\n    other = alias.pay", vec![format!("6 {pay}")]),
         // 타입은 나중에 읽을 수 있으므로, 그 이름을 바인딩하는 문장에서만 바깥의 것이다.
         ("service: service.Result", vec![format!("3 {result}")]),
         ("service: service.Result = None", vec![format!("3 {result}")]),

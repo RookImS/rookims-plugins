@@ -119,20 +119,20 @@ impl CodeWalk<'_> {
         self.resolve_from(self.position(), names, depth)
     }
 
-    /// `position`에 적은 `names`가 가리키는 것.
+    /// `position`에 적은 `names`가 가리키는 것. 다른 이름을 대입한 이름이면, 대입한 이름은 그것을 적은 자리에서 찾는다.
     fn resolve_from(&self, position: Option<Position>, names: &[String], depth: usize) -> BTreeSet<Target> {
         let Some((first, rest)) = names.split_first() else { return BTreeSet::new() };
         let targets: BTreeSet<Target> = match position.and_then(|position| self.binding_from(position, first)) {
             Some((found, origins)) => {
-                // 다른 이름을 대입한 것이면, 그 이름은 대입한 자리에서 찾는다.
-                let at = self.scopes[found].names.binding(first).map(TextRange::start);
-                let assigned = Position { depth: found, at, is_type: false };
                 let imported = |origin: &Origin| match origin {
                     Origin::Module(_) | Origin::Member { .. } => {
                         self.definitions.imported(&self.source.path, first, origin)
                     }
-                    Origin::Alias(names) if depth > 0 => self.resolve_from(Some(assigned), names, depth - 1),
-                    Origin::Code | Origin::Value | Origin::Alias(_) => BTreeSet::new(),
+                    Origin::Alias { names, at } if depth > 0 => {
+                        let assigned = Position { depth: found, at: Some(*at), is_type: false };
+                        self.resolve_from(Some(assigned), names, depth - 1)
+                    }
+                    Origin::Code | Origin::Value | Origin::Alias { .. } => BTreeSet::new(),
                 };
                 origins.iter().flat_map(imported).collect()
             }

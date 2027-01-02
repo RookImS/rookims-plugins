@@ -9,7 +9,7 @@ use ruff_python_ast::{
     Comprehension, Decorator, ExceptHandler, Expr, Identifier, Parameters, Pattern, Stmt, StmtFunctionDef, StmtImport,
     StmtImportFrom,
 };
-use ruff_text_size::{Ranged, TextRange};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::actual_uses::python::source::exported_names::ExportedNames;
 
@@ -32,8 +32,8 @@ pub(in crate::actual_uses::python) enum Origin {
     Module(ModuleName),
     /// 모듈에서 이름을 가져왔다.
     Member { from: ModuleName, name: String },
-    /// `x = a.b`처럼, 점으로 이은 다른 이름을 그대로 대입했다.
-    Alias(Vec<String>),
+    /// `x = a.b`처럼, 점으로 이은 다른 이름을 그대로 대입했다. `at`은 그 이름을 적은 자리다.
+    Alias { names: Vec<String>, at: TextSize },
 }
 
 /// 한 범위에서 묶은 이름.
@@ -166,7 +166,7 @@ impl Collector {
     /// `target = value`를 묶는다.
     fn assign(&mut self, target: &Expr, value: &Expr) {
         match (target, dotted(value)) {
-            (Expr::Name(name), Some(names)) => self.bind(&name.id, Origin::Alias(names)),
+            (Expr::Name(name), Some(names)) => self.bind(&name.id, Origin::Alias { names, at: value.start() }),
             _ => self.bind_target(target),
         }
     }
