@@ -68,7 +68,7 @@ impl<'a> ListedViolations<'a> {
                 };
                 let file = ProjectPath::project().file(SETTINGS_FILE);
                 let problem = UseProblem::ListedViolationGone { user: one.user.to_string(), used };
-                FoundUse { file, line: None, problem }
+                FoundUse { file, line: None, places: Vec::new(), problem }
             })
             .collect()
     }

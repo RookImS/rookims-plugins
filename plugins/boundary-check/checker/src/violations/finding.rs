@@ -27,6 +27,9 @@ pub struct Finding {
     pub file: ProjectPath,
     /// 찾은 줄. 파일 전체에 관한 것이면 없다.
     pub line: Option<u32>,
+    /// 한 번에 묶어 알리는 것이 나오는 모든 줄. `line` 하나뿐이면 비어 있다.
+    #[serde(skip)]
+    pub places: Vec<u32>,
     /// 무엇을 찾았는지 나타내는 이름.
     pub code: String,
     /// 규칙 문서의 절.

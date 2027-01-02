@@ -38,6 +38,9 @@ struct Text {
     finding: String,
     more_of_kind: String,
     no_kind: String,
+    left_out: String,
+    repository_unknown: String,
+    declarations_unreadable: String,
     summary: String,
     no_owner: String,
     no_owner_yet: String,
@@ -162,6 +165,26 @@ impl Output {
     /// 찾은 것의 종류에 `code`가 없다는 것.
     pub fn no_kind(&self, code: &str) -> String {
         fill(&self.text.no_kind, &[("code", code)])
+    }
+
+    /// `commit` 뒤에 생긴 것만 보여 줄 때, 전부터 있던 것을 몇 개 뺐는지 알리는 줄. 뺀 것이 없거나 JSON이면 빈 문자열이다.
+    pub fn left_out(&self, count: usize, commit: Option<&str>) -> String {
+        match commit {
+            Some(commit) if count > 0 && self.format == Format::Text => {
+                fill(&self.text.left_out, &[("count", &count.to_string()), ("commit", commit)])
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// 프로젝트 안에 따로 있는 저장소가 `commit`에서 어떤 상태였는지 알 수 없다는 메시지.
+    pub fn repository_unknown(&self, place: &ProjectPath, commit: &str) -> String {
+        fill(&self.text.repository_unknown, &[("place", &place.to_string()), ("commit", commit)])
+    }
+
+    /// `commit`의 선언을 읽을 수 없어, 전부터 있던 것까지 보여 준다는 메시지.
+    pub fn declarations_unreadable(&self, commit: &str) -> String {
+        fill(&self.text.declarations_unreadable, &[("commit", commit)])
     }
 
     /// 선언에 문제가 있어 답이 틀릴 수 있다는 것.

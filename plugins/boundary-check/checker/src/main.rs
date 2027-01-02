@@ -9,12 +9,14 @@ use std::process::ExitCode;
 
 use boundary_check::actual_uses::code_uses::uses_in_code;
 use boundary_check::actual_uses::use_list::uses::UseList;
+use boundary_check::declared_structure::access::structure::Structure;
 use boundary_check::declared_structure::declaration_files::settings::SETTINGS_FILE;
 use boundary_check::declared_structure::declaration_problem::DeclarationProblem;
 use boundary_check::declared_structure::declarations::{DeclarationError, Declarations};
 use boundary_check::declared_structure::overview::{structure_diagram, structure_record};
 use boundary_check::project_files::files::{ProjectFiles, find_project, read_text_at};
-use boundary_check::violations::check::{check, declaration_findings, is_finding_code};
+use boundary_check::project_files::project_path::ProjectPath;
+use boundary_check::violations::check::{Snapshot, check, declaration_findings, is_finding_code, new_since};
 use boundary_check::violations::finding::{Finding, FindingKind, MessageError};
 use clap::{Parser, Subcommand};
 
@@ -49,6 +51,13 @@ enum Command {
         uses: Option<PathBuf>,
         #[arg(long, conflicts_with = "uses", help = "Check only the interface files and the settings")]
         declarations_only: bool,
+        #[arg(
+            long,
+            value_name = "COMMIT",
+            conflicts_with = "uses",
+            help = "Show only what is new since this commit, or since the current branch parted from it"
+        )]
+        since: Option<String>,
         #[arg(
             long,
             value_name = "KIND",
@@ -114,25 +123,26 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
     }
     let structure = &declarations.structure;
     match &cli.command {
-        Command::Check { uses, declarations_only, only } => {
+        Command::Check { uses, declarations_only, since, only } => {
             let list = if *declarations_only {
                 None
             } else {
                 let mut list = uses.as_deref().map(read_uses).transpose()?.unwrap_or_default();
-                let states = structure.boundaries().flat_map(|(_, interface)| interface.owned_state.keys().cloned());
-                list.extend(uses_in_code(&files, &states.collect()));
+                list.extend(uses_of(&files, structure));
                 Some(list)
             };
             let mut findings = check(&files, &declarations, list.as_ref())?;
             // 읽을 수 없는 선언이 있으면 나머지를 판정하지 않으므로, 고른 종류가 없는 것이 아니라 아직 모르는 것이다.
             let is_judged = declarations.unreadable().next().is_none();
-            let text = if let Some(kind) = only.as_ref().filter(|_| is_judged) {
-                findings.retain(|finding| finding.code == *kind);
-                output.each_finding(&findings)?
-            } else {
-                output.findings(&findings)?
-            };
-            print!("{text}");
+            let only = only.as_ref().filter(|_| is_judged);
+            findings.retain(|finding| only.is_none_or(|kind| finding.code == *kind));
+            let all = findings.len();
+            if let Some(commit) = since {
+                let now = Snapshot { files: &files, declarations: &declarations, uses: list.as_ref() };
+                findings = found_since(commit, findings, now, &output)?;
+            }
+            let text = if only.is_some() { output.each_finding(&findings)? } else { output.findings(&findings)? };
+            print!("{text}{}", output.left_out(all - findings.len(), since.as_deref()));
             return Ok(exit_code(&findings));
         }
         Command::Record { write: false } => print!("{}", structure_record::render(structure)?),
@@ -153,6 +163,43 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// 코드가 쓰는 것. `structure`에 적힌 상태의 이름이 나오는 곳도 찾는다.
+fn uses_of(files: &ProjectFiles, structure: &Structure) -> UseList {
+    let states = structure.boundaries().flat_map(|(_, interface)| interface.owned_state.keys().cloned());
+    uses_in_code(files, &states.collect())
+}
+
+/// `now`의 검사 결과 `found` 가운데, 지금 커밋과 `commit`이 갈라진 커밋에는 없던 것. 그 커밋의 상태를 다 알 수 없으면 표준 오류에 알린다.
+fn found_since(
+    commit: &str,
+    found: Vec<Finding>,
+    now: Snapshot<'_>,
+    output: &Output,
+) -> Result<Vec<Finding>, Box<dyn Error>> {
+    let files = now.files.at_merge_base(commit, SETTINGS_FILE)?;
+    for repository in files.unknown_repositories() {
+        eprintln!("boundary-check: {}", output.repository_unknown(repository, commit));
+    }
+    // 검사 설정이 없었으면 적용할 규칙도 없었으므로, 위반도 없었던 것으로 본다.
+    if !files.has_file(&ProjectPath::project().file(SETTINGS_FILE)) {
+        return Ok(found);
+    }
+    let unreadable = || eprintln!("boundary-check: {}", output.declarations_unreadable(commit));
+    let declarations = match Declarations::read(&files) {
+        Ok(declarations) => declarations,
+        Err(DeclarationError::Settings(_)) => {
+            unreadable();
+            return Ok(found);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if declarations.unreadable().next().is_some() {
+        unreadable();
+    }
+    let uses = now.uses.map(|_| uses_of(&files, &declarations.structure));
+    Ok(new_since(found, now, Snapshot { files: &files, declarations: &declarations, uses: uses.as_ref() })?)
 }
 
 /// 명령을 실행하지 못하게 한 선언의 문제를 알리고 끝낸다.

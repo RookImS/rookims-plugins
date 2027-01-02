@@ -9,6 +9,8 @@ use crate::project_files::project_path::ProjectPath;
 pub(in crate::violations) struct FoundUse {
     pub(in crate::violations) file: ProjectPath,
     pub(in crate::violations) line: Option<u32>,
+    /// 한 번에 묶어 알리는 것이 나오는 모든 줄. `line` 하나뿐이면 비워 둔다.
+    pub(in crate::violations) places: Vec<u32>,
     pub(in crate::violations) problem: UseProblem,
 }
 

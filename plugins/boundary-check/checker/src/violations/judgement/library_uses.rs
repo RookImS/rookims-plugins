@@ -38,6 +38,7 @@ impl<'a> PrivateLibraries<'a> {
             .map(|(_, (name, boundary))| FoundUse {
                 file: boundary.file(INTERFACE_FILE),
                 line: None,
+                places: Vec::new(),
                 problem: UseProblem::PrivateLibraryUnused { library: (*name).to_owned() },
             })
             .collect()
@@ -68,7 +69,10 @@ pub(in crate::violations) fn problems(
                     unowned: one.user.to_string(),
                 },
             };
-            Some((one.library.clone(), FoundUse { file: one.user.clone(), line: Some(one.line.get()), problem }))
+            Some((
+                one.library.clone(),
+                FoundUse { file: one.user.clone(), line: Some(one.line.get()), places: Vec::new(), problem },
+            ))
         })
         .collect()
 }

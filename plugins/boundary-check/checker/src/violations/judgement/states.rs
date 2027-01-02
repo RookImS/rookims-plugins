@@ -20,18 +20,20 @@ pub(in crate::violations) fn problems(uses: &UseList, settings: &Settings, struc
         }
     }
     // 목록은 파일과 줄의 차례로 나오므로, 처음 나온 것이 가장 앞줄이다.
-    let mut first: BTreeMap<(&ProjectPath, &str), &StateMention> = BTreeMap::new();
+    let mut by_file: BTreeMap<(&ProjectPath, &str), Vec<&StateMention>> = BTreeMap::new();
     for one in uses.states.iter().filter(|one| !settings.is_experiment(&one.file)) {
-        first.entry((&one.file, &one.state)).or_insert(one);
+        by_file.entry((&one.file, &one.state)).or_default().push(one);
     }
-    let outside = first.into_values().filter_map(|one| {
+    let outside = by_file.into_values().filter_map(|mentions| {
+        let one = mentions.first()?;
         let state = one.state.clone();
         let problem = match owners.get(one.state.as_str()) {
             Some(owner) if structure.owner(&one.file) == Some(*owner) => return None,
             Some(owner) => UseProblem::StateNamedElsewhere { state, owner: owner.to_string() },
             None => UseProblem::StateNotOwned { state },
         };
-        Some(FoundUse { file: one.file.clone(), line: Some(one.line.get()), problem })
+        let places = mentions.iter().map(|one| one.line.get()).collect();
+        Some(FoundUse { file: one.file.clone(), line: Some(one.line.get()), places, problem })
     });
     let named: BTreeSet<&str> = uses.states.iter().map(|one| one.state.as_str()).collect();
     let unnamed =
@@ -39,6 +41,7 @@ pub(in crate::violations) fn problems(uses: &UseList, settings: &Settings, struc
     let never = unnamed.map(|(state, owner)| FoundUse {
         file: owner.file(INTERFACE_FILE),
         line: None,
+        places: Vec::new(),
         problem: UseProblem::StateNotFound { state: (*state).to_owned() },
     });
     outside.chain(never).collect()

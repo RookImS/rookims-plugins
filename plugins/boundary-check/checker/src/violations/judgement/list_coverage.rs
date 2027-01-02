@@ -46,13 +46,23 @@ pub(in crate::violations) fn problems(
     let mut other_kinds: BTreeMap<&str, usize> = BTreeMap::new();
     for file in unread {
         if extensions.has(file) || read_kinds.contains(kind(file)) {
-            found.push(FoundUse { file: file.clone(), line: None, problem: UseProblem::FileNotRead {} });
+            found.push(FoundUse {
+                file: file.clone(),
+                line: None,
+                places: Vec::new(),
+                problem: UseProblem::FileNotRead {},
+            });
         } else {
             *other_kinds.entry(kind(file)).or_default() += 1;
         }
     }
     let has_unread_code = !found.is_empty();
-    let at_settings = |problem| FoundUse { file: ProjectPath::project().file(SETTINGS_FILE), line: None, problem };
+    let at_settings = |problem| FoundUse {
+        file: ProjectPath::project().file(SETTINGS_FILE),
+        line: None,
+        places: Vec::new(),
+        problem,
+    };
     if !other_kinds.is_empty() {
         // 코드로 보이는 파일이 하나도 없으면, 이 가운데 무엇이 코드인지 모르는 것이다.
         found.push(at_settings(if read_kinds.is_empty() && !has_unread_code {

@@ -36,8 +36,9 @@ pub(in crate::violations) fn problems(
         .into_iter()
         .filter_map(|(pair, places)| {
             let (problem, wrong_places) = pair.problem(places, settings, structure)?;
-            let line = wrong_places.iter().map(|place| place.line.get()).min();
-            Some((pair.used.clone(), FoundUse { file: pair.user.clone(), line, problem }))
+            let places: Vec<u32> = wrong_places.iter().map(|place| place.line.get()).collect();
+            let line = places.iter().min().copied();
+            Some((pair.used.clone(), FoundUse { file: pair.user.clone(), line, places, problem }))
         })
         .collect()
 }

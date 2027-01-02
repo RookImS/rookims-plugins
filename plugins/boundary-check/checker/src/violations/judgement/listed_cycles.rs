@@ -42,6 +42,7 @@ pub(in crate::violations) fn problems(
         .map(|((user, used), _)| FoundUse {
             file: ProjectPath::project().file(SETTINGS_FILE),
             line: None,
+            places: Vec::new(),
             problem: UseProblem::ListedViolationCycle { user: user.to_string(), used: used.to_string() },
         })
         .collect()
