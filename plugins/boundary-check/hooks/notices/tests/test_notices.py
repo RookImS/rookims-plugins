@@ -150,7 +150,7 @@ class ReadingTest(unittest.TestCase):
                            (self.notices.refusal(reading), "this edit was not made")):
             self.assert_in_order(text, head, '--- /work/shop/app/b/_interface.toml\nrole = "b"',
                                  '--- /work/other/app/_interface.toml\nrole = "other"', '--- /work/shop/app/_interface.toml\nrole = "app"',
-                                 "boundary-check: `/work/shop/app/b/b.py` belongs to `app/b`. Is tied to `app/c`. (rule 8)",
+                                 "boundary-check: what is written about `app/b` holds for `/work/shop/app/b/b.py`: Is tied to `app/c`. (rule 8)",
                                  self.notices.rules())
             self.assertEqual(text.count(head), 1)
             self.assertEqual(self.notices.included(reading, text), reading)
@@ -238,7 +238,7 @@ class ReadingTest(unittest.TestCase):
     def test_an_edit_of_generated_code_is_refused_with_nothing_else(self) -> None:
         note = FileNote(SHOP, "app/generated/schema.py", "app/generated/", "Is made from schema.json.", "3.7")
         text = self.notices.refusal(Reading(generated=[note]))
-        self.assertEqual(text, "boundary-check: this edit was not made. `/work/shop/app/generated/schema.py` belongs to `app/generated/`. "
+        self.assertEqual(text, "boundary-check: this edit was not made. What is written about `app/generated/` holds for `/work/shop/app/generated/schema.py`: "
                                "Is made from schema.json. (rule 3.7)")
 
     def test_generated_files_that_a_command_changed_are_told_together(self) -> None:

@@ -299,6 +299,7 @@ fn a_file_that_is_not_there_yet_is_answered_for_the_place_it_will_have() {
     let found: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!((&found[0]["boundary"], &found[1]["file"]), (&"app".into(), &"../age.py".into()));
     assert_eq!((&found[1]["boundary"], &found[1]["read_first"]), (&serde_json::Value::Null, &serde_json::json!([])));
+    assert_eq!(found[1]["exists"], serde_json::Value::Null, "프로젝트 밖의 파일은 있는지 보지 않는다");
 }
 
 /// 규칙을 다르게 적용하는 코드와, 경계 사이의 숨은 관계를 적어 둔 프로젝트.

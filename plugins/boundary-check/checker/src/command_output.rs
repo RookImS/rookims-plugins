@@ -94,8 +94,8 @@ pub struct Output {
 #[derive(Default, Serialize)]
 struct Usable<'a> {
     file: String,
-    /// 거짓이면 아직 만들지 않은 파일이다.
-    exists: bool,
+    /// 거짓이면 아직 만들지 않은 파일이다. 프로젝트의 파일이 아니면 확인하지 않으므로 없다.
+    exists: Option<bool>,
     boundary: Option<&'a ProjectPath>,
     notes: Vec<Note<'a>>,
     read_first: Vec<ProjectPath>,
@@ -274,7 +274,7 @@ impl Output {
         let interfaces = boundary.into_iter().flat_map(|boundary| structure.chain(boundary));
         Usable {
             file: file.to_string(),
-            exists,
+            exists: Some(exists),
             boundary,
             notes: self.notes(declarations, file),
             // 최상위 경계에는 인터페이스 파일이 없을 수도 있다.
@@ -289,10 +289,10 @@ impl Output {
     fn usable_text(&self, found: &Usable<'_>) -> String {
         let owner = found.boundary.map_or_default(ToString::to_string);
         let head = match (found.boundary, found.exists) {
-            (Some(_), true) => &self.text.owner,
-            (Some(_), false) => &self.text.owner_yet,
-            (None, true) => &self.text.no_owner,
-            (None, false) => &self.text.no_owner_yet,
+            (Some(_), Some(false)) => &self.text.owner_yet,
+            (Some(_), _) => &self.text.owner,
+            (None, Some(false)) => &self.text.no_owner_yet,
+            (None, _) => &self.text.no_owner,
         };
         let mut text = fill(head, &[("file", &found.file), ("boundary", &owner)]);
         for note in &found.notes {
