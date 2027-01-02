@@ -106,6 +106,26 @@ fn a_violation_is_new_when_it_names_something_more() {
 }
 
 #[test]
+fn a_name_that_is_new_is_pointed_at_where_it_first_comes() {
+    let [check, reset] = ["check", "reset"].map(|name| format!("from app.user.password import {name}\n"));
+    let both = format!("{check}{reset}");
+    let since = |more: &str| new_since(&[], &[("app/cart/main.py", Some(&format!("{MAIN}{more}")))]);
+    assert_eq!(since(&reset), ["not_published app/cart/main.py:15"]);
+    assert_eq!(since(&both), ["not_published app/cart/main.py:16"], "전부터 쓰던 이름을 또 쓴 곳은 새것이 아니다");
+    // 쓰이는 파일을 옮겨도, 그 파일에서 쓰던 이름은 전부터 있던 것이다.
+    let main = format!("{MAIN}{reset}").replace("password", "secret");
+    let now = [
+        ("app/user/password.py", None),
+        ("app/user/secret.py", Some("def check() -> None: ...\ndef reset() -> None: ...\n")),
+        ("app/cart/main.py", Some(&*main)),
+    ];
+    assert_eq!(new_since(&[], &now), ["not_published app/cart/main.py:15"]);
+    // 판정하지 못한 곳도 같다.
+    let [one, two] = [&check, &both].map(|text| [("run.py", Some(&**text))]);
+    assert_eq!(new_since(&one, &two), ["owner_unknown run.py:2"]);
+}
+
+#[test]
 fn what_could_not_be_judged_is_new_when_the_code_around_it_changed() {
     let end = "    'delete from users',\n]\n";
     let list = &MAIN[MAIN.find("QUERIES").unwrap()..];
@@ -130,6 +150,9 @@ fn what_could_not_be_judged_is_new_when_the_code_around_it_changed() {
             lines.iter().map(|line| format!("state_named_elsewhere app/cart/main.py:{line}")).collect();
         assert_eq!(new_since(&[], &[("app/cart/main.py", Some(&changed))]), expected, "{old} -> {new}");
     }
+    // 위에 줄이 더해져 모든 곳의 줄이 밀려도, 바뀐 곳을 가리킨다.
+    let lower = format!("import sys\n{}", main_with("'a'", "'b'"));
+    assert_eq!(new_since(&[], &[("app/cart/main.py", Some(&lower))]), ["state_named_elsewhere app/cart/main.py:14"]);
 }
 
 #[test]

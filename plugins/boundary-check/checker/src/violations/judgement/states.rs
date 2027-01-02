@@ -7,6 +7,7 @@ use crate::declared_structure::access::structure::Structure;
 use crate::declared_structure::declaration_files::interface::INTERFACE_FILE;
 use crate::declared_structure::declaration_files::settings::Settings;
 use crate::project_files::project_path::ProjectPath;
+use crate::violations::finding::Place;
 use crate::violations::judgement::list_coverage::has_read_code;
 use crate::violations::judgement::use_problem::{FoundUse, UseProblem};
 
@@ -32,7 +33,7 @@ pub(in crate::violations) fn problems(uses: &UseList, settings: &Settings, struc
             Some(owner) => UseProblem::StateNamedElsewhere { state, owner: owner.to_string() },
             None => UseProblem::StateNotOwned { state },
         };
-        let places = mentions.iter().map(|one| one.line.get()).collect();
+        let places = mentions.iter().map(|one| Place { line: one.line.get(), thing: one.state.clone() }).collect();
         Some(FoundUse { file: one.file.clone(), line: Some(one.line.get()), places, problem })
     });
     let named: BTreeSet<&str> = uses.states.iter().map(|one| one.state.as_str()).collect();

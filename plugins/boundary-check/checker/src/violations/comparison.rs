@@ -44,9 +44,8 @@ pub(super) fn new_findings(now: Found<'_>, before: Found<'_>) -> Vec<Finding> {
         });
     }
     let at_new_place = |new: Described| {
-        let known = left.get(&new.subject()).into_iter().flatten();
-        let old = known.into_iter().find(|old| new.adds_nothing_to(old));
-        new.at_first_place_not_in(old)
+        let known = left.get(&new.subject()).map_or(&[][..], Vec::as_slice);
+        new.at_first_new_place(known)
     };
     found.into_iter().map(at_new_place).collect()
 }
@@ -104,11 +103,15 @@ impl Described {
         })
     }
 
-    /// 여러 곳에 나오는 결과이면, `old`에는 없던 첫 번째 곳을 가리키게 한다.
-    fn at_first_place_not_in(mut self, old: Option<&Self>) -> Finding {
-        let place = old.and_then(|old| self.new_places(old).next()).and_then(|place| self.finding.places.get(place));
-        if let Some(line) = place {
-            self.finding.line = Some(*line);
+    /// 여러 곳에 나오는 결과이면, 옛 결과 `known`에는 없던 것이 처음 나오는 곳을 가리키게 한다. 모두 전부터 있던 것이면, 판단할 때
+    /// 보아야 하는 코드가 전에는 없던 첫 번째 곳이다.
+    fn at_first_new_place(mut self, known: &[Self]) -> Finding {
+        let places = &self.finding.places;
+        let things: BTreeSet<&str> = known.iter().flat_map(|old| &old.finding.places).map(|one| &*one.thing).collect();
+        let by_code = || self.new_places(known.iter().find(|old| self.adds_nothing_to(old))?).next();
+        let place = places.iter().position(|one| !things.contains(&*one.thing)).or_else(by_code);
+        if let Some(line) = place.and_then(|place| places.get(place)).map(|one| one.line) {
+            self.finding.line = Some(line);
         }
         self.finding
     }
@@ -151,8 +154,10 @@ impl<'a> Code<'a> {
             let holder = statements.iter().find(|(first, last)| (*first..=*last).contains(&line));
             code(holder.copied().unwrap_or((line, line)))
         };
-        let places = if finding.places.is_empty() { finding.line.as_slice() } else { &finding.places };
-        if places.is_empty() { vec![code((1, u32::MAX))] } else { places.iter().copied().map(around).collect() }
+        if !finding.places.is_empty() {
+            return finding.places.iter().map(|place| around(place.line)).collect();
+        }
+        vec![finding.line.map_or_else(|| code((1, u32::MAX)), around)]
     }
 }
 
@@ -198,7 +203,11 @@ fn moved_finding(mut finding: Finding, moved: &BTreeMap<ProjectPath, ProjectPath
         finding.file = new.clone();
     }
     for (old, new) in moved {
-        finding.message = finding.message.replace(&format!("`{old}`"), &format!("`{new}`"));
+        let renamed = |text: &str| text.replace(&format!("`{old}`"), &format!("`{new}`"));
+        finding.message = renamed(&finding.message);
+        for place in &mut finding.places {
+            place.thing = renamed(&place.thing);
+        }
     }
     finding
 }
