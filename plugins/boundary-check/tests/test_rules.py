@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from claude_code import Call, ClaudeCode
-from plugin import COMMAND
 from session_case import DISCOUNT, FEE, HASH, ORDER, TEXTS, SessionCase
 from shop import FILES, Shop
 
@@ -22,7 +21,7 @@ APP = "app/_interface.toml"
 IN_ORDER = "app/order/_interface.toml"
 PAYMENT = "app/order/payment/payment_service.py"
 SHIPPING = "app/order/shipping/shipping_service.py"
-REGENERATE = f"'{COMMAND}' record --write"
+REGENERATE = "boundary-check record --write"
 
 
 @dataclass(frozen=True)

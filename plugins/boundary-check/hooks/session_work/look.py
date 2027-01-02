@@ -30,6 +30,7 @@ def first_look(project: Path, running_since: Optional[int], edits: EditLog, repo
     if running_since is not None:
         changes = listing.changes_since(running_since)
         changed = changes.names() - _made_by_others(project, changes, (), running_since, edits)
+        report.changed += [project / name for name in sorted(changed)]
     created = SETTINGS_FILE in changed
     record = ProjectRecord(listing.text, looked, commits, before_known=created, own=Work(sorted(changed)))
     _judge(project, record, "own" if created else None, changed, set(), report)
@@ -42,6 +43,7 @@ def look_again(project: Path, record: ProjectRecord, cause: Optional[Cause], edi
     changes = listing.changes_from(Listing(record.listing))
     if changes.names():
         others = _made_by_others(project, changes, record.commits, record.looked, edits)
+        report.changed += [project / name for name in sorted(changes.names() - others)]
         _judge(project, record, "own" if record.unanswered else cause, changes.names() - others, others, report)
         record.listing = listing.text
     record.looked, record.commits = looked, commits

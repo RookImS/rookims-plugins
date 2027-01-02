@@ -14,6 +14,8 @@ from plugin import PLUGIN
 from shop import Shop
 
 TEXTS: dict[str, str] = json.loads((PLUGIN / "hooks/notices/texts.json").read_text(encoding="utf-8"))
+SHORT_RULES: str = (PLUGIN / "hooks/notices/short-rules.md").read_text(encoding="utf-8")
+RULES_END: str = SHORT_RULES.rstrip().rsplit("\n", 1)[1]  # 짧은 규칙의 마지막 줄. 이것이 있으면 끝까지 나온 것이다
 ORDER = "app/order/order_service.py"
 FEE = "from app.order.payment.fee_calculator import calc_fee"  # order_service가 쓰면 payment의 비공개 파일을 쓰는 것이다
 DISCOUNT = "from app.order.payment.fee_calculator import calc_discount"

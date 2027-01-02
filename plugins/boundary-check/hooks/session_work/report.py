@@ -54,4 +54,6 @@ class Report:
     new: list[NewFindings] = field(default_factory=lambda: [])
     not_checked: list[NotChecked] = field(default_factory=lambda: [])
     unfinished: list[Unfinished] = field(default_factory=lambda: [])
+    # 지난번에 본 뒤로 달라진 파일의 절대 경로. 지운 것도 있고, 다른 세션이 고치거나 git이 가져온 것은 없다
+    changed: list[Path] = field(default_factory=lambda: [])
     left_behind: list[LeftBehind] = field(default_factory=lambda: [])

@@ -113,6 +113,11 @@ class SessionWork:
                 record.running.clear()
         return report
 
+    def given_up(self) -> list[Path]:
+        """검사기가 제때 답하지 않아, 이 세션에서는 검사기를 더 부르지 않는 프로젝트들."""
+        record = read_record(SessionRecord, self._record_file)  # 한 번에 바꿔 쓰는 파일이라, 읽기만 할 때는 잠그지 않아도 된다
+        return [] if record is None else [Path(name) for name in record.too_slow]
+
     @contextmanager
     def _opened(self) -> Generator[SessionRecord, None, None]:
         """기록을 읽어 주고, 고친 기록을 다시 적는다. 도중에 실패하면 적지 않는다."""

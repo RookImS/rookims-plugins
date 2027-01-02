@@ -1,8 +1,9 @@
-role = "훅: Claude가 작업하는 동안 검사기를 불러, 새로 어긋난 것을 알리고 마치기 전에 묻는다"
+role = "훅: Claude가 작업하는 동안 검사기를 불러, 고치기 전에 알아야 할 것과 새로 어긋난 것을 알리고 마치기 전에 묻는다"
 hides = "언제 무엇을 보고, 어디까지를 이 세션의 일로 보는지"
 
 [public.entry_points]
 "hooks.json" = "Claude Code가 읽고, 적힌 훅을 정해진 때에 실행한다"
+"at_start.py" = "세션을 시작하거나 대화가 압축되면 실행한다(SessionStart)"
 "before_call.py" = "도구를 실행하기 전에 실행한다(PreToolUse)"
 "after_calls.py" = "한꺼번에 부른 도구가 모두 끝나면 실행한다(PostToolBatch)"
 "before_end.py" = "응답을 마치기 전에 실행한다(Stop)"
@@ -12,5 +13,8 @@ hides = "언제 무엇을 보고, 어디까지를 이 세션의 일로 보는지
 "* -> typed_json" = "밖에서 온 JSON을 타입이 정해진 값으로 읽는다"
 "session_work -> checker_answers" = "달라진 프로젝트를 검사하고, 처음 보는 것인지 가린다"
 "session_work -> project_files" = "프로젝트에서 무엇이 달라졌는지 묻는다"
+"required_reading -> checker_answers" = "파일을 고치기 전에 알아야 할 것을 묻는다"
+"required_reading -> project_files" = "파일이 어느 프로젝트에 있는지 묻는다"
 "notices -> session_work" = "이 세션에서 알릴 것을 메시지로 만든다"
+"notices -> required_reading" = "고치기 전에 알아야 할 것을 메시지로 만든다"
 "notices -> checker_answers" = "검사기가 찾은 것을 메시지에 적는다"

@@ -60,7 +60,8 @@ class NoAnswerTest(SessionCase):
         checker.parent.mkdir(parents=True, exist_ok=True)
         checker.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
         checker.chmod(0o755)
-        return ClaudeCode(self.shop.directory, self.held, CARGO_TARGET_DIR=str(self.held / "target"), **environment)
+        return ClaudeCode(self.shop.directory, self.held, reads_first=True, CARGO_TARGET_DIR=str(self.held / "target"),
+                          **environment)
 
     def assert_told_once(self, claude: ClaudeCode, heading: str, *parts: str) -> None:
         """검사하지 못한다고 Claude와 사용자에게 한 번만 알리고, 응답을 멈추지 않는지 본다."""
@@ -94,9 +95,9 @@ class NoAnswerTest(SessionCase):
 
     def test_a_checker_that_does_not_answer_is_told_once_and_not_called_again(self) -> None:
         called = self.held / "called"
-        claude = self.claude_with_checker(f"echo x >> {called}; exec sleep 20", BOUNDARY_CHECK_TIME_LIMIT="0.5")
+        claude = self.claude_with_checker(f"echo $5 >> {called}; exec sleep 20", BOUNDARY_CHECK_TIME_LIMIT="0.5")
         self.assert_told_once(claude, "too_slow", "0.5 seconds", str(self.shop.directory))
-        self.assertEqual(called.read_text(encoding="utf-8"), "x\n")
+        self.assertEqual(called.read_text(encoding="utf-8").count("check"), 1)
 
     def claude_with_trouble(self, trouble: str, **environment: str) -> tuple[ClaudeCode, Path]:
         """파일이 있는 동안만 검사기 대신 trouble을 실행하는 세션과, 그 파일."""
@@ -110,7 +111,7 @@ class NoAnswerTest(SessionCase):
                                                             ("exec sleep 20", "too_slow", False, 1),
                                                             ("exec sleep 20", "too_slow", True, 1)):
             with self.subTest(trouble=trouble, while_command_runs=while_command_runs):
-                claude, broken = self.claude_with_trouble(f"echo x >> {called} && {trouble}",
+                claude, broken = self.claude_with_trouble(f"echo $5 >> {called} && {trouble}",
                                                           BOUNDARY_CHECK_TIME_LIMIT="2")
                 if while_command_runs:
                     claude.use(claude.background_shell("npm run dev"))
@@ -120,7 +121,7 @@ class NoAnswerTest(SessionCase):
                 self.assert_says(said.context, heading)
                 self.assert_says(said.message, heading)
                 self.assert_silent(claude.finish())
-                self.assertEqual(called.read_text(encoding="utf-8"), "x\n" * calls)
+                self.assertEqual(called.read_text(encoding="utf-8").count("check"), calls)
                 called.unlink()
                 broken.unlink()
                 self.shop.git("restore", ".")

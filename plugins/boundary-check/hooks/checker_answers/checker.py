@@ -18,6 +18,7 @@ COMMAND = Path(__file__).resolve().parents[2] / "bin" / "boundary-check"
 NOT_BUILT = 127  # bin/boundary-check가 검사기를 찾지 못했을 때의 종료 코드
 JUDGED = (0, 1, 3)  # 찾은 것이 없거나 참고뿐, 위반이 있음, 판정하지 못한 곳만 있음
 COULD_NOT_RUN = 2
+DO_NOT_EDIT = "do_not_edit"  # 직접 고치지 않는 코드라고 알리는 code
 TIME_LIMIT = 10.0  # 초. 파일을 바꿀 때마다 기다리는 시간이다. 파일이 만 개인 프로젝트도 3초 안에 답한다(2027-01-02)
 TIME_LIMIT_VARIABLE = "BOUNDARY_CHECK_TIME_LIMIT"  # 아주 큰 프로젝트에서 `check`의 제한을 늘릴 때 쓰는 환경 변수
 # 훅은 60초에 중단되므로(hooks.json의 timeout), 그 전에 느리다는 것을 기록할 수 있어야 한다. 한 훅에서 `usable`과 `check`를 이어서 기다리기도 한다.
@@ -63,6 +64,10 @@ class Guide:
     notes: list[Note] = field(default_factory=lambda: [])
     read_first: list[str] = field(default_factory=lambda: [])  # 속한 경계부터 최상위 경계까지의 인터페이스 파일
     structure_record: Optional[str] = None  # 이미 맡은 경계가 있는지 찾아볼 구조 기록
+
+    def made_from(self) -> list[Note]:
+        """직접 고치지 않는 코드이면, 무엇에서 만드는지."""
+        return [note for note in self.notes if note.code == DO_NOT_EDIT]
 
 
 def check(project: Path) -> Answer:

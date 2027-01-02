@@ -114,6 +114,7 @@ class CheckerTest(unittest.TestCase):
         found = guides(self.root, ["a.py", "../b.py"])
         known = Guide("app", [Note("tests", "3.7", "tests/", "t"), made], ["_interface.toml"])
         self.assertEqual(found, {"a.py": known, "../b.py": Guide()})
+        self.assertEqual((known.made_from(), Guide().made_from()), ([made], []))
 
     def test_knows_nothing_while_the_declarations_cannot_be_read(self) -> None:
         self.checker_that(f"echo '{FOUND % 'toml_invalid'}'; exit 2")
