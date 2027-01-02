@@ -107,7 +107,7 @@ impl<'a> ModuleContents<'a> {
         let elsewhere = |from: &ModuleName| self.importable(base, &from.path).filter(|found| found != module);
         let is_here = |origin: &Origin| match origin {
             Origin::Module(from) | Origin::Member { from, .. } => !is_named_like_top(from) || elsewhere(from).is_some(),
-            Origin::Code | Origin::Value | Origin::Alias(_) => true,
+            Origin::Code | Origin::Value | Origin::Alias { .. } => true,
         };
         if names.get(name).is_some_and(|origins| origins.iter().any(is_here)) {
             return Some(true);

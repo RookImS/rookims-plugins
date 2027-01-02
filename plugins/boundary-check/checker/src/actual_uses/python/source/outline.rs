@@ -30,15 +30,6 @@ impl Definition<'_> {
             Self::Value(value) => value.start(),
         }
     }
-
-    /// 정의가 끝나는 자리. 이름은 그다음부터 있다.
-    fn end(&self) -> TextSize {
-        match self {
-            Self::Class(class) => class.end(),
-            Self::Function(function) => function.end(),
-            Self::Value(value) => value.end(),
-        }
-    }
 }
 
 /// 모듈과 클래스에 정의한 이름. 클래스의 안에 정의한 것은 클래스의 이름부터 점으로 잇는다(예: `Order.Status`). `if`나 `try`의 안에 적은
@@ -91,13 +82,6 @@ impl<'a> Outline<'a> {
     /// `path`가 모듈이나 클래스를 불러온 쪽에는 없는 이름인지.
     pub(in crate::actual_uses::python) fn is_gone(&self, path: &str) -> bool {
         self.gone.contains(path)
-    }
-
-    /// 본문의 `at`에서는 `path`를 아직 정의하지 않았는지.
-    pub(in crate::actual_uses::python) fn is_later(&self, path: &str, at: TextSize) -> bool {
-        let defined = self.get(path).iter().map(Definition::end);
-        let mut ends = defined.chain(self.annotations(path).iter().map(Ranged::end)).peekable();
-        ends.peek().is_some() && ends.all(|end| end > at)
     }
 
     /// `path`가 클래스이면 그 정의.

@@ -240,7 +240,7 @@ impl<'a> Definitions<'a> {
                     None => self.step(from, name, seen),
                 }
             }
-            Origin::Alias(names) => {
+            Origin::Alias { names, .. } => {
                 let mut targets = self.find(&Module::File(file.clone()), &names[0], seen);
                 for attribute in &names[1..] {
                     targets = targets.into_iter().flat_map(|target| self.step(target, attribute, seen)).collect();
@@ -277,7 +277,8 @@ impl<'a> Definitions<'a> {
     /// `file`의 값 `name`이 라이브러리의 것에 이름만 새로 붙인 것이면(예: `load = importlib.import_module`), 그 라이브러리의 이름.
     pub(in crate::actual_uses::python) fn library_behind(&self, file: &ProjectPath, name: &str) -> Option<String> {
         let origins = self.names.get(file)?.get(name)?.iter();
-        let aliases = origins.filter_map(|origin| if let Origin::Alias(names) = origin { Some(names) } else { None });
+        let aliases =
+            origins.filter_map(|origin| if let Origin::Alias { names, .. } = origin { Some(names) } else { None });
         let library = |target| if let Target::Library(library) = target { Some(library) } else { None };
         aliases.flat_map(|names| self.in_module(file, names)).find_map(library)
     }

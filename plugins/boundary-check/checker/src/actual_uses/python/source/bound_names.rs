@@ -9,6 +9,7 @@ use ruff_python_ast::{
     Comprehension, Decorator, ExceptHandler, Expr, Identifier, Parameters, Pattern, Stmt, StmtFunctionDef, StmtImport,
     StmtImportFrom,
 };
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::actual_uses::python::source::exported_names::ExportedNames;
 
@@ -31,14 +32,17 @@ pub(in crate::actual_uses::python) enum Origin {
     Module(ModuleName),
     /// 모듈에서 이름을 가져왔다.
     Member { from: ModuleName, name: String },
-    /// `x = a.b`처럼, 점으로 이은 다른 이름을 그대로 대입했다.
-    Alias(Vec<String>),
+    /// `x = a.b`처럼, 점으로 이은 다른 이름을 그대로 대입했다. `at`은 그 이름을 적은 자리다.
+    Alias { names: Vec<String>, at: TextSize },
 }
 
 /// 한 범위에서 묶은 이름.
 #[derive(Clone, Debug, Default)]
 pub(in crate::actual_uses::python) struct BoundNames {
     origins: HashMap<String, Vec<Origin>>,
+    /// 이름마다, 처음 바인딩하는 문장에서 그 이름을 아직 쓸 수 없는 범위. 문장의 안쪽을 본 뒤에 바인딩하는 이름이면(예: `except … as
+    /// error`), 안쪽의 마지막 문장의 범위다.
+    binding: HashMap<String, TextRange>,
     /// `from a import *`로 이름을 모두 가져온 모듈.
     pub(in crate::actual_uses::python) stars: Vec<ModuleName>,
     /// 모듈이 `__all__`로 내보내는 이름.
@@ -93,6 +97,11 @@ impl BoundNames {
         self.origins.get(name).map(Vec::as_slice)
     }
 
+    /// `name`을 처음 바인딩하는 문장에서, 그 이름을 아직 쓸 수 없는 범위.
+    pub(in crate::actual_uses::python) fn binding(&self, name: &str) -> Option<TextRange> {
+        self.binding.get(name).copied()
+    }
+
     /// `name`이라는 픽스처를 정의한 함수의 이름.
     pub(in crate::actual_uses::python) fn fixture(&self, name: &str) -> Option<&str> {
         self.fixtures.get(name).map(String::as_str)
@@ -123,6 +132,8 @@ struct Collector {
     /// `global`이나 `nonlocal`로, 바깥 범위의 것이라고 밝힌 이름.
     outer: BTreeSet<String>,
     globals_in_functions: BTreeSet<String>,
+    /// 지금 보는 문장에서, 바인딩하는 이름을 아직 쓸 수 없는 범위.
+    binding: TextRange,
 }
 
 impl Collector {
@@ -134,6 +145,7 @@ impl Collector {
     }
 
     fn bind(&mut self, name: &str, origin: Origin) {
+        self.names.binding.entry(name.to_owned()).or_insert(self.binding);
         let origins = self.names.origins.entry(name.to_owned()).or_default();
         if !origins.contains(&origin) {
             origins.push(origin);
@@ -154,7 +166,7 @@ impl Collector {
     /// `target = value`를 묶는다.
     fn assign(&mut self, target: &Expr, value: &Expr) {
         match (target, dotted(value)) {
-            (Expr::Name(name), Some(names)) => self.bind(&name.id, Origin::Alias(names)),
+            (Expr::Name(name), Some(names)) => self.bind(&name.id, Origin::Alias { names, at: value.start() }),
             _ => self.bind_target(target),
         }
     }
@@ -215,6 +227,7 @@ impl ModuleName {
 /// 안쪽 함수와 클래스는 이름만 묶고 들어가지 않는다. 그 안의 이름은 다른 범위의 것이다.
 impl<'a> Visitor<'a> for Collector {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        self.binding = until_bound(stmt);
         match stmt {
             Stmt::FunctionDef(function) => return self.function(function),
             Stmt::ClassDef(class) => return self.bind(&class.name, Origin::Code),
@@ -263,6 +276,20 @@ impl<'a> Visitor<'a> for Collector {
         }
         walk_pattern(self, pattern);
     }
+}
+
+/// `stmt`가 바인딩하는 이름을 아직 쓸 수 없는 범위. 문장이 끝나야 쓸 수 있고, 본문이 딸린 문장이면 본문에서부터 쓸 수 있다. 함수와 클래스의
+/// 이름은 정의를 마쳐야 쓸 수 있다.
+fn until_bound(stmt: &Stmt) -> TextRange {
+    let body = match stmt {
+        Stmt::For(one) => one.body.first(),
+        Stmt::While(one) => one.body.first(),
+        Stmt::If(one) => one.body.first(),
+        Stmt::With(one) => one.body.first(),
+        Stmt::Match(one) => one.cases.first().and_then(|case| case.body.first()),
+        _ => None,
+    };
+    TextRange::new(stmt.start(), body.map_or_else(|| stmt.end(), Ranged::start))
 }
 
 /// `case` 문의 패턴이 바로 묶는 이름. 안쪽의 패턴이 묶는 것은 넣지 않는다.

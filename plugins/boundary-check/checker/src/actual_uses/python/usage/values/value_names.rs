@@ -100,7 +100,7 @@ impl ValueReader<'_> {
             return vec![self.own_member(instance, rest)];
         }
         // 이름만 담은 지역 변수는 그 이름이 가리키는 것이다.
-        let alias = |origin: &Origin| if let Origin::Alias(names) = origin { Some(names.clone()) } else { None };
+        let alias = |origin: &Origin| if let Origin::Alias { names, .. } = origin { Some(names.clone()) } else { None };
         match (origins.iter().map(alias).collect::<Option<Vec<_>>>(), depth.checked_sub(1)) {
             (Some(aliases), Some(depth)) => {
                 aliases.iter().flat_map(|names| self.find_here(&[names, rest].concat(), written_at, depth)).collect()
@@ -109,14 +109,9 @@ impl ValueReader<'_> {
         }
     }
 
-    /// 모듈보다 안쪽 범위에서 `written_at`에 적은 `name`을 바인딩했으면, 그 범위의 깊이와 출처. 클래스의 본문에서는, 아직 정의하지 않은 이름은
-    /// 바깥의 것이다(예: `date = date(2027, 1, 2)`의 값에 적은 `date`).
+    /// 모듈보다 안쪽 범위에서 `written_at`에 적은 `name`을 바인딩했으면, 그 범위의 깊이와 출처.
     fn inner_binding(&self, name: &str, written_at: TextSize) -> Option<(usize, &[Origin])> {
-        let is_later = || {
-            let source = self.walk.definitions.source(&self.walk.source.path).zip(self.walk.path(name));
-            source.is_some_and(|((_, outline), path)| outline.is_later(&path, written_at))
-        };
-        self.walk.binding(name).filter(|(at, _)| *at > 0 && !(self.walk.scopes[*at].is_class && is_later()))
+        self.walk.binding_at(written_at, name).filter(|(depth, _)| *depth > 0)
     }
 
     /// `written_at`에 적은 `name`이 언어가 만들어 둔 이름인지(예: `int`).
