@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use ruff_text_size::TextSize;
 
 use crate::actual_uses::python::names::definitions::DefinedName;
+use crate::actual_uses::python::usage::type_names::beginnings;
 use crate::actual_uses::use_list::uses::TypeSource;
 
 /// 값을 보고 알아낸 것. 알 수 없는 것이 섞인 값에서는 이것 대신 `None`을 얻는다. 처음에는 아무것도 알아내지 못한 것이고, `None`에서
@@ -73,8 +74,14 @@ impl ValueTypes {
         Self { shown: shown.into_iter().collect(), ..Self::plain() }
     }
 
+    /// 라이브러리의 `name`이 주는 값. 그 라이브러리의 타입인지, 문자열이나 숫자인지는 알 수 없다.
     pub(super) fn library(name: String) -> Self {
         Self { libraries: [name].into(), ..Self::plain() }
+    }
+
+    /// 라이브러리의 클래스 `class`로 만든 객체.
+    pub(super) fn library_object(class: &str) -> Self {
+        Self::of(beginnings(class).map(TypeSource::Library))
     }
 
     /// 메서드를 부른 객체나 그 클래스.

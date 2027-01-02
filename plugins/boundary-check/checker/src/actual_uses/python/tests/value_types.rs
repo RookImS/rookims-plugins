@@ -253,6 +253,15 @@ fn a_value_made_with_a_library_names_the_library() {
         let shown = exposed_with_libraries(&format!("import acme\nA = {value}"));
         assert_eq!(shown, ["2 A -> library value acme", "2 A -> library value acme.make"], "{value}");
     }
+    // 클래스를 불렀으면 그 라이브러리의 타입이 분명하다. 거기에서 꺼낸 것은 다시 알 수 없다.
+    for value in ["acme.Pay()", "[acme.Pay(1)]", "acme.Pay() if m.COUNT else None"] {
+        let shown = exposed_with_libraries(&format!("import acme\nA = {value}"));
+        assert_eq!(shown, ["2 A -> library acme", "2 A -> library acme.Pay"], "{value}");
+    }
+    let shown = exposed_with_libraries("import weakref\nA = weakref.WeakSet([1])");
+    assert_eq!(shown, ["2 A -> library weakref", "2 A -> library weakref.WeakSet"]);
+    let shown = exposed_with_libraries("import acme\nA = acme.Pay().total");
+    assert_eq!(shown, ["2 A -> library value acme", "2 A -> library value acme.Pay"]);
     // 적힌 타입이면 그 라이브러리의 타입이 분명하다.
     let shown = exposed_with_libraries("import acme\ndef _f() -> acme.Pay: ...\nA = _f()");
     assert_eq!(shown, ["3 A -> library acme", "3 A -> library acme.Pay"]);

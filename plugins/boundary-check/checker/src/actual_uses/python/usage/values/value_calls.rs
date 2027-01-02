@@ -93,13 +93,13 @@ impl ValueReader<'_> {
     }
 
     /// 라이브러리의 `class`로, 무엇을 담을지를 `contents`로 넘겨 만든 것. 넘기지 않았으면(예: `queue.Queue()`) 나중에 담는 코드가 정한다.
-    fn made_to_fill(&mut self, class: String, contents: Option<&Expr>) -> Option<ValueTypes> {
+    fn made_to_fill(&mut self, class: &str, contents: Option<&Expr>) -> Option<ValueTypes> {
         let held = match contents {
             Some(contents) => self.value(contents)?.worked_on()?,
             None => ValueTypes::default(),
         };
         let is_known = held.tells_all();
-        let mut made = ValueTypes::library(class);
+        let mut made = ValueTypes::library_object(class);
         made.merge(held);
         Some(if is_known { made } else { made.with_empty() })
     }
@@ -140,11 +140,14 @@ impl ValueReader<'_> {
             Meaning::Language if call.func.as_name_expr().is_some_and(|name| is_decided_by_code(&name.id)) => None,
             Meaning::Library(name) if loads_code(&name) || is_decided_by_code(&name) => None,
             Meaning::Library(name) if let Some(class) = filled_later(&name) => {
-                self.made_to_fill(name, class.contents(call))
+                self.made_to_fill(&name, class.contents(call))
             }
-            // 프로젝트의 타입을 넘긴 것이 보이면, 그것을 담는 객체일 수 있다.
+            // 클래스를 불렀으면 그 클래스의 객체다. 프로젝트의 타입을 넘긴 것이 보이면, 그것을 담는 객체일 수 있다.
             Meaning::Library(_) | Meaning::Language if is_class_name(&call.func) => {
-                let mut made = self.meaning(meaning, class)?;
+                let mut made = match meaning {
+                    Meaning::Library(class) => ValueTypes::library_object(&class),
+                    _ => ValueTypes::plain(),
+                };
                 for found in self.values(given).iter().flatten() {
                     made.merge(found.clone().used_as(Role::GivenToClass)?);
                 }
