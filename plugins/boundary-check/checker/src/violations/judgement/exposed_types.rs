@@ -70,7 +70,7 @@ fn problem(
     match &exposed.defined {
         TypeSource::Untyped => Some(UseProblem::UntypedExposed { name: exposed.name.clone() }),
         TypeSource::NotWritten => Some(UseProblem::TypeNotWritten { name: exposed.name.clone() }),
-        TypeSource::Library(library) => {
+        TypeSource::Library(library) | TypeSource::LibraryValue(library) => {
             library_type_problem(exposed, library, private.owner(library)?, users, structure)
         }
         TypeSource::File { path, hidden } => file_type_problem(exposed, path, *hidden, users, structure),
@@ -92,6 +92,8 @@ fn library_type_problem(
     let (name, library, owner) = (exposed.name.clone(), library.to_owned(), owner.to_string());
     Some(if exposed.raised {
         UseProblem::RaisedTypeNotUsable { name, what: format!("a type of `{library}`, a private library of `{owner}`") }
+    } else if matches!(exposed.defined, TypeSource::LibraryValue(_)) {
+        UseProblem::PrivateLibraryValueExposed { name, library, owner }
     } else {
         UseProblem::PrivateLibraryExposed { name, library, owner }
     })

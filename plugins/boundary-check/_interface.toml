@@ -1,1 +1,5 @@
 role = "코드베이스가 디렉터리 경계 규칙을 지키게 한다"
+
+[relations]
+"bin -> checker" = "빌드한 검사기를 실행한다"
+"hooks/checker_answers -> bin" = "검사기를 명령으로 부른다"

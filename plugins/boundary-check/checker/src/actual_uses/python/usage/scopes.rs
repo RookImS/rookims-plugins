@@ -1,12 +1,13 @@
 //! 지금 보는 범위에서, 코드에 적은 이름이 가리키는 것을 찾는다.
 
-use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ops::Deref;
+use std::rc::Rc;
 
 use ruff_python_ast::Expr;
 
 use crate::actual_uses::python::libraries::known_libraries::is_builtin;
-use crate::actual_uses::python::names::definitions::Target;
+use crate::actual_uses::python::names::definitions::{DefinedName, Target};
 use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::source::bound_names::{BoundNames, Origin, dotted};
 use crate::actual_uses::python::usage::code_walk::CodeWalk;
@@ -14,8 +15,25 @@ use crate::actual_uses::python::usage::code_walk::CodeWalk;
 /// 다른 이름을 대입한 이름을 따라가는 깊이. `x = x.y`처럼 자기를 가리키는 것에서 멈추게 한다.
 pub(super) const ALIAS_DEPTH: usize = 8;
 
+/// 범위 하나에서 바인딩한 이름. 모듈의 것은 파일을 읽을 때 만들어 둔 것이다.
+pub(super) enum ScopeNames<'a> {
+    Module(&'a BoundNames),
+    Inner(Rc<BoundNames>),
+}
+
+impl Deref for ScopeNames<'_> {
+    type Target = BoundNames;
+
+    fn deref(&self) -> &BoundNames {
+        match self {
+            Self::Module(names) => names,
+            Self::Inner(names) => names,
+        }
+    }
+}
+
 pub(super) struct Scope<'a> {
-    pub(super) names: Cow<'a, BoundNames>,
+    pub(super) names: ScopeNames<'a>,
     /// 클래스의 몸에서 묶은 이름은 그 안의 함수에서 보이지 않는다.
     pub(super) is_class: bool,
 }
@@ -44,6 +62,13 @@ impl CodeWalk<'_> {
 
     pub(super) fn is_bound(&self, name: &str) -> bool {
         self.binding(name).is_some()
+    }
+
+    /// 모듈의 범위에서 `name`을 바인딩했거나, 프로젝트의 모듈에서 `import *`로 가져왔는지.
+    pub(super) fn is_bound_in_module(&self, name: &str) -> bool {
+        let is_written = self.definitions.names(&self.source.path).is_some_and(|names| names.get(name).is_some());
+        let is_defined = |target: &Target| matches!(target, Target::Defined { .. });
+        is_written || self.unbound(name, None).iter().any(is_defined)
     }
 
     /// 점으로 이은 이름이 가리키는 것. 이 파일의 값이나 내장된 이름이면 비어 있다.
@@ -96,19 +121,38 @@ impl CodeWalk<'_> {
         Named { names, targets }
     }
 
+    /// `names`를 바인딩한 함수나 내포식의 범위로 들어간다.
+    pub(super) fn enter(&mut self, names: BoundNames) {
+        self.scopes.push(Scope { names: ScopeNames::Inner(Rc::new(names)), is_class: false });
+    }
+
+    /// `enter`로 들어간 범위에서 나온다.
+    pub(super) fn leave(&mut self) {
+        self.scopes.pop();
+    }
+
     /// 안쪽 범위를 본다.
     pub(super) fn inside(&mut self, names: BoundNames, is_class: bool, walk: impl FnOnce(&mut Self)) {
-        self.scopes.push(Scope { names: Cow::Owned(names), is_class });
+        self.scopes.push(Scope { names: ScopeNames::Inner(Rc::new(names)), is_class });
         walk(self);
         self.scopes.pop();
     }
 
     /// 이 파일의 `path`를 정의한 클래스의 안을 보고 있는 것으로 한다.
     pub(super) fn enter_class_of(&mut self, path: &str) {
+        if let Some((class, _)) = path.rsplit_once('.') {
+            self.enter_class(class);
+        }
+    }
+
+    /// 이 파일의 클래스 `path`의 안을 보고 있는 것으로 한다.
+    pub(super) fn enter_class(&mut self, path: &str) {
         let Some((_, outline)) = self.definitions.source(&self.source.path) else { return };
-        for (end, _) in path.match_indices('.') {
+        for end in path.match_indices('.').map(|(at, _)| at).chain([path.len()]) {
             let Some(class) = outline.class(&path[..end]) else { return };
-            self.scopes.push(Scope { names: Cow::Owned(BoundNames::of_class(&class.body)), is_class: true });
+            let name = DefinedName { file: self.source.path.clone(), path: path[..end].to_owned() };
+            let names = self.project.names_of_class(name, class);
+            self.scopes.push(Scope { names: ScopeNames::Inner(names), is_class: true });
             self.showing.within.iter_mut().for_each(|within| within.push(class.name.to_string()));
         }
     }

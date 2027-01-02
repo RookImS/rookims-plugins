@@ -1,8 +1,8 @@
 {
-  "$comment": "Functions of `typing` and `typing_extensions` that take a type, and the arguments that hold it. The list is in the typing specification, section 'Type and annotation expressions'. `position` counts from 0, and with `and_after` every later positional argument holds a type as well. `fields` is the position of the argument that pairs the names of fields with their types. `makes_parameter` marks the functions that make a type parameter (section 'Generics').",
+  "$comment": "Functions of `typing` and `typing_extensions` that take a type, and the arguments that hold it. The list is in the typing specification, section 'Type and annotation expressions'. `position` counts from 0, and with `and_after` every later positional argument holds a type as well. `fields` is the position of the argument that pairs the names of fields with their types. `makes_parameter` marks the functions that make a type parameter (section 'Generics'), and `gives_value` the ones that give back a value they take; the rest make a type.",
   "functions": {
-    "cast": {"position": 0, "keywords": ["typ"]},
-    "assert_type": {"position": 1},
+    "cast": {"position": 0, "keywords": ["typ"], "gives_value": true},
+    "assert_type": {"position": 1, "gives_value": true},
     "TypeVar": {"position": 1, "and_after": true, "keywords": ["bound", "default"], "makes_parameter": true},
     "ParamSpec": {"keywords": ["bound", "default"], "makes_parameter": true},
     "TypeVarTuple": {"keywords": ["default"], "makes_parameter": true},

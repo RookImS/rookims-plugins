@@ -1,0 +1,27 @@
+{
+  "$comment": "What functions give back, for reading the type of a value from the code (rule 3.4). `always_plain` holds the built-in functions and types whose result is always a type of the language that holds nothing else, whatever they are given. It comes from the Python documentation, 'Built-in Functions', with the results in typeshed's `builtins.pyi`, and leaves out on purpose the ones whose result depends on what they are given (e.g., `sorted`, `max`, `abs`). `decided_by_code` holds the functions of the language and its standard library whose result is decided by the code around the call, by code written as text, or by what the code puts in the result later. `makes_class` holds the functions of the standard library, and of the library that backs `typing`, that make a class. `filled_later` holds the generic classes of the standard library that can be made without saying what they hold and that have a method to put it in later, each with the name and the position of the argument that says it at once (null when there is none). It comes from typeshed.",
+  "always_plain": [
+    "all", "any", "ascii", "bin", "bool", "bytearray", "bytes", "callable", "chr", "complex", "dir", "float", "format", "hasattr",
+    "hash", "hex", "id", "input", "int", "isinstance", "issubclass", "len", "memoryview", "oct", "open", "ord", "print", "range",
+    "repr", "slice", "str"
+  ],
+  "decided_by_code": [
+    "__import__", "eval", "globals", "locals", "super", "threading.local", "types.SimpleNamespace", "vars"
+  ],
+  "filled_later": {
+    "asyncio.Future": null, "asyncio.LifoQueue": null, "asyncio.PriorityQueue": null, "asyncio.Queue": null,
+    "collections.UserDict": ["dict", 0], "collections.UserList": ["initlist", 0],
+    "concurrent.futures.Future": null,
+    "contextvars.ContextVar": ["default", 1],
+    "graphlib.TopologicalSorter": ["graph", 0],
+    "multiprocessing.JoinableQueue": null, "multiprocessing.Queue": null, "multiprocessing.SimpleQueue": null,
+    "queue.LifoQueue": null, "queue.PriorityQueue": null, "queue.Queue": null, "queue.SimpleQueue": null,
+    "shelve.Shelf": null, "shelve.open": null,
+    "weakref.WeakKeyDictionary": ["dict", 0], "weakref.WeakSet": ["data", 0], "weakref.WeakValueDictionary": ["other", 0]
+  },
+  "makes_class": [
+    "collections.namedtuple", "dataclasses.make_dataclass", "enum.Enum", "enum.Flag", "enum.IntEnum", "enum.IntFlag", "enum.StrEnum",
+    "types.new_class", "typing.NamedTuple", "typing.NewType", "typing.TypedDict", "typing_extensions.NamedTuple",
+    "typing_extensions.NewType", "typing_extensions.TypedDict"
+  ]
+}

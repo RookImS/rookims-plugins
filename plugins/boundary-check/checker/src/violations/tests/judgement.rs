@@ -238,6 +238,10 @@ fn a_type_in_a_public_file_must_be_usable_by_its_users() {
         (profile, TypeSource::Library("web_kit".to_owned()), None, None),
         (api, TypeSource::Library("web_kit".to_owned()), None, Some("private_library_exposed")),
         (main, TypeSource::Library("web_kit".to_owned()), None, None),
+        // 전용 라이브러리로 만든 값은 그 라이브러리의 타입인지 알 수 없다.
+        (service, TypeSource::LibraryValue("acme_pay".to_owned()), None, Some("private_library_value_exposed")),
+        (service, TypeSource::LibraryValue("acme.pay".to_owned()), None, None),
+        (profile, TypeSource::LibraryValue("web_kit".to_owned()), None, None),
         (service, TypeSource::Untyped, None, Some("untyped_exposed")),
         // 진입점은 프로젝트 밖에서 부르는 것이라, 실제로 쓰는 경계만 본다.
         (webhook, file(fee), None, None),
@@ -374,11 +378,15 @@ fn a_listed_violation_passes_until_it_is_gone() {
     let mut library_use = sound();
     library_use.libraries.insert(library(order, "acme_pay"));
     assert_eq!(findings(&library_use, &listed("library = 'Acme-Pay'")), []);
+    for defined in [TypeSource::Library("acme_pay".to_owned()), TypeSource::LibraryValue("acme_pay".to_owned())] {
+        library_use.exposed_types = [exposed_type(order, defined)].into();
+        assert_eq!(findings(&library_use, &listed("library = 'Acme-Pay'")), []);
+    }
 
     // 쓰는 파일을 읽지 않았거나 그 안에 알아내지 못한 곳이 있으면, 없어졌는지 알 수 없다.
     let mut unread = sound();
     unread.read_files.remove(&path(order));
-    assert_eq!(codes(&findings(&unread, &by_file)), ["files_not_read"]);
+    assert_eq!(codes(&findings(&unread, &by_file)), ["file_not_read"]);
     let mut unclear = sound();
     unclear.unresolved.insert(unresolved(order, 8));
     assert_eq!(codes(&findings(&unclear, &by_file)), ["unresolved"]);

@@ -14,7 +14,7 @@ use boundary_check::declared_structure::declaration_problem::DeclarationProblem;
 use boundary_check::declared_structure::declarations::{DeclarationError, Declarations};
 use boundary_check::declared_structure::overview::{structure_diagram, structure_record};
 use boundary_check::project_files::files::{ProjectFiles, find_project, read_text_at};
-use boundary_check::violations::check::{check, declaration_findings};
+use boundary_check::violations::check::{check, declaration_findings, is_finding_code};
 use boundary_check::violations::finding::{Finding, FindingKind, MessageError};
 use clap::{Parser, Subcommand};
 
@@ -49,6 +49,12 @@ enum Command {
         uses: Option<PathBuf>,
         #[arg(long, conflicts_with = "uses", help = "Check only the interface files and the settings")]
         declarations_only: bool,
+        #[arg(
+            long,
+            value_name = "KIND",
+            help = "Show only the findings of this kind, such as type_not_written, one by one"
+        )]
+        only: Option<String>,
     },
     #[command(about = "Print the structure record made from the interface files")]
     Record {
@@ -81,6 +87,11 @@ fn main() -> ExitCode {
 
 fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
     let output = Output::new(cli.format)?;
+    if let Command::Check { only: Some(kind), .. } = &cli.command
+        && !is_finding_code(kind)?
+    {
+        return Err(output.no_kind(kind).into());
+    }
     let project = match &cli.project {
         Some(project) => project.clone(),
         None => find_project(Path::new("."), SETTINGS_FILE).ok_or_else(|| output.no_project())?,
@@ -103,7 +114,7 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
     }
     let structure = &declarations.structure;
     match &cli.command {
-        Command::Check { uses, declarations_only } => {
+        Command::Check { uses, declarations_only, only } => {
             let list = if *declarations_only {
                 None
             } else {
@@ -112,8 +123,16 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn Error>> {
                 list.extend(uses_in_code(&files, &states.collect()));
                 Some(list)
             };
-            let findings = check(&files, &declarations, list.as_ref())?;
-            print!("{}", output.findings(&findings)?);
+            let mut findings = check(&files, &declarations, list.as_ref())?;
+            // 읽을 수 없는 선언이 있으면 나머지를 판정하지 않으므로, 고른 종류가 없는 것이 아니라 아직 모르는 것이다.
+            let is_judged = declarations.unreadable().next().is_none();
+            let text = if let Some(kind) = only.as_ref().filter(|_| is_judged) {
+                findings.retain(|finding| finding.code == *kind);
+                output.each_finding(&findings)?
+            } else {
+                output.findings(&findings)?
+            };
+            print!("{text}");
             return Ok(exit_code(&findings));
         }
         Command::Record { write: false } => print!("{}", structure_record::render(structure)?),

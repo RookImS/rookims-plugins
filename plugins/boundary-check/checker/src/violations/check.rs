@@ -52,6 +52,14 @@ pub fn declaration_findings(problems: &[DeclarationProblem]) -> Result<Vec<Findi
     problems.iter().map(|problem| templates.finding(problem.file.clone(), None, &problem.kind)).collect()
 }
 
+/// 찾은 것의 `code`로 쓰는 이름에 `code`가 있는지.
+///
+/// # Errors
+/// 알리는 글을 읽지 못하면 까닭을 돌려준다.
+pub fn is_finding_code(code: &str) -> Result<bool, MessageError> {
+    Ok(Templates::load()?.codes().any(|known| known == code))
+}
+
 /// 실제 사용에서 찾은 문제. 목록에 적어 둔 위반은 뺀다.
 fn use_problems(
     files: &ProjectFiles,

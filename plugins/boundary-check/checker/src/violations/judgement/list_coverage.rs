@@ -30,7 +30,8 @@ impl CodeExtensions {
     }
 }
 
-/// 목록이 다루지 못한 것. 목록을 다시 만들면 한꺼번에 풀리므로, 파일마다 나누지 않고 종류마다 하나로 알린다.
+/// 목록이 다루지 못한 것. 읽지 않은 코드 파일은 하나씩 알려, 앞서 찾은 것과 비교하면 새로 생긴 파일을 알 수 있게 한다. 나머지는 목록을
+/// 다시 만들거나 종류마다 한 번 확인하면 풀리므로 모아서 알린다.
 pub(in crate::violations) fn problems(
     uses: &UseList,
     files: &ProjectFiles,
@@ -41,33 +42,30 @@ pub(in crate::violations) fn problems(
     let unread = unread_files(uses, files, settings, structure);
     let read_kinds: BTreeSet<&str> = uses.read_files.iter().map(kind).collect();
     let extensions: CodeExtensions = serde_json::from_str(include_str!("code_extensions.json")).unwrap_or_default();
-    let mut unread_code = BTreeSet::new();
+    let mut found = Vec::new();
     let mut other_kinds: BTreeMap<&str, usize> = BTreeMap::new();
     for file in unread {
         if extensions.has(file) || read_kinds.contains(kind(file)) {
-            unread_code.insert(file);
+            found.push(FoundUse { file: file.clone(), line: None, problem: UseProblem::FileNotRead {} });
         } else {
             *other_kinds.entry(kind(file)).or_default() += 1;
         }
     }
-    let mut found = Vec::new();
-    if !missing.is_empty() {
-        found.push(UseProblem::ListedFilesMissing { files: names(&missing) });
-    }
-    if !unread_code.is_empty() {
-        found.push(UseProblem::FilesNotRead { files: names(&unread_code) });
-    }
+    let has_unread_code = !found.is_empty();
+    let at_settings = |problem| FoundUse { file: ProjectPath::project().file(SETTINGS_FILE), line: None, problem };
     if !other_kinds.is_empty() {
         // 코드로 보이는 파일이 하나도 없으면, 이 가운데 무엇이 코드인지 모르는 것이다.
-        found.push(if read_kinds.is_empty() && unread_code.is_empty() {
+        found.push(at_settings(if read_kinds.is_empty() && !has_unread_code {
             UseProblem::UsesNotChecked {}
         } else {
             let kinds: Vec<String> = other_kinds.iter().map(|(kind, count)| format!("`{kind}` ({count})")).collect();
             UseProblem::KindsNotRead { kinds: kinds.join(", ") }
-        });
+        }));
     }
-    let at_settings = |problem| FoundUse { file: ProjectPath::project().file(SETTINGS_FILE), line: None, problem };
-    found.into_iter().map(at_settings).collect()
+    if !missing.is_empty() {
+        found.push(at_settings(UseProblem::ListedFilesMissing { files: names(&missing) }));
+    }
+    found
 }
 
 /// `boundary`나 그 하위에 읽은 파일이 있는지. 없으면 그 안의 코드에 무엇이 없다고 말할 수 없다.
@@ -79,7 +77,7 @@ pub(in crate::violations) fn has_read_code(boundary: &ProjectPath, uses: &UseLis
 fn listed_files(uses: &UseList) -> impl Iterator<Item = &ProjectPath> {
     let defined = uses.exposed_types.iter().filter_map(|one| match &one.defined {
         TypeSource::File { path, .. } => Some(path),
-        TypeSource::Library(_) | TypeSource::Untyped | TypeSource::NotWritten => None,
+        TypeSource::Library(_) | TypeSource::LibraryValue(_) | TypeSource::Untyped | TypeSource::NotWritten => None,
     });
     uses.read_files
         .iter()

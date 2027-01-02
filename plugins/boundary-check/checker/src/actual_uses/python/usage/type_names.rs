@@ -2,21 +2,18 @@
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
-use std::rc::Rc;
 
 use ruff_python_ast::Expr;
 
-use crate::actual_uses::python::names::definitions::{DefinedName, Definitions, Target};
-use crate::actual_uses::python::names::module_files::ModuleFiles;
+use crate::actual_uses::python::names::definitions::{DefinedName, Target};
 use crate::actual_uses::python::source::bound_names::dotted;
 use crate::actual_uses::python::source::outline::Definition;
 use crate::actual_uses::python::usage::code_walk::CodeWalk;
 use crate::actual_uses::python::usage::places::Place;
+use crate::actual_uses::python::usage::project::Project;
 use crate::actual_uses::python::usage::scopes::{ALIAS_DEPTH, Named};
-use crate::actual_uses::python::usage::showing::{Heirs, heirs};
-use crate::actual_uses::python::usage::type_arguments::type_arguments;
+use crate::actual_uses::python::usage::type_texts::names_in_type;
 use crate::actual_uses::python::usage::untyped_types::{holds_anything, is_builtin_container};
-use crate::actual_uses::state_names::named_states::StateNames;
 use crate::actual_uses::use_list::uses::{ExposedType, TypeSource};
 use crate::project_files::project_path::ProjectPath;
 
@@ -41,18 +38,16 @@ enum VariableKind {
 /// 타입으로 쓴 변수 `variables`에 대입한 식에 드러나는 타입. 그 식에서 타입으로 쓴 다른 변수까지 따라간다.
 pub(in crate::actual_uses::python) fn shown_by_variables(
     variables: BTreeSet<DefinedName>,
-    modules: &ModuleFiles,
-    definitions: &Definitions<'_>,
-    state_names: &StateNames<'_>,
+    project: &Project<'_>,
 ) -> BTreeSet<ExposedType> {
+    let definitions = project.definitions;
     let (mut left, mut seen, mut found) = (variables, BTreeSet::new(), BTreeSet::new());
     while let Some(variable) = left.pop_first() {
         let Some((source, outline)) = definitions.source(&variable.file) else { continue };
         if !seen.insert(variable.clone()) {
             continue;
         }
-        let heirs = Rc::new(heirs(outline, |name| definitions.hides(&variable.file, name)));
-        let mut walk = CodeWalk::new(source, modules, definitions, state_names, heirs);
+        let mut walk = CodeWalk::new(source, project);
         walk.enter_class_of(&variable.path);
         for value in outline.values(&variable.path) {
             walk.inherit(walk.outside_names(&variable.path), value, true);
@@ -77,7 +72,7 @@ impl CodeWalk<'_> {
         for one in types {
             match one {
                 TypeName::Library(name) if holds_anything(&name, is_bare) => self.expose(line, &TypeSource::Untyped),
-                TypeName::Library(name) => library(&name).iter().for_each(|source| self.expose(line, source)),
+                TypeName::Library(name) => library(&name).for_each(|source| self.expose(line, &source)),
                 TypeName::Class(class) => self.expose(line, &self.file(class)),
                 TypeName::Variable(variable) => self.show_variable(variable, line),
             }
@@ -109,23 +104,10 @@ impl CodeWalk<'_> {
         }
     }
 
-    /// 예외로 내는 `names`가 정의된 곳. 변수이면 대입한 것을 본다.
-    pub(super) fn sources(&mut self, names: &[String]) -> Vec<TypeSource> {
-        let mut found = Vec::new();
-        for one in self.types(names) {
-            match one {
-                TypeName::Library(name) => found.extend(library(&name)),
-                TypeName::Class(class) => found.push(self.file(class)),
-                TypeName::Variable(variable) => found.extend(self.written_in(&variable)),
-            }
-        }
-        found
-    }
-
-    fn file(&self, DefinedName { file, path }: DefinedName) -> TypeSource {
-        let is_own = file == self.source.path;
-        let hidden = if is_own { self.outside_names(&path).is_empty() } else { self.definitions.hides(&file, &path) };
-        TypeSource::File { path: file, hidden }
+    pub(super) fn file(&self, DefinedName { file, path }: DefinedName) -> TypeSource {
+        let hidden = self.project.outside_names(&file, &path).is_empty();
+        // 타입만 적은 파일에 정의한 것이면, 그 모듈을 대표하는 코드의 것이다.
+        TypeSource::File { path: self.project.code_of(&file).cloned().unwrap_or(file), hidden }
     }
 
     /// 타입으로 적은 `names`가 가리키는 것. 내장된 이름이거나 찾지 못하면 비어 있다.
@@ -169,6 +151,13 @@ impl CodeWalk<'_> {
         if is_class { Some(TypeName::Class(name)) } else { (!is_function).then_some(TypeName::Variable(name)) }
     }
 
+    /// 적힌 타입 `written`에 나오는 타입 변수(예: `T = TypeVar("T")`의 `T`).
+    pub(super) fn type_parameters_in(&self, written: &Expr) -> Vec<DefinedName> {
+        let types = names_in_type(written).into_iter().flat_map(|names| self.types(&names));
+        let variables = types.filter_map(|one| if let TypeName::Variable(name) = one { Some(name) } else { None });
+        variables.filter(|variable| matches!(self.kind(variable), VariableKind::Parameter)).collect()
+    }
+
     fn kind(&self, variable: &DefinedName) -> VariableKind {
         let source = self.definitions.source(&variable.file);
         let values = source.map_or_else(Vec::new, |(_, outline)| outline.values(&variable.path));
@@ -187,7 +176,7 @@ impl CodeWalk<'_> {
         let Some(names) = dotted(maker) else { return false };
         let targets = self.definitions.in_module(file, &names);
         let maker = Named { names, targets };
-        maker.typing_form().and_then(type_arguments).is_some_and(|arguments| arguments.makes_parameter)
+        maker.type_arguments().is_some_and(|arguments| arguments.makes_parameter)
     }
 
     /// `variable`에 대입한 식에 적힌 타입.
@@ -196,9 +185,7 @@ impl CodeWalk<'_> {
         let Some((source, outline)) = source.filter(|_| !self.showing.following.contains(variable)) else {
             return BTreeSet::new();
         };
-        let heirs = if variable.file == self.source.path { self.showing.heirs.clone() } else { Rc::new(Heirs::new()) };
-        let (modules, definitions, state_names) = (self.modules, self.definitions, self.recorder.state_names);
-        let mut walk = CodeWalk::new(source, modules, definitions, state_names, heirs);
+        let mut walk = CodeWalk::new(source, self.project);
         walk.enter_class_of(&variable.path);
         walk.showing.following = [&self.showing.following[..], std::slice::from_ref(variable)].concat();
         walk.showing.shown = vec![variable.path.clone()];
@@ -211,8 +198,12 @@ impl CodeWalk<'_> {
     }
 }
 
-/// `LibraryUse`처럼 이름의 앞부분마다 하나씩 적는다.
-fn library(name: &str) -> Vec<TypeSource> {
+fn library(name: &str) -> impl Iterator<Item = TypeSource> {
+    beginnings(name).map(TypeSource::Library)
+}
+
+/// 점으로 이은 `name`의 앞부분을 짧은 것부터. 라이브러리는 `LibraryUse`처럼 이름의 앞부분마다 하나씩 적는다.
+pub(super) fn beginnings(name: &str) -> impl Iterator<Item = String> {
     let ends = name.match_indices('.').map(|(at, _)| at).chain([name.len()]);
-    ends.map(|end| TypeSource::Library(name[..end].to_owned())).collect()
+    ends.map(|end| name[..end].to_owned())
 }

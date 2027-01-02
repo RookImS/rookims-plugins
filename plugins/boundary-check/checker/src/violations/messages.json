@@ -296,10 +296,16 @@
     "message": "`{name}` shows a type of `{library}`, a private library of `{owner}`, to code outside that boundary.",
     "fix": "Define a type with only the needed values and convert to it."
   },
+  "private_library_value_exposed": {
+    "kind": "unjudged",
+    "rule": "3.6",
+    "message": "`{name}` gives code outside `{owner}` a value made with `{library}`, a private library of `{owner}`. Whether the value has a type of that library cannot be told from the code.",
+    "fix": "Write the type of `{name}`. If it is a type of `{library}`, define a type with only the needed values and convert to it."
+  },
   "type_not_written": {
     "kind": "unjudged",
     "rule": "3.4",
-    "message": "`{name}` does not write the type of everything it takes and returns, so whether its users can use those types cannot be told.",
+    "message": "`{name}` does not say the type of everything it takes, returns, holds or raises, so whether its users can use those types cannot be told.",
     "fix": "Write the types. If a type is not one that every user of this file can use, open it or pass a new type that holds only what they need."
   },
   "untyped_exposed": {
@@ -350,11 +356,11 @@
     "message": "The list of uses names files that are not in the project: {files}. It was made from other code, or its paths do not start at the project directory.",
     "fix": "Make the list again from the code as it is now, with paths from the project directory."
   },
-  "files_not_read": {
+  "file_not_read": {
     "kind": "unjudged",
     "rule": "3",
-    "message": "The code in these files was not read: {files}. What they use was not checked.",
-    "fix": "Pass a list of uses that covers them with `--uses`. If a file cannot be read, put it in `unresolved` of that list with the reason."
+    "message": "The code in this file was not read, so what it uses was not checked.",
+    "fix": "Pass a list of uses that covers it with `--uses`. If the file cannot be read, put it in `unresolved` of that list with the reason."
   },
   "kinds_not_read": {
     "kind": "notice",

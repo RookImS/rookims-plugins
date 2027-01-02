@@ -3,6 +3,7 @@
 
 [roles]
 "." = "코드베이스가 디렉터리 경계 규칙을 지키게 한다"
+bin = "검사기 명령: 만들어 둔 검사기를 찾아 실행한다"
 checker = "규칙 검사기: 프로젝트의 파일을 읽어 디렉터리 경계 규칙에 어긋난 곳을 찾는다"
 "checker/src/actual_uses" = "실제 사용: 코드가 실제로 어느 파일과 라이브러리를 쓰는지 찾는다"
 "checker/src/actual_uses/python" = "Python 코드가 쓰는 것: Python 파일을 읽어, 쓰는 파일과 라이브러리를 찾는다"
@@ -12,12 +13,20 @@ checker = "규칙 검사기: 프로젝트의 파일을 읽어 디렉터리 경�
 "checker/src/declared_structure" = "선언한 구조: 인터페이스 파일과 검사 설정을 읽고, 파일마다 속한 경계와 누가 무엇을 써도 되는지 답한다"
 "checker/src/project_files" = "프로젝트의 파일: 어떤 파일이 있는지 알고, 디스크에서 읽고 쓴다"
 "checker/src/violations" = "어긋난 곳: 선언한 구조와 실제 사용을 비교해 규칙에 어긋난 곳을 찾고, 까닭과 푸는 방법을 알린다"
+hooks = "훅: Claude가 작업하는 동안 검사기를 불러, 새로 어긋난 것을 알리고 마치기 전에 묻는다"
+"hooks/checker_answers" = "검사기의 답: 검사기를 불러 답을 읽고, 두 번 찾은 것이 같은 것인지 가린다"
+"hooks/notices" = "알림: 알릴 것을 Claude와 사용자가 읽을 메시지로 만든다"
+"hooks/project_files" = "프로젝트의 파일: 어디가 프로젝트인지 찾고, 어떤 파일이 달라졌는지 안다"
+"hooks/session_work" = "이 세션의 일: 이 세션이 무엇을 바꿨고 그 때문에 무엇이 새로 어긋났는지 기억한다"
+"hooks/typed_json" = "타입이 정해진 JSON: JSON을 dataclass에 적은 타입으로 읽고, 여러 프로세스가 함께 쓰는 파일에 적는다"
 
 [owned_state]
 "disk: std::fs" = "checker/src/project_files"
 "file: _interface.toml" = "checker/src/declared_structure"
 "file: _structure.toml" = "checker/src/declared_structure"
 "file: boundary-check.toml" = "checker/src/declared_structure"
+"file: edits.json" = "hooks/project_files"
+"file: session.json" = "hooks/session_work"
 
 [private_libraries]
 globset = "checker/src/declared_structure"

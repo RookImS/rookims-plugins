@@ -123,7 +123,11 @@ impl CodeWalk<'_> {
             letters.next().is_some_and(|one| one.is_alphabetic() || one == '_')
                 && letters.all(|one| one.is_alphanumeric() || one == '_')
         };
-        if names.len() < 2 || !self.modules.has_top(&names[0]) || !names.iter().all(is_name) || is_standard(&names[0]) {
+        if names.len() < 2
+            || !self.project.modules.has_top(&names[0])
+            || !names.iter().all(is_name)
+            || is_standard(&names[0])
+        {
             return;
         }
         let (file, definitions) = (&self.source.path, self.definitions);

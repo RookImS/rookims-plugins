@@ -41,7 +41,7 @@ pub(in crate::actual_uses::python) enum Target {
 }
 
 /// 프로젝트의 파일에 정의한 이름. 클래스의 안에 정의했으면 클래스의 이름부터 점으로 잇는다(예: `Order.Status`).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(in crate::actual_uses::python) struct DefinedName {
     pub(in crate::actual_uses::python) file: ProjectPath,
     pub(in crate::actual_uses::python) path: String,
