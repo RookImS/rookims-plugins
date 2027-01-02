@@ -37,6 +37,21 @@ pub struct UseList {
     pub states: BTreeSet<StateMention>,
     /// 무엇을 쓰는지 코드만 읽어서는 알 수 없는 곳.
     pub unresolved: BTreeSet<Unresolved>,
+    /// 읽은 파일에서 여러 줄에 걸친 문장. 판정하지 못한 곳이 새로 생긴 것인지 가려낼 때, 그 줄이 있는 문장의 코드가 그대로인지 본다.
+    /// 적지 않은 줄은 문장 하나가 한 줄인 것으로 본다. 넘겨받은 목록으로 검사할 때는 새로 생긴 것을 가려내지 않으므로 JSON에는 적지 않는다.
+    #[serde(skip)]
+    pub statements: BTreeSet<Statement>,
+}
+
+/// 여러 줄에 걸친 문장 하나. 함수는 안의 코드까지 문장 하나로 본다. 안에 다른 문장을 담는 것은(예: 클래스) 안의 문장마다 따로 적는다.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Statement {
+    /// 문장이 있는 파일.
+    pub file: ProjectPath,
+    /// 첫 줄. 문장에 붙인 것(예: 데코레이터, 속성)까지 넣는다.
+    pub first_line: NonZeroU32,
+    /// 끝 줄.
+    pub last_line: NonZeroU32,
 }
 
 /// 한 파일이 다른 파일의 것을 쓰는 곳.
@@ -88,7 +103,7 @@ pub struct UsedItem {
 pub struct FileMention {
     /// 이름이 나오는 파일.
     pub file: ProjectPath,
-    /// 그 파일의 줄. 여러 곳에 나오면 처음 나오는 줄만 적어도 된다.
+    /// 그 파일의 줄. 여러 곳에 나오면 곳마다 하나씩 적는다.
     pub line: NonZeroU32,
     /// 이름이 가리키는 파일.
     pub mentioned: ProjectPath,
@@ -158,7 +173,7 @@ pub enum TypeSource {
 pub struct StateMention {
     /// 이름이 나오는 파일.
     pub file: ProjectPath,
-    /// 그 파일의 줄. 여러 곳에 나오면 처음 나오는 줄만 적어도 된다.
+    /// 그 파일의 줄. 여러 곳에 나오면 곳마다 하나씩 적는다.
     pub line: NonZeroU32,
     /// 상태의 이름. 인터페이스 파일의 `[owned_state]`에 적힌 글 그대로다(예: `table: orders`).
     pub state: String,
@@ -207,8 +222,17 @@ impl From<FormatVersion> for u32 {
 impl UseList {
     /// `other`에 적힌 것을 더한다. 언어마다 따로 만든 목록을 하나로 합칠 때 쓴다.
     pub fn extend(&mut self, other: Self) {
-        let Self { version: _, read_files, uses, mentioned_files, libraries, exposed_types, states, unresolved } =
-            other;
+        let Self {
+            version: _,
+            read_files,
+            uses,
+            mentioned_files,
+            libraries,
+            exposed_types,
+            states,
+            unresolved,
+            statements,
+        } = other;
         self.read_files.extend(read_files);
         self.uses.extend(uses);
         self.mentioned_files.extend(mentioned_files);
@@ -216,6 +240,7 @@ impl UseList {
         self.exposed_types.extend(exposed_types);
         self.states.extend(states);
         self.unresolved.extend(unresolved);
+        self.statements.extend(statements);
     }
 
     /// JSON으로 적힌 목록을 읽는다.

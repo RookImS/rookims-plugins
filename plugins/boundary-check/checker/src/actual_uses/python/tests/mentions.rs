@@ -35,9 +35,9 @@ fn a_text_that_names_a_module_mentions_its_file() {
         assert_eq!(mentions(code), [format!("{line} app/payment/service.py")], "{code}");
     }
     assert_eq!(mentions("INSTALLED_APPS = ['app.payment']"), ["1 app/payment/__init__.py"]);
-    // 같은 파일의 이름이 여러 번 나오면 처음 나오는 줄만 적는다.
+    // 같은 파일의 이름이 여러 번 나오면 곳마다 적는다.
     let twice = "a = 'app.payment.service'\nb = 'app.payment.fee'\nc = 'app.payment.service'";
-    assert_eq!(mentions(twice), ["1 app/payment/service.py", "2 app/payment/fee.py"]);
+    assert_eq!(mentions(twice), ["1 app/payment/service.py", "2 app/payment/fee.py", "3 app/payment/service.py"]);
 }
 
 #[test]

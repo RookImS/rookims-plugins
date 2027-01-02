@@ -11,6 +11,7 @@ use crate::actual_uses::rust::source::code_walk::CodeWalk;
 use crate::actual_uses::rust::source::file_code::{Certainty, FileCode, Scope};
 use crate::actual_uses::rust::source::language_names::LanguageNames;
 use crate::actual_uses::rust::source::macro_tokens::line_of;
+use crate::actual_uses::rust::source::statements::statements;
 use crate::actual_uses::state_names::named_states::StateNames;
 use crate::project_files::files::ProjectFiles;
 use crate::project_files::project_path::ProjectPath;
@@ -58,4 +59,5 @@ fn read_file(walk: &mut CodeWalk, file: &File) {
     walk.is_test_only = of_item(&read).is_test_only;
     walk.attributes(&read, Certainty::Loose);
     file.items.iter().for_each(|item| walk.item(item));
+    walk.code.statements = statements(&file.items);
 }

@@ -53,7 +53,7 @@ fn what_code_only_for_tests_uses_is_marked() {
     }
     // 상태의 이름과 알아내지 못한 곳은 어디에 있든 적는다.
     let states: Vec<String> = list.states.iter().map(|one| format!("{}:{}", one.file, one.line)).collect();
-    assert_eq!(states, ["src/order.rs:17", "src/order/checks.rs:2"]);
+    assert_eq!(states, ["src/order.rs:17", "src/order/checks.rs:2", "src/order/checks.rs:3"]);
     assert_eq!(unresolved(&list).len(), 2, "{:?}", unresolved(&list));
 }
 

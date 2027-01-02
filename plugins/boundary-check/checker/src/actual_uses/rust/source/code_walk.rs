@@ -94,9 +94,7 @@ impl<'a> CodeWalk<'a> {
 
     /// `line`에 이름 `name`이 나온다. 소유하는 상태의 이름이면 적는다.
     pub(super) fn state_name(&mut self, name: &str, line: NonZeroU32) {
-        for state in self.state_names.named(name) {
-            keep_first(&mut self.code.states, state.to_owned(), line);
-        }
+        self.code.states.extend(self.state_names.named(name).map(|state| (state.to_owned(), line)));
     }
 
     /// `line`에 경로 `path`가 나온다.
@@ -108,9 +106,7 @@ impl<'a> CodeWalk<'a> {
 
     /// `line`에 문자열 `text`가 나온다.
     pub(super) fn text(&mut self, text: &str, line: NonZeroU32) {
-        for state in self.state_names.written_in(text) {
-            keep_first(&mut self.code.states, state.to_owned(), line);
-        }
+        self.code.states.extend(self.state_names.written_in(text).map(|state| (state.to_owned(), line)));
     }
 
     /// `line`에 바이트 문자열이나 C 문자열이 나온다.

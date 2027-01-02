@@ -40,8 +40,8 @@ pub(super) struct Recorder<'a> {
     /// 그 안의 이름을 쓰려고 거쳐 간 모듈의 파일과, 거쳐 간 코드가 테스트인지.
     passed: BTreeSet<(ProjectPath, bool)>,
     libraries: BTreeMap<String, NonZeroU32>,
-    /// 이름이 나온 상태마다 처음 나오는 줄.
-    states: BTreeMap<String, NonZeroU32>,
+    /// 이름이 나온 상태와, 나오는 줄.
+    states: BTreeSet<(String, NonZeroU32)>,
     unlisted: BTreeMap<String, NonZeroU32>,
     /// 알아내지 못한 까닭마다 처음 나오는 줄.
     unresolved: BTreeMap<String, NonZeroU32>,
@@ -66,7 +66,7 @@ impl<'a> Recorder<'a> {
             imported: BTreeMap::new(),
             passed: BTreeSet::new(),
             libraries: BTreeMap::new(),
-            states: BTreeMap::new(),
+            states: BTreeSet::new(),
             unlisted: BTreeMap::new(),
             unresolved: BTreeMap::new(),
         }
@@ -171,13 +171,11 @@ impl<'a> Recorder<'a> {
 
     /// `line`에 나온 이름 `name`이 소유하는 상태의 이름이면 적는다.
     pub(super) fn state_name(&mut self, line: NonZeroU32, name: &str) {
-        for state in self.state_names.named(name) {
-            keep_first(&mut self.states, state.to_owned(), line);
-        }
+        self.states.extend(self.state_names.named(name).map(|state| (state.to_owned(), line)));
     }
 
     pub(super) fn state(&mut self, line: NonZeroU32, state: &str) {
-        keep_first(&mut self.states, state.to_owned(), line);
+        self.states.insert((state.to_owned(), line));
     }
 
     pub(super) fn unresolved(&mut self, line: NonZeroU32, reason: String) {
