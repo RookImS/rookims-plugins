@@ -64,7 +64,7 @@
 | 3.7 | 테스트와 실험용 코드를 쓰는 곳 | 일반 코드가 테스트를 쓰거나(`uses_test`), 다른 코드가 실험용 코드를 쓰면(`uses_experiment`) 막는다 |  | Python, Rust |
 | 3.7 | 테스트가 쓰는 파일 | 다른 경계의 비공개 파일을 쓰면 막는다(`test_uses_private`). 드러나지 않는 관계를 확인하는 테스트는 통과시킨다 |  | Python, Rust |
 | 9.2 | 목록에 있는 위반이 늘었는지 | 목록에 적은 사용만 통과시키므로, 다른 파일이 쓰기 시작하면 새 위반으로 막는다 | 목록에 적은 파일이 새로 쓰기 시작한 이름 찾기 | Python, Rust |
-| 3.4, 3.6 | 공개 파일에 드러나는 타입 | 쓰는 쪽이 쓸 수 없는 타입(`type_not_usable`), 언어의 관례로 숨긴 타입(`hidden_type_exposed`), 전용 라이브러리의 타입(`private_library_exposed`), 구조를 정하지 않은 타입(`untyped_exposed`)이 드러나면 막는다. 타입이 정의된 파일이 어느 경계에도 속하지 않거나(`owner_unknown`), 함수에 인자나 반환값의 타입을 적지 않았으면(`type_not_written`) 판정하지 못했다고 알린다 |  | Python, Rust |
+| 3.4, 3.6 | 공개 파일에 드러나는 타입 | 쓰는 쪽이 쓸 수 없는 타입(`type_not_usable`), 언어의 관례로 숨긴 타입(`hidden_type_exposed`), 전용 라이브러리의 타입(`private_library_exposed`), 구조를 정하지 않은 타입(`untyped_exposed`)이 드러나면 막는다. 타입이 정의된 파일이 어느 경계에도 속하지 않거나(`owner_unknown`), 타입을 적지 않아 무엇이 드러나는지 알 수 없거나(`type_not_written`), 타입을 적지 않은 곳에 전용 라이브러리로 만든 값이 있는데 그 라이브러리의 타입인지 알 수 없으면(`private_library_value_exposed`) 판정하지 못했다고 알린다 |  | Python, Rust |
 
 #### 순환 확인
 

@@ -296,10 +296,16 @@
     "message": "`{name}` shows a type of `{library}`, a private library of `{owner}`, to code outside that boundary.",
     "fix": "Define a type with only the needed values and convert to it."
   },
+  "private_library_value_exposed": {
+    "kind": "unjudged",
+    "rule": "3.6",
+    "message": "`{name}` gives code outside `{owner}` a value made with `{library}`, a private library of `{owner}`. Whether the value has a type of that library cannot be told from the code.",
+    "fix": "Write the type of `{name}`. If it is a type of `{library}`, define a type with only the needed values and convert to it."
+  },
   "type_not_written": {
     "kind": "unjudged",
     "rule": "3.4",
-    "message": "`{name}` does not write the type of everything it takes and returns, so whether its users can use those types cannot be told.",
+    "message": "`{name}` does not say the type of everything it takes, returns, holds or raises, so whether its users can use those types cannot be told.",
     "fix": "Write the types. If a type is not one that every user of this file can use, open it or pass a new type that holds only what they need."
   },
   "untyped_exposed": {

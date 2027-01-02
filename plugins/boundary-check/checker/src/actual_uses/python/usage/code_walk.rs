@@ -1,9 +1,7 @@
 //! 파일을 처음부터 끝까지 훑으며, 다른 파일이나 라이브러리를 쓰는 곳을 찾는다.
 
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroU32;
-use std::rc::Rc;
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
 use ruff_python_ast::{
@@ -12,34 +10,33 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextSize};
 
 use crate::actual_uses::python::names::definitions::{Definitions, Target};
-use crate::actual_uses::python::names::module_files::{Module, ModuleFiles};
+use crate::actual_uses::python::names::module_files::Module;
 use crate::actual_uses::python::source::bound_names::{BoundNames, ModuleName, Origin};
 use crate::actual_uses::python::source::doc_examples::doc_examples;
 use crate::actual_uses::python::source::source_file::SourceFile;
 use crate::actual_uses::python::usage::places::Place;
+use crate::actual_uses::python::usage::project::Project;
 use crate::actual_uses::python::usage::recorder::{FileFindings, Recorder};
-use crate::actual_uses::python::usage::scopes::{ALIAS_DEPTH, Named, Scope};
-use crate::actual_uses::python::usage::showing::{Heirs, Showing, heirs};
+use crate::actual_uses::python::usage::scopes::{ALIAS_DEPTH, Named, Scope, ScopeNames};
+use crate::actual_uses::python::usage::showing::Showing;
 use crate::actual_uses::python::usage::text_names::text_naming_no_code;
-use crate::actual_uses::state_names::named_states::StateNames;
+use crate::actual_uses::python::usage::value_exposures::ValueExposures;
 
-/// `source`에서 쓰는 것과, `state_names`가 나오는 곳을 모두 찾는다.
-pub(in crate::actual_uses::python) fn findings<'a>(
-    source: &'a SourceFile,
-    modules: &'a ModuleFiles,
-    definitions: &'a Definitions<'a>,
-    state_names: &'a StateNames<'a>,
-) -> FileFindings {
+/// `source`에서 쓰는 것과, 소유하는 상태의 이름이 나오는 곳을 모두 찾는다.
+pub(in crate::actual_uses::python) fn findings<'a>(source: &'a SourceFile, project: &'a Project<'a>) -> FileFindings {
+    let definitions = project.definitions;
     let outline = definitions.source(&source.path).map(|(_, outline)| outline);
-    let heirs = outline.map(|outline| heirs(outline, |name| definitions.hides(&source.path, name)));
     let docstrings = outline.map_or_else(Vec::new, |outline| doc_examples(source, outline));
-    let mut walk = CodeWalk::new(source, modules, definitions, state_names, Rc::new(heirs.unwrap_or_default()));
+    let mut walk = CodeWalk::new(source, project);
     walk.visit_body(source.body());
     if let Some(at) = definitions.unreadable_exports(&source.path) {
         let reason = "which names `__all__` holds is decided at run time";
         walk.recorder.unresolved(source.line(at), reason.to_owned());
     }
-    let in_code = std::mem::replace(&mut walk.recorder, Recorder::new(&source.path, definitions, state_names));
+    if let Some(outline) = outline {
+        ValueExposures { source, outline, project }.record(&mut walk.recorder);
+    }
+    let in_code = std::mem::replace(&mut walk.recorder, Recorder::new(&source.path, project));
     for examples in &docstrings {
         walk.doc_examples(examples);
     }
@@ -48,7 +45,7 @@ pub(in crate::actual_uses::python) fn findings<'a>(
 
 pub(super) struct CodeWalk<'a> {
     pub(super) source: &'a SourceFile,
-    pub(super) modules: &'a ModuleFiles,
+    pub(super) project: &'a Project<'a>,
     pub(super) definitions: &'a Definitions<'a>,
     pub(super) recorder: Recorder<'a>,
     /// 바깥 범위부터 안쪽 범위까지.
@@ -64,25 +61,19 @@ pub(super) struct CodeWalk<'a> {
 }
 
 impl<'a> CodeWalk<'a> {
-    pub(super) fn new(
-        source: &'a SourceFile,
-        modules: &'a ModuleFiles,
-        definitions: &'a Definitions<'a>,
-        state_names: &'a StateNames<'a>,
-        heirs: Rc<Heirs>,
-    ) -> Self {
-        let module =
-            definitions.names(&source.path).map(|names| Scope { names: Cow::Borrowed(names), is_class: false });
+    pub(super) fn new(source: &'a SourceFile, project: &'a Project<'a>) -> Self {
+        let definitions = project.definitions;
+        let module = definitions.names(&source.path).map(ScopeNames::Module);
         Self {
             source,
-            modules,
+            project,
             definitions,
-            recorder: Recorder::new(&source.path, definitions, state_names),
-            scopes: module.into_iter().collect(),
+            recorder: Recorder::new(&source.path, project),
+            scopes: module.into_iter().map(|names| Scope { names, is_class: false }).collect(),
             module_names: HashSet::new(),
             place: Place::Value,
             text_line: None,
-            showing: Showing::new(heirs),
+            showing: Showing::new(),
         }
     }
 
@@ -141,9 +132,9 @@ impl<'a> CodeWalk<'a> {
         self.own_name(&function.name, self.line(function.name.start()));
         function.decorator_list.iter().for_each(|one| self.visit_decorator(one));
         // 인자의 타입과 기본값, 반환 타입은 함수의 바깥에서 계산한다.
-        let names = self.signature(function);
+        self.signature(function);
         self.requested_fixtures(function);
-        self.function_body(function, names, |walk| {
+        self.function_body(function, |walk| {
             walk.inside(BoundNames::of_function(Some(&function.parameters), &function.body), false, |walk| {
                 walk.visit_body(&function.body);
             });
@@ -212,10 +203,6 @@ impl<'ast> Visitor<'ast> for CodeWalk<'_> {
             }
             Stmt::TypeAlias(alias) => self.type_alias(alias),
             Stmt::AnnAssign(assign) => self.typed_variable(assign, self.is_type_alias(&assign.annotation)),
-            Stmt::Raise(raise) => {
-                self.raised(raise);
-                walk_stmt(self, stmt);
-            }
             Stmt::If(one) => {
                 self.visit_in(Place::Inspected, &one.test);
                 self.visit_body(&one.body);

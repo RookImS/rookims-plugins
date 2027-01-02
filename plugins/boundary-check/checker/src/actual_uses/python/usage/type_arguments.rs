@@ -17,6 +17,8 @@ pub(super) struct TypeArguments {
     fields: Option<usize>,
     /// 부르면 타입 변수를 만드는지.
     pub(super) makes_parameter: bool,
+    /// 부르면 타입이 아니라, 넘긴 값을 돌려주는지.
+    pub(super) gives_value: bool,
 }
 
 impl TypeArguments {

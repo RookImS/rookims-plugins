@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 
+use ruff_python_ast::relocate::relocate_expr;
 use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_python_ast::{Arguments, Expr, ExprSubscript};
 use ruff_python_parser::{Parsed, parse_expression};
@@ -139,16 +140,24 @@ impl CodeWalk<'_> {
 impl Named {
     /// `typing`에서 온 것이면 거기에서의 이름. 다른 이름으로 불러왔어도(예: `from typing import cast as c`) 같다.
     pub(super) fn typing_name(&self) -> Option<&str> {
-        self.targets.iter().find_map(|target| {
-            let Target::Library(library) = target else { return None };
-            let (module, name) = library.split_once('.')?;
-            TYPING_MODULES.contains(&module).then_some(name)
+        self.targets.iter().find_map(|target| match target {
+            Target::Library(library) => {
+                let (module, name) = library.split_once('.')?;
+                TYPING_MODULES.contains(&module).then_some(name)
+            }
+            // 의존 목록에 적지 않은 라이브러리는 최상위 이름만 안다.
+            Target::Unlisted(module) if TYPING_MODULES.contains(&&**module) => self.names.last().map(String::as_str),
+            _ => None,
         })
     }
 
-    /// `typing`에서 온 것으로 볼 때의 이름. `typing_extensions`를 의존 목록에 적지 않아 어디에서 온 것인지 모르면, 적힌 이름으로 본다.
-    pub(super) fn typing_form(&self) -> Option<&str> {
-        self.typing_name().or(self.names.last().map(String::as_str))
+    /// 대괄호의 안을 읽는 방법을 정하는 이름(예: `Literal`). `typing`의 것을 다시 내보내는 라이브러리도 있으므로(예:
+    /// `airflow.typing_compat.Literal`), 프로젝트에 정의한 것이 아니면 이름만 본다.
+    fn typing_form(&self) -> Option<&str> {
+        // 이 파일에 정의한 이름이면 `targets`가 비어 있다.
+        let is_own = |target: &Target| matches!(target, Target::Defined { .. });
+        let is_given = !self.targets.is_empty() && !self.targets.iter().any(is_own);
+        self.typing_name().or_else(|| self.names.last().filter(|_| is_given).map(String::as_str))
     }
 
     /// `typing`의 함수이면, 타입을 적는 인자.
@@ -162,15 +171,33 @@ fn parse_type(text: &str) -> Option<Expr> {
     parse_expression(&format!("({text}\n)")).ok().map(Parsed::into_expr)
 }
 
+/// 적힌 타입 `annotation`의 식. 문자열로 적었으면 그 안의 식이고, 문자열을 적은 자리에 있는 것으로 본다.
+pub(super) fn unquoted(annotation: &Expr) -> Expr {
+    let text = annotation.as_string_literal_expr().and_then(|text| parse_type(text.value.to_str()));
+    let Some(mut inside) = text else { return annotation.clone() };
+    relocate_expr(&mut inside, annotation.range());
+    inside
+}
+
+/// 적힌 타입 `annotation`에 나오는 이름. 문자열로 적은 타입의 안에 나오는 것까지다.
+pub(super) fn names_in_type(annotation: &Expr) -> Vec<Vec<String>> {
+    let mut found = DottedNames::default();
+    found.visit_expr(annotation);
+    found.0
+}
+
 /// 식에 나오는, 점으로 이은 이름.
 #[derive(Default)]
 struct DottedNames(Vec<Vec<String>>);
 
 impl<'a> Visitor<'a> for DottedNames {
     fn visit_expr(&mut self, expr: &'a Expr) {
-        match dotted(expr) {
-            Some(names) => self.0.push(names),
-            None => walk_expr(self, expr),
+        match (dotted(expr), expr) {
+            (Some(names), _) => self.0.push(names),
+            (None, Expr::StringLiteral(text)) => {
+                self.0.extend(parse_type(text.value.to_str()).iter().flat_map(names_in_type));
+            }
+            (None, _) => walk_expr(self, expr),
         }
     }
 }
